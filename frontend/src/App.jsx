@@ -44,6 +44,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [dueFilter, setDueFilter] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const emptyCustomer = { customer_code: "", display_name: "", mobile: "", whatsapp_mobile: "", email: "", location: "", customer_type: "", address: "" };\n  const [form, setForm] = useState(emptyCustomer);
   const [saving, setSaving] = useState(false);
@@ -65,13 +67,17 @@ function App() {
         communications: "/customer-communications/"
       };
       if (endpoints[page]) {
-        const suffix = page === "customers" && search ? `?search=${encodeURIComponent(search)}` : "";
+        const params = new URLSearchParams();
+        if ((page === "customers" || page === "enquiries") && search.trim()) params.set("search", search.trim());
+        if (statusFilter && (page === "enquiries" || page === "follow-ups")) params.set("status", statusFilter);
+        if (dueFilter && page === "follow-ups") params.set(dueFilter, "true");
+        const suffix = params.toString() ? `?${params.toString()}` : "";
         const result = await api.get(endpoints[page] + suffix);
         setData(Array.isArray(result) ? result : result.results || []);
       } else setData([]);
     } catch (e) { setError(e.message); setData([]); }
     finally { setLoading(false); }
-  }, [user, page, search]);
+  }, [user, page, search, statusFilter, dueFilter]);
   useEffect(() => { load(); }, [load]);
 
   const counts = useMemo(() => ({
@@ -104,13 +110,13 @@ function App() {
 
   return <div className="app-shell">
     <aside className="sidebar"><div className="brand"><span className="brand-mark small">S</span><div><strong>SADACO</strong><small>BUSINESS MANAGEMENT</small></div></div>
-      <div className="nav-caption">WORKSPACE</div>{NAV.map(([id,label,icon])=><button key={id} className={page===id?"nav-item active":"nav-item"} onClick={()=>{setPage(id);setSearch("");setShowCreate(false);}}><span>{icon}</span>{label}</button>)}
+      <div className="nav-caption">WORKSPACE</div>{NAV.map(([id,label,icon])=><button key={id} className={page===id?"nav-item active":"nav-item"} onClick={()=>{setPage(id);setSearch("");setStatusFilter("");setDueFilter("");setShowCreate(false);}}><span>{icon}</span>{label}</button>)}
       <div className="sidebar-bottom"><div className="avatar">{(user.display_name || user.username || "U").slice(0,1).toUpperCase()}</div><div className="user-meta"><strong>{user.display_name || user.username}</strong><small>{Array.isArray(user.roles) && user.roles.length ? user.roles.join(", ") : "Staff"}</small></div><button className="icon-button" title="Sign out" onClick={logout}>↪</button></div>
     </aside>
     <main className="main-area"><header className="topbar"><div><p className="eyebrow">SADACO ERP / CRM</p><h1>{heading}</h1></div><div className="top-actions"><span className="live-dot">● Connected</span><button className="avatar">{(user.display_name || user.username || "U").slice(0,1).toUpperCase()}</button></div></header>
       <section className="content">
         {page==="overview" ? <><div className="welcome-panel"><div><p className="eyebrow light">OPERATIONS OVERVIEW</p><h2>Good to have you here.</h2><p>Manage customer relationships and keep every enquiry moving.</p></div><div className="welcome-symbol">S</div></div><div className="metric-grid"><Metric label="Customers" value="—" note="Across permitted divisions" /><Metric label="Open enquiries" value="—" note="Awaiting next action" /><Metric label="Follow-ups due" value="—" note="Scheduled reminders" /><Metric label="Overdue follow-ups" value="—" note="Requires attention" /></div><div className="panel"><div className="panel-head"><div><h3>CRM workspace</h3><p className="muted">Choose a section to view its records.</p></div></div><div className="quick-links">{NAV.slice(1).map(([id,label,icon])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{label}</strong><span>→</span></button>)}</div></div></> :
-        <><div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder={page==="customers"?"Search name, mobile or customer ID":"Search is available for customer records"} value={search} onChange={e=>setSearch(e.target.value)} disabled={page!=="customers"} /></div>{page==="customers" && <button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Add customer</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+        <><div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder={page==="customers"?"Search name, mobile or customer ID":page==="enquiries"?"Search enquiry, customer or requirement":"Search is available for customer and enquiry records"} value={search} onChange={e=>setSearch(e.target.value)} disabled={!["customers","enquiries"].includes(page)} /></div>{["enquiries","follow-ups"].includes(page) && <select className="filter-select" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{(page==="enquiries"?[["new","New"],["contacted","Contacted"],["quotation_sent","Quotation sent"],["follow_up","Follow-up"],["confirmed","Confirmed"],["lost","Lost"]]:[["open","Open"],["completed","Completed"],["cancelled","Cancelled"]]).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>}{page==="follow-ups" && <select className="filter-select" value={dueFilter} onChange={e=>setDueFilter(e.target.value)}><option value="">All due dates</option><option value="due_today">Due today</option><option value="overdue">Overdue</option></select>}{page==="customers" && <button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Add customer</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
           {showCreate && <form className="panel create-form" onSubmit={createCustomer}><div className="panel-head"><div><h3>New customer</h3><p className="muted">Enter the customer's contact details.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div><div className="form-grid"><Field label="Customer ID" required value={form.customer_code} onChange={v=>setForm({...form,customer_code:v})}/><Field label="Customer name" required value={form.display_name} onChange={v=>setForm({...form,display_name:v})}/><Field label="Mobile" value={form.mobile} onChange={v=>setForm({...form,mobile:v})}/><Field label="WhatsApp" value={form.whatsapp_mobile} onChange={v=>setForm({...form,whatsapp_mobile:v})}/><Field label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Location" value={form.location} onChange={v=>setForm({...form,location:v})}/><Field label="Customer type" value={form.customer_type} onChange={v=>setForm({...form,customer_type:v})}/></div><label>Address<textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></label><div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save customer"}</button></div></form>}
           {error && <div className="alert">{error}</div>}
           <div className="panel table-panel"><div className="panel-head"><div><h3>{heading}</h3><p className="muted">{data.length} records in your permitted scope</p></div><span className="refresh-label">{loading?"Loading…":"Live API data"}</span></div>{loading ? <div className="empty">Loading records…</div> : data.length===0 ? <div className="empty"><span>▤</span><strong>No records to display</strong><p>Records will appear here when available to your account.</p></div> : <div className="table-scroll"><table><thead><tr>{columns.map(c=><th key={c}>{labels[c]||c}</th>)}</tr></thead><tbody>{data.map((row,i)=><tr key={row.id||i}>{columns.map(c=><td key={c}>{c==="status"?<span className={`status status-${row[c]}`}>{STATUS_LABELS[row[c]]||row[c]}</span>:c==="is_active"?<span className={row[c]?"status status-completed":"status status-cancelled"}>{row[c]?"Active":"Inactive"}</span>:c==="is_overdue"||c==="is_due_today"?row[c]?(c==="is_overdue"?"Overdue":"Due today"):"—":c.endsWith("_at")||c==="enquiry_date"?dateText(row[c]):String(row[c]??"—")}</td>)}</tr>)}</tbody></table></div>}</div>
