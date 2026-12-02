@@ -74,6 +74,71 @@ class CRMActionAPITests(TestCase):
         )
         self.client.force_authenticate(self.user)
 
+    def test_enquiry_create_and_update_are_audited(self):
+        created = self.client.post(
+            "/api/enquiries/",
+            {
+                "enquiry_number": "CRM-AUDIT-E1",
+                "customer": str(self.customer.pk),
+                "division": str(self.division.pk),
+                "source": "whatsapp",
+                "requested_product_service": "Initial requirement",
+                "notes": "Initial note",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        enquiry_id = created.data["id"]
+        create_event = AuditEvent.objects.get(entity_type="Enquiry", entity_id=enquiry_id)
+        self.assertEqual(create_event.action, "created")
+        self.assertEqual(create_event.actor, self.staff)
+        self.assertEqual(create_event.after_data["requested_product_service"], "Initial requirement")
+
+        updated = self.client.patch(
+            f"/api/enquiries/{enquiry_id}/",
+            {"notes": "Updated note", "requested_product_service": "Updated requirement"},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.data)
+        update_event = AuditEvent.objects.get(
+            entity_type="Enquiry", entity_id=enquiry_id, action="updated"
+        )
+        self.assertEqual(update_event.actor, self.staff)
+        self.assertEqual(update_event.before_data["notes"], "Initial note")
+        self.assertEqual(update_event.after_data["notes"], "Updated note")
+        self.assertEqual(update_event.after_data["requested_product_service"], "Updated requirement")
+
+    def test_followup_create_and_update_are_audited(self):
+        due_at = (timezone.now() + timezone.timedelta(days=3)).isoformat()
+        created = self.client.post(
+            "/api/follow-ups/",
+            {
+                "enquiry": str(self.enquiry.pk),
+                "due_at": due_at,
+                "note": "Initial follow-up",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        follow_up_id = created.data["id"]
+        create_event = AuditEvent.objects.get(entity_type="FollowUp", entity_id=follow_up_id)
+        self.assertEqual(create_event.action, "created")
+        self.assertEqual(create_event.actor, self.staff)
+        self.assertEqual(create_event.after_data["note"], "Initial follow-up")
+
+        updated = self.client.patch(
+            f"/api/follow-ups/{follow_up_id}/",
+            {"note": "Updated follow-up note"},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.data)
+        update_event = AuditEvent.objects.get(
+            entity_type="FollowUp", entity_id=follow_up_id, action="updated"
+        )
+        self.assertEqual(update_event.actor, self.staff)
+        self.assertEqual(update_event.before_data["note"], "Initial follow-up")
+        self.assertEqual(update_event.after_data["note"], "Updated follow-up note")
+
     def test_transition_endpoint_updates_status_and_audits(self):
         response = self.client.post(
             f"/api/enquiries/{self.enquiry.pk}/transition/",
