@@ -74,6 +74,29 @@ class CRMActionAPITests(TestCase):
         )
         self.client.force_authenticate(self.user)
 
+    def test_customer_search_and_type_filters(self):
+        second = Customer.objects.create(
+            customer_code="CRM-SEARCH-C2",
+            display_name="Northside Acrylic Client",
+            mobile="98765 43210",
+            customer_type="business",
+            location="Kochi",
+        )
+        response = self.client.get("/api/customers/", {"search": "9876543210"})
+        self.assertEqual(response.status_code, 200)
+        records = response.data["results"] if isinstance(response.data, dict) else response.data
+        self.assertEqual([item["id"] for item in records], [str(second.pk)])
+
+        by_name = self.client.get("/api/customers/", {"search": "Northside"})
+        self.assertEqual(by_name.status_code, 200)
+        records = by_name.data["results"] if isinstance(by_name.data, dict) else by_name.data
+        self.assertEqual([item["id"] for item in records], [str(second.pk)])
+
+        by_type = self.client.get("/api/customers/", {"customer_type": "BUSINESS"})
+        self.assertEqual(by_type.status_code, 200)
+        records = by_type.data["results"] if isinstance(by_type.data, dict) else by_type.data
+        self.assertEqual([item["id"] for item in records], [str(second.pk)])
+
     def test_customer_delete_deactivates_and_audits_instead_of_removing(self):
         response = self.client.delete(f"/api/customers/{self.customer.pk}/")
         self.assertEqual(response.status_code, 204)
@@ -426,6 +449,19 @@ class CRMActionAPITests(TestCase):
         records = listing.data["results"] if isinstance(listing.data, dict) else listing.data
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["summary"], "Sent product dimensions and quotation update")
+
+        filtered = self.client.get(
+            "/api/customer-communications/",
+            {"channel": "whatsapp", "direction": "outbound", "date_from": timezone.localdate().isoformat()},
+        )
+        self.assertEqual(filtered.status_code, 200)
+        filtered_records = filtered.data["results"] if isinstance(filtered.data, dict) else filtered.data
+        self.assertEqual([item["id"] for item in filtered_records], [create.data["id"]])
+
+        no_match = self.client.get("/api/customer-communications/", {"channel": "phone"})
+        self.assertEqual(no_match.status_code, 200)
+        no_match_records = no_match.data["results"] if isinstance(no_match.data, dict) else no_match.data
+        self.assertEqual(no_match_records, [])
 
     def test_customer_communication_rejects_mismatched_enquiry(self):
         other_customer = Customer.objects.create(
