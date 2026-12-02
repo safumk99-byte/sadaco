@@ -8,7 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.response import Response
 
-from .models import AuditEvent, OrderItem, OrderStatusEvent, Quotation, SalesOrder
+from .models import AuditEvent, JobCard, OrderItem, OrderStatusEvent, ProductionStage, Quotation, SalesOrder
 from .permissions import (
     IsActiveStaff, active_staff_profile, has_permission, is_founder,
     permission_scope_division_ids,
@@ -227,9 +227,40 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
                 status="approved", locked_at__isnull=False
             ).exists():
                 raise APIValidationError({"status": "Production requires a customer- and Manager-approved locked design revision."})
+            if not JobCard.objects.filter(sales_order=order).exists():
+                raise APIValidationError({"status": "A Job Card linked to the approved design is required before production."})
+        if target == SalesOrder.Status.FINISHING:
+            required_codes = (
+                "acrylic-laser-cutting", "wood-cnc-cutting", "assembly-sticking",
+                "polishing-painting", "electrical-led",
+            )
+            for job in JobCard.objects.filter(sales_order=order):
+                completed_codes = set(job.stages.filter(
+                    status=ProductionStage.Status.COMPLETED
+                ).values_list("stage_code", flat=True))
+                missing = [code for code in required_codes if code not in completed_codes]
+                if missing:
+                    raise APIValidationError({
+                        "status": "All cutting, assembly, polishing and electrical production stages must be completed before finishing.",
+                        "job_card_id": str(job.pk),
+                        "incomplete_stages": missing,
+                    })
+        if target == SalesOrder.Status.QC:
+            if not JobCard.objects.filter(
+                sales_order=order,
+                stages__stage_code="final-assembly-qc",
+                stages__status=ProductionStage.Status.COMPLETED,
+            ).exists():
+                raise APIValidationError({"status": "The Job Card final assembly / QC stage must be completed before QC clearance."})
         if target == SalesOrder.Status.DELIVERY:
             if order.status != SalesOrder.Status.PACKING:
                 raise APIValidationError({"status": "QC clearance and packing must be completed before delivery."})
+            if not JobCard.objects.filter(
+                sales_order=order,
+                stages__stage_code="packing-installation",
+                stages__status=ProductionStage.Status.COMPLETED,
+            ).exists():
+                raise APIValidationError({"status": "Job Card packing / installation stage must be completed before delivery."})
             if order.balance_due > 0 and not order.approved_credit:
                 raise APIValidationError({"status": "Final payment is required before delivery unless the Founder approved a credit exception."})
         if target == SalesOrder.Status.CLOSED and order.balance_due > 0:
