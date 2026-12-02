@@ -87,3 +87,53 @@ class DesignRevisionSerializer(serializers.ModelSerializer):
             "approvals", "created_at", "updated_at",
         ]
         read_only_fields = fields
+
+
+from .models import DesignRecord, StoredFile
+
+
+class DesignRecordSerializer(serializers.ModelSerializer):
+    assigned_to_name = serializers.CharField(source="assigned_to.display_name", read_only=True)
+    division = serializers.UUIDField(source="sales_order.division_id", read_only=True)
+
+    class Meta:
+        model = DesignRecord
+        fields = [
+            "id", "sales_order", "division", "title", "instructions",
+            "status", "assigned_to", "assigned_to_name", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "division", "status", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        order = attrs.get("sales_order", getattr(self.instance, "sales_order", None))
+        assignee = attrs.get("assigned_to", getattr(self.instance, "assigned_to", None))
+        if self.instance and order and order.pk != self.instance.sales_order_id:
+            raise serializers.ValidationError({"sales_order": "A design record cannot be moved to another sales order."})
+        if assignee and order and not staff_has_division_membership(assignee.pk, order.division_id):
+            raise serializers.ValidationError({"assigned_to": "Designer must belong to the sales order division."})
+        return attrs
+
+
+class DesignRevisionCreateSerializer(serializers.ModelSerializer):
+    files = serializers.ListField(
+        child=serializers.UUIDField(), required=False, write_only=True
+    )
+
+    class Meta:
+        model = DesignRevision
+        fields = ["id", "design_record", "dimensions", "change_summary", "files"]
+        read_only_fields = ["id"]
+
+    def validate(self, attrs):
+        record = attrs["design_record"]
+        profile = active_staff_profile(self.context["request"].user)
+        if not is_founder(profile) and record.assigned_to_id != profile.pk:
+            raise serializers.ValidationError({"design_record": "Only the assigned designer or Founder may create a revision."})
+        file_ids = attrs.get("files", [])
+        stored = list(StoredFile.objects.filter(pk__in=file_ids))
+        if len(stored) != len(set(file_ids)):
+            raise serializers.ValidationError({"files": "One or more stored files do not exist."})
+        if any(item.uploaded_by_id != profile.pk for item in stored):
+            raise serializers.ValidationError({"files": "You may attach only files uploaded by your staff profile."})
+        attrs["_stored_files"] = stored
+        return attrs
