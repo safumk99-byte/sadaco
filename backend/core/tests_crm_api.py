@@ -52,8 +52,9 @@ class CRMActionAPITests(TestCase):
             "crm.customer.view", "crm.customer.create", "crm.customer.update",
             "crm.communication.view", "crm.communication.create",
         ]:
-            permission = Permission.objects.create(
-                code=code, description=f"CRM API test grant: {code}"
+            permission, _ = Permission.objects.get_or_create(
+                code=code,
+                defaults={"description": f"CRM API test grant: {code}"},
             )
             RolePermission.objects.create(role=manager_role, permission=permission)
         self.customer = Customer.objects.create(
