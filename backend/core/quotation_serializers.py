@@ -5,17 +5,19 @@ from .permissions import active_staff_profile, is_founder
 
 
 class QuotationItemSerializer(serializers.ModelSerializer):
+    quotation = serializers.PrimaryKeyRelatedField(queryset=Quotation.objects.all(), required=False, write_only=True)
+
     class Meta:
         model = QuotationItem
         fields = [
-            "id", "line_number", "description", "dimensions", "quantity", "unit",
+            "id", "quotation", "line_number", "description", "dimensions", "quantity", "unit",
             "material_cost", "labour_cost", "machine_cost", "finishing_cost",
             "packing_cost", "delivery_installation_cost", "unit_price", "line_total",
         ]
         read_only_fields = ["id"]
 
     def validate(self, attrs):
-        quotation = self.context.get("quotation") or getattr(self.instance, "quotation", None)
+        quotation = attrs.get("quotation") or self.context.get("quotation") or getattr(self.instance, "quotation", None)
         if quotation is not None and quotation.status != Quotation.Status.DRAFT:
             raise serializers.ValidationError("Items can only be changed while the quotation is Draft.")
         for field in (
