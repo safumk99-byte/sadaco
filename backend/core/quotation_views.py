@@ -44,14 +44,40 @@ class QuotationViewSet(viewsets.ModelViewSet):
         division_id = serializer.validated_data["division"].pk
         if not has_permission(profile, "quotation.manage", division_id=division_id):
             raise PermissionDenied("Your role cannot manage quotations in this division.")
-        serializer.save()
+        quotation = serializer.save()
+        AuditEvent.objects.create(
+            actor=profile, entity_type="Quotation", entity_id=quotation.pk,
+            action="created",
+            after_data={"quotation_number": quotation.quotation_number,
+                        "customer_id": str(quotation.customer_id),
+                        "division_id": str(quotation.division_id),
+                        "total_amount": str(quotation.total_amount)},
+        )
 
     def perform_update(self, serializer):
         profile = active_staff_profile(self.request.user)
         quotation = self.get_object()
         if not has_permission(profile, "quotation.manage", division_id=quotation.division_id):
             raise PermissionDenied("Your role cannot manage quotations in this division.")
-        serializer.save()
+        before = {
+            "quotation_number": quotation.quotation_number,
+            "subtotal": str(quotation.subtotal),
+            "discount_amount": str(quotation.discount_amount),
+            "tax_amount": str(quotation.tax_amount) if quotation.tax_amount is not None else None,
+            "total_amount": str(quotation.total_amount),
+        }
+        quotation = serializer.save()
+        AuditEvent.objects.create(
+            actor=profile, entity_type="Quotation", entity_id=quotation.pk,
+            action="updated", before_data=before,
+            after_data={
+                "quotation_number": quotation.quotation_number,
+                "subtotal": str(quotation.subtotal),
+                "discount_amount": str(quotation.discount_amount),
+                "tax_amount": str(quotation.tax_amount) if quotation.tax_amount is not None else None,
+                "total_amount": str(quotation.total_amount),
+            },
+        )
 
     def destroy(self, request, *args, **kwargs):
         quotation = self.get_object()
