@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import (
-    AuditEvent, Customer, DesignRecord, DesignRevision, Division, JobCard,
+    AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
     SalesOrder, StaffDivision, StaffProfile, StaffRole,
 )
@@ -21,6 +21,12 @@ class ProductionAPITests(TestCase):
         )
         self.other_division = Division.objects.create(
             code="production-api-other", name="Production API Other Division"
+        )
+        self.department = Department.objects.create(
+            division=self.division, name="Production"
+        )
+        self.other_department = Department.objects.create(
+            division=self.other_division, name="Other Production"
         )
         User = get_user_model()
         manager_user = User.objects.create_user(
@@ -104,6 +110,7 @@ class ProductionAPITests(TestCase):
                 "sales_order": str(self.order.pk),
                 "approved_design_revision": str(self.revision.pk),
                 "division": str(self.division.pk),
+                "department": str(self.department.pk),
                 "requirements": "Production API test requirements",
             },
             format="json",
@@ -127,6 +134,37 @@ class ProductionAPITests(TestCase):
         event = AuditEvent.objects.get(entity_type="JobCard", entity_id=job_card.pk)
         self.assertEqual(event.action, "created")
 
+    def test_job_card_requires_department(self):
+        response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "PRODUCTION-API-JOB-NO-DEPT",
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(self.revision.pk),
+                "division": str(self.division.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("department", response.data)
+
+    def test_job_card_rejects_department_from_another_division(self):
+        response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "PRODUCTION-API-JOB-WRONG-DEPT",
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(self.revision.pk),
+                "division": str(self.division.pk),
+                "department": str(self.other_department.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            JobCard.objects.filter(job_number="PRODUCTION-API-JOB-WRONG-DEPT").exists()
+        )
+
     def test_job_card_creation_rejects_unapproved_revision(self):
         unapproved = DesignRevision.objects.create(
             design_record=self.revision.design_record,
@@ -141,6 +179,7 @@ class ProductionAPITests(TestCase):
                 "sales_order": str(self.order.pk),
                 "approved_design_revision": str(unapproved.pk),
                 "division": str(self.division.pk),
+                "department": str(self.department.pk),
             },
             format="json",
         )
