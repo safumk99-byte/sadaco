@@ -82,6 +82,14 @@ class CRMActionAPITests(TestCase):
             customer_type="business",
             location="Kochi",
         )
+        Enquiry.objects.create(
+            enquiry_number="CRM-SEARCH-E2",
+            customer=second,
+            division=self.division,
+            source=Enquiry.Source.PHONE,
+            requested_product_service="Acrylic signage",
+            created_by=self.staff,
+        )
         response = self.client.get("/api/customers/", {"search": "9876543210"})
         self.assertEqual(response.status_code, 200)
         records = response.data["results"] if isinstance(response.data, dict) else response.data
