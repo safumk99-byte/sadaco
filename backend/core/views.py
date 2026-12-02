@@ -164,7 +164,7 @@ class DesignRecordViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         profile = active_staff_profile(request.user)
         order = serializer.validated_data["sales_order"]
-        if not (is_founder(profile) or has_active_role(profile, "manager", division_id=order.division_id)):
+        if not (is_founder(profile) or has_permission(profile, "design.manage", division_id=order.division_id)):
             raise PermissionDenied("Only a Manager or Founder may create a design record.")
         try:
             record = serializer.save()
@@ -180,7 +180,7 @@ class DesignRecordViewSet(viewsets.ModelViewSet):
     def partial_update(self, request, *args, **kwargs):
         record = self.get_object()
         profile = active_staff_profile(request.user)
-        if not (is_founder(profile) or has_active_role(profile, "manager", division_id=record.sales_order.division_id)):
+        if not (is_founder(profile) or has_permission(profile, "design.manage", division_id=record.sales_order.division_id)):
             raise PermissionDenied("Only a Manager or Founder may edit design instructions or assignment.")
         before = {"title": record.title, "instructions": record.instructions,
                   "assigned_to_id": str(record.assigned_to_id) if record.assigned_to_id else None}
