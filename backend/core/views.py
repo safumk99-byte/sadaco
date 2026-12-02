@@ -50,6 +50,19 @@ class CustomerViewSet(viewsets.ModelViewSet):
             after_data={"display_name": customer.display_name, "mobile": customer.mobile},
         )
 
+    def perform_destroy(self, instance):
+        if not instance.is_active:
+            raise serializers.ValidationError({"detail": "Customer is already inactive."})
+        before = {"is_active": instance.is_active}
+        instance.is_active = False
+        instance.save(update_fields=["is_active", "updated_at"])
+        AuditEvent.objects.create(
+            actor=active_staff_profile(self.request.user),
+            entity_type="Customer", entity_id=instance.pk,
+            action="deactivated", before_data=before,
+            after_data={"is_active": False, "customer_code": instance.customer_code},
+        )
+
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
         if profile is None:
@@ -191,6 +204,28 @@ class EnquiryViewSet(viewsets.ModelViewSet):
                 "requested_product_service": enquiry.requested_product_service,
                 "notes": enquiry.notes,
             },
+        )
+
+    def perform_destroy(self, instance):
+        profile = active_staff_profile(self.request.user)
+        snapshot = {
+            "enquiry_number": instance.enquiry_number,
+            "customer_id": str(instance.customer_id),
+            "division_id": str(instance.division_id),
+            "status": instance.status,
+        }
+        try:
+            instance.delete()
+        except Exception as exc:
+            from django.db.models import ProtectedError
+            if isinstance(exc, ProtectedError):
+                raise serializers.ValidationError({
+                    "detail": "This enquiry is linked to follow-ups or quotations and cannot be deleted. Close it as Lost instead."
+                })
+            raise
+        AuditEvent.objects.create(
+            actor=profile, entity_type="Enquiry", entity_id=instance.pk,
+            action="deleted", before_data=snapshot,
         )
 
     @action(detail=True, methods=["post"], url_path="transition")
