@@ -23,6 +23,80 @@ def health(request):
     return JsonResponse({"status": "ok", "service": "sadaco-erp-api"})
 
 
+@require_GET
+def crm_form_options(request):
+    profile = active_staff_profile(request.user)
+    if profile is None:
+        return JsonResponse({"detail": "Authentication required."}, status=401)
+
+    enquiry_divisions = permission_scope_division_ids(profile, "crm.enquiry.create")
+    followup_divisions = permission_scope_division_ids(profile, "crm.followup.create")
+    customer_divisions = permission_scope_division_ids(profile, "crm.customer.view")
+
+    from .models import Division, StaffDivision
+
+    divisions = Division.objects.filter(is_active=True)
+    if enquiry_divisions is not None:
+        divisions = divisions.filter(pk__in=enquiry_divisions)
+    divisions = [
+        {"id": str(item.pk), "name": item.name, "code": item.code}
+        for item in divisions.order_by("name")
+        if has_permission(profile, "crm.enquiry.create", division_id=item.pk)
+    ]
+
+    staff_rows = StaffProfile.objects.filter(
+        employment_status=StaffProfile.EmploymentStatus.ACTIVE,
+        divisions__is_active=True,
+    ).distinct().order_by("display_name")
+    allowed_division_ids = set(
+        item["id"] for item in divisions
+    )
+    if allowed_division_ids:
+        staff_rows = staff_rows.filter(divisions__pk__in=allowed_division_ids)
+    else:
+        staff_rows = staff_rows.none()
+    staff = [
+        {"id": str(item.pk), "name": item.display_name}
+        for item in staff_rows
+    ]
+
+    customers = Customer.objects.filter(is_active=True)
+    if customer_divisions is not None:
+        customers = customers.filter(
+            Q(enquiries__division_id__in=customer_divisions)
+            | Q(orders__division_id__in=customer_divisions)
+        ).distinct()
+    customers = [
+        {"id": str(item.pk), "name": item.display_name, "customer_code": item.customer_code}
+        for item in customers.order_by("display_name")[:500]
+    ]
+
+    enquiries = Enquiry.objects.select_related("customer", "division").filter(
+        division__is_active=True
+    )
+    if followup_divisions is not None:
+        enquiries = enquiries.filter(division_id__in=followup_divisions)
+    enquiries = [
+        {
+            "id": str(item.pk),
+            "label": f"{item.enquiry_number} — {item.customer.display_name}",
+            "division_id": str(item.division_id),
+        }
+        for item in enquiries.order_by("-enquiry_date", "-created_at")[:500]
+        if has_permission(profile, "crm.followup.create", division_id=item.division_id)
+    ]
+    return JsonResponse({
+        "divisions": divisions,
+        "customers": customers,
+        "staff": staff,
+        "enquiries": enquiries,
+        "sources": [
+            {"value": value, "label": label}
+            for value, label in Enquiry.Source.choices
+        ],
+    })
+
+
 class CustomerViewSet(viewsets.ModelViewSet):
     serializer_class = CustomerSerializer
     permission_classes = [HasConfiguredRolePermission]
