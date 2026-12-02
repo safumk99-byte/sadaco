@@ -73,3 +73,34 @@ class ProductionProgressSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=ProductionStage.Status.choices)
     note = serializers.CharField(required=False, allow_blank=True, max_length=10000)
     evidence_file = serializers.UUIDField(required=False, allow_null=True)
+
+
+from .models import JobCardMaterialLine, WorkTimeEntry
+
+
+class JobCardMaterialLineSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = JobCardMaterialLine
+        fields = [
+            "id", "job_card", "line_number", "material_name", "specification",
+            "colour_or_variant", "unit", "planned_quantity", "actual_quantity",
+            "notes", "created_at", "updated_at",
+        ]
+        read_only_fields = ["id", "job_card", "created_at", "updated_at"]
+
+
+class WorkTimeEntrySerializer(serializers.ModelSerializer):
+    staff_name = serializers.CharField(source="staff.display_name", read_only=True)
+    duration_seconds = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = WorkTimeEntry
+        fields = [
+            "id", "staff", "staff_name", "job_card", "production_stage",
+            "started_at", "ended_at", "duration_seconds", "work_description",
+            "created_at", "updated_at",
+        ]
+        read_only_fields = [
+            "id", "staff", "staff_name", "started_at", "ended_at",
+            "duration_seconds", "created_at", "updated_at",
+        ]
