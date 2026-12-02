@@ -138,7 +138,40 @@ class EnquiryViewSet(viewsets.ModelViewSet):
         division_id = serializer.validated_data["division"].pk
         if not has_permission(profile, "crm.enquiry.create", division_id=division_id):
             raise PermissionDenied("Your role cannot create enquiries in this division.")
-        serializer.save(created_by=profile)
+        enquiry = serializer.save(created_by=profile)
+        AuditEvent.objects.create(
+            actor=profile, entity_type="Enquiry", entity_id=enquiry.pk,
+            action="created",
+            after_data={
+                "enquiry_number": enquiry.enquiry_number,
+                "customer_id": str(enquiry.customer_id),
+                "division_id": str(enquiry.division_id),
+                "assigned_to_id": str(enquiry.assigned_to_id) if enquiry.assigned_to_id else None,
+                "requested_product_service": enquiry.requested_product_service,
+            },
+        )
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        before = {
+            "assigned_to_id": str(instance.assigned_to_id) if instance.assigned_to_id else None,
+            "follow_up_at": instance.follow_up_at.isoformat() if instance.follow_up_at else None,
+            "source": instance.source,
+            "requested_product_service": instance.requested_product_service,
+            "notes": instance.notes,
+        }
+        enquiry = serializer.save()
+        AuditEvent.objects.create(
+            actor=active_staff_profile(self.request.user), entity_type="Enquiry",
+            entity_id=enquiry.pk, action="updated", before_data=before,
+            after_data={
+                "assigned_to_id": str(enquiry.assigned_to_id) if enquiry.assigned_to_id else None,
+                "follow_up_at": enquiry.follow_up_at.isoformat() if enquiry.follow_up_at else None,
+                "source": enquiry.source,
+                "requested_product_service": enquiry.requested_product_service,
+                "notes": enquiry.notes,
+            },
+        )
 
     @action(detail=True, methods=["post"], url_path="transition")
     def transition(self, request, pk=None):
@@ -183,7 +216,35 @@ class FollowUpViewSet(viewsets.ModelViewSet):
         enquiry = serializer.validated_data["enquiry"]
         if not has_permission(profile, "crm.followup.create", division_id=enquiry.division_id):
             raise PermissionDenied("Your role cannot create follow-ups in this division.")
-        serializer.save()
+        follow_up = serializer.save()
+        AuditEvent.objects.create(
+            actor=profile, entity_type="FollowUp", entity_id=follow_up.pk,
+            action="created",
+            after_data={
+                "enquiry_id": str(follow_up.enquiry_id),
+                "assigned_to_id": str(follow_up.assigned_to_id) if follow_up.assigned_to_id else None,
+                "due_at": follow_up.due_at.isoformat(),
+                "note": follow_up.note,
+            },
+        )
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        before = {
+            "assigned_to_id": str(instance.assigned_to_id) if instance.assigned_to_id else None,
+            "due_at": instance.due_at.isoformat(),
+            "note": instance.note,
+        }
+        follow_up = serializer.save()
+        AuditEvent.objects.create(
+            actor=active_staff_profile(self.request.user), entity_type="FollowUp",
+            entity_id=follow_up.pk, action="updated", before_data=before,
+            after_data={
+                "assigned_to_id": str(follow_up.assigned_to_id) if follow_up.assigned_to_id else None,
+                "due_at": follow_up.due_at.isoformat(),
+                "note": follow_up.note,
+            },
+        )
 
     @action(detail=True, methods=["post"], url_path="complete")
     def complete(self, request, pk=None):
