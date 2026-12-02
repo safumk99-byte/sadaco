@@ -723,6 +723,7 @@ class CRMActionAPITests(TestCase):
         anonymous = APIClient().get("/api/crm-form-options/")
         self.assertEqual(anonymous.status_code, 401)
 
+        self.client.force_login(self.user)
         response = self.client.get("/api/crm-form-options/")
         self.assertEqual(response.status_code, 200, response.content)
         payload = response.json()
