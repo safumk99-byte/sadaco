@@ -25,7 +25,7 @@ class QuotationViewSet(viewsets.ModelViewSet):
         "list": "quotation.view", "retrieve": "quotation.view",
         "create": "quotation.manage", "update": "quotation.manage",
         "partial_update": "quotation.manage", "destroy": "quotation.manage",
-        "transition": "quotation.manage",
+        "transition": "quotation.manage", "pdf": "quotation.view",
     }
 
     def get_queryset(self):
