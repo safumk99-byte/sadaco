@@ -522,6 +522,11 @@ class SalesOrder(UUIDModel, TimeStampedModel):
                 errors["customer"] = "Customer must match the selected quotation."
         if self.created_by_id and self.division_id and not staff_has_division_access(self.created_by_id, self.division_id):
             errors["created_by"] = "Order creator must belong to the sales order division or hold a global Founder/Super Admin role."
+        if self.pk:
+            previous_division_id = type(self).objects.filter(pk=self.pk).values_list("division_id", flat=True).first()
+            if previous_division_id and previous_division_id != self.division_id:
+                if self.design_records.exists() or self.job_cards.exists():
+                    errors["division"] = "A sales order with design records or production job cards cannot be moved to another division."
         if errors:
             raise ValidationError(errors)
 
