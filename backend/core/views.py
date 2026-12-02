@@ -344,6 +344,22 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
         except ValidationError as exc:
             detail = getattr(exc, "message_dict", None) or exc.messages
             raise serializers.ValidationError(detail)
+        revision.refresh_from_db()
+        record = revision.design_record
+        next_record_status = (
+            "approved" if revision.locked_at is not None
+            else "revision_required" if revision.status == "revision_required"
+            else "customer_approval_pending"
+        )
+        if record.status != next_record_status:
+            before = {"status": record.status}
+            record.status = next_record_status
+            record.save(update_fields=["status", "updated_at"])
+            AuditEvent.objects.create(
+                actor=request.user.staff_profile, entity_type="DesignRecord",
+                entity_id=record.pk, action="status_changed",
+                before_data=before, after_data={"status": record.status},
+            )
         return Response(
             DesignApprovalReadSerializer(approval).data,
             status=status.HTTP_201_CREATED,
