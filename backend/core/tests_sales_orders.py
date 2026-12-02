@@ -168,6 +168,12 @@ class SalesOrderAPITests(TestCase):
             revision_id=revision.pk, reviewer_type="manager",
             decision="approved", actor=self.founder,
         )
+        department = Department.objects.create(division=self.division, name="Design Test Production")
+        JobCard.objects.create(
+            job_number="SO-API-DESIGN-JOB-001", sales_order=order,
+            approved_design_revision=revision, division=self.division,
+            department=department,
+        )
         allowed = self.client.post(
             f"/api/sales-orders/{order.pk}/transition/",
             {"status": SalesOrder.Status.PRODUCTION}, format="json",
@@ -217,6 +223,8 @@ class SalesOrderAPITests(TestCase):
         self.assertEqual(no_job.status_code, 400, no_job.data)
 
         department = Department.objects.create(division=self.division, name="Order Production")
+        revision.refresh_from_db()
+        self.assertIsNotNone(revision.locked_at)
         job = JobCard.objects.create(
             job_number="SO-API-STAGES-JOB-001", sales_order=order,
             approved_design_revision=revision, division=self.division,
