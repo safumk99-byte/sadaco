@@ -56,6 +56,7 @@ class StaffSessionAuthenticationTests(TestCase):
             **headers,
         )
         self.assertEqual(login_response.status_code, 200)
-        logout_response = self.client.post("/api/auth/logout/", data="{}", content_type="application/json", **headers)
+        logout_headers = self.csrf_header()
+        logout_response = self.client.post("/api/auth/logout/", data="{}", content_type="application/json", **logout_headers)
         self.assertEqual(logout_response.status_code, 200)
         self.assertEqual(self.client.get("/api/auth/me/").status_code, 401)
