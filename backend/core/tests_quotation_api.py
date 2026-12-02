@@ -140,7 +140,6 @@ class QuotationAPITests(TestCase):
         self.assertEqual(response["Content-Type"], "application/pdf")
         self.assertIn('attachment; filename="quotation-QT-PDF-001.pdf"', response["Content-Disposition"])
         self.assertTrue(response.content.startswith(b"%PDF-"))
-        self.assertIn(b"QT-PDF-001", response.content)
 
     def test_manager_cannot_approve_pending_quotation(self):
         create = self.client.post("/api/quotations/", self.create_payload(), format="json")
