@@ -104,3 +104,41 @@ class WorkTimeEntrySerializer(serializers.ModelSerializer):
             "id", "staff", "staff_name", "started_at", "ended_at",
             "duration_seconds", "created_at", "updated_at",
         ]
+
+
+from .models import StaffTask, TaskUpdate
+
+
+class TaskUpdateReadSerializer(serializers.ModelSerializer):
+    reported_by_name = serializers.CharField(source="reported_by.display_name", read_only=True)
+
+    class Meta:
+        model = TaskUpdate
+        fields = ["id", "update_type", "note", "evidence_file", "reported_by", "reported_by_name", "recorded_at"]
+        read_only_fields = fields
+
+
+class StaffTaskSerializer(serializers.ModelSerializer):
+    assigned_to_name = serializers.CharField(source="assigned_to.display_name", read_only=True)
+    assigned_by_name = serializers.CharField(source="assigned_by.display_name", read_only=True)
+    updates = TaskUpdateReadSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = StaffTask
+        fields = [
+            "id", "task_number", "division", "sales_order", "job_card",
+            "production_stage", "assigned_to", "assigned_to_name",
+            "assigned_by", "assigned_by_name", "title", "description",
+            "priority", "assigned_at", "deadline", "status", "completed_at",
+            "updates", "created_at", "updated_at",
+        ]
+        read_only_fields = [
+            "id", "assigned_by", "assigned_at", "status", "completed_at",
+            "updates", "created_at", "updated_at",
+        ]
+
+
+class TaskUpdateSubmissionSerializer(serializers.Serializer):
+    update_type = serializers.ChoiceField(choices=TaskUpdate.UpdateType.choices)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=10000)
+    evidence_file = serializers.UUIDField(required=False, allow_null=True)
