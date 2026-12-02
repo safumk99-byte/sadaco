@@ -11,6 +11,7 @@ for model in [
     models.OrderStatusEvent, models.DesignRecord, models.DesignRevision,
     models.StoredFile, models.DesignRevisionFile,
     models.JobCard, models.ProductionStage, models.ProductionUpdate,
+    models.JobCardMaterialLine, models.WorkTimeEntry,
     models.StaffTask, models.TaskUpdate, models.AuditEvent,
 ]:
     admin.site.register(model)
