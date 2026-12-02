@@ -207,7 +207,10 @@ class EnquiryViewSet(viewsets.ModelViewSet):
         )
 
     def perform_destroy(self, instance):
+        from django.db.models import ProtectedError
+
         profile = active_staff_profile(self.request.user)
+        enquiry_id = instance.pk
         snapshot = {
             "enquiry_number": instance.enquiry_number,
             "customer_id": str(instance.customer_id),
@@ -216,15 +219,12 @@ class EnquiryViewSet(viewsets.ModelViewSet):
         }
         try:
             instance.delete()
-        except Exception as exc:
-            from django.db.models import ProtectedError
-            if isinstance(exc, ProtectedError):
-                raise serializers.ValidationError({
-                    "detail": "This enquiry is linked to follow-ups or quotations and cannot be deleted. Close it as Lost instead."
-                })
-            raise
+        except ProtectedError:
+            raise serializers.ValidationError({
+                "detail": "This enquiry is linked to follow-ups or quotations and cannot be deleted. Close it as Lost instead."
+            })
         AuditEvent.objects.create(
-            actor=profile, entity_type="Enquiry", entity_id=instance.pk,
+            actor=profile, entity_type="Enquiry", entity_id=enquiry_id,
             action="deleted", before_data=snapshot,
         )
 
