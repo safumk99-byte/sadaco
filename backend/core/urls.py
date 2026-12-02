@@ -6,6 +6,7 @@ from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskV
 from .quotation_views import QuotationItemViewSet, QuotationViewSet
 from .sales_order_views import SalesOrderViewSet
 from .dashboard_views import FounderDashboardView
+from .auth_views import csrf_token, session_login, session_logout, session_me
 
 router = DefaultRouter()
 router.register("customers", CustomerViewSet, basename="customer")
@@ -23,6 +24,10 @@ router.register("quotation-items", QuotationItemViewSet, basename="quotation-ite
 router.register("sales-orders", SalesOrderViewSet, basename="sales-order")
 
 urlpatterns = [
+    path("auth/csrf/", csrf_token, name="auth-csrf"),
+    path("auth/login/", session_login, name="auth-login"),
+    path("auth/logout/", session_logout, name="auth-logout"),
+    path("auth/me/", session_me, name="auth-me"),
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
     path("health/", health, name="api-health"),
     path("", include(router.urls)),
