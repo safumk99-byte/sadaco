@@ -78,13 +78,14 @@ class DesignApprovalSubmissionSerializer(serializers.Serializer):
 
 class DesignRevisionSerializer(serializers.ModelSerializer):
     approvals = DesignApprovalReadSerializer(many=True, read_only=True)
+    files = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
 
     class Meta:
         model = DesignRevision
         fields = [
             "id", "design_record", "revision_number", "status", "dimensions",
             "change_summary", "submitted_at", "locked_at", "created_by",
-            "approvals", "created_at", "updated_at",
+            "files", "approvals", "created_at", "updated_at",
         ]
         read_only_fields = fields
 
