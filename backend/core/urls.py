@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .views import CustomerViewSet, DesignRecordViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
 from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet
 from .quotation_views import QuotationItemViewSet, QuotationViewSet
+from .sales_order_views import SalesOrderViewSet
 
 router = DefaultRouter()
 router.register("customers", CustomerViewSet, basename="customer")
@@ -17,6 +18,7 @@ router.register("work-time", WorkTimeEntryViewSet, basename="work-time")
 router.register("staff-tasks", StaffTaskViewSet, basename="staff-task")
 router.register("quotations", QuotationViewSet, basename="quotation")
 router.register("quotation-items", QuotationItemViewSet, basename="quotation-item")
+router.register("sales-orders", SalesOrderViewSet, basename="sales-order")
 
 urlpatterns = [
     path("health/", health, name="api-health"),
