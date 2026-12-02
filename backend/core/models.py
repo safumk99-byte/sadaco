@@ -1174,3 +1174,97 @@ class AuditEvent(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Audit events cannot be deleted.")
+
+
+
+class JobCardMaterialLine(UUIDModel, TimeStampedModel):
+    """Planned requirement and actual consumption for a job; stock ledger is Phase 2."""
+    job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="material_lines")
+    line_number = models.PositiveIntegerField()
+    material_name = models.CharField(max_length=180)
+    specification = models.CharField(max_length=240, blank=True)
+    colour_or_variant = models.CharField(max_length=120, blank=True)
+    unit = models.CharField(max_length=30)
+    planned_quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    actual_quantity = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["job_card", "line_number"], name="uq_job_material_line"),
+            models.CheckConstraint(condition=Q(planned_quantity__gt=0), name="ck_job_material_planned_positive"),
+            models.CheckConstraint(condition=Q(actual_quantity__isnull=True) | Q(actual_quantity__gte=0), name="ck_job_material_actual_nonnegative"),
+        ]
+        ordering = ["line_number"]
+
+    def clean(self):
+        if self.job_card_id and self.job_card.status in {"cancelled", "closed"}:
+            raise ValidationError({"job_card": "Material requirements cannot be changed on a closed or cancelled job."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class WorkTimeEntry(UUIDModel, TimeStampedModel):
+    """Employee time against a job/stage. Cost allocation is calculated in a later costing phase."""
+    staff = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="work_time_entries")
+    job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="work_time_entries")
+    production_stage = models.ForeignKey(
+        ProductionStage, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="work_time_entries",
+    )
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    work_description = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gt=models.F("started_at")),
+                name="ck_work_time_positive_interval",
+            ),
+            models.UniqueConstraint(
+                fields=["staff"], condition=Q(ended_at__isnull=True),
+                name="uq_staff_single_open_timer",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["job_card", "staff", "started_at"], name="ix_worktime_job_staff"),
+        ]
+        ordering = ["-started_at"]
+
+    @property
+    def duration_seconds(self):
+        if self.ended_at is None:
+            return None
+        return int((self.ended_at - self.started_at).total_seconds())
+
+    def clean(self):
+        errors = {}
+        if self.job_card_id and self.staff_id and not staff_has_division_membership(
+            self.staff_id, self.job_card.division_id
+        ):
+            errors["staff"] = "Employee must belong to the job card division."
+        if self.production_stage_id and self.job_card_id:
+            if self.production_stage.job_card_id != self.job_card_id:
+                errors["production_stage"] = "Stage must belong to the selected job card."
+        if self.started_at and self.ended_at and self.ended_at <= self.started_at:
+            errors["ended_at"] = "End time must be later than start time."
+        if self.staff_id and self.started_at:
+            overlaps = type(self).objects.filter(
+                staff_id=self.staff_id,
+                started_at__lt=self.ended_at if self.ended_at else timezone.now(),
+            ).filter(
+                Q(ended_at__isnull=True) | Q(ended_at__gt=self.started_at)
+            )
+            if self.pk:
+                overlaps = overlaps.exclude(pk=self.pk)
+            if overlaps.exists():
+                errors["started_at"] = "This employee already has an overlapping work-time entry."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
