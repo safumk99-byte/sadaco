@@ -9,13 +9,14 @@ from rest_framework.exceptions import PermissionDenied, ValidationError as APIVa
 from rest_framework.response import Response
 
 from .models import (
-    AuditEvent, JobCard, ProductionStage, ProductionUpdate, StaffProfile, StoredFile,
-    staff_has_division_membership,
+    AuditEvent, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate,
+    StaffProfile, StoredFile, WorkTimeEntry, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
     ProductionStageAssignmentSerializer, ProductionStageSerializer,
+    JobCardMaterialLineSerializer, WorkTimeEntrySerializer,
 )
 
 # These are the production stages explicitly named in the SADACO final requirements.
@@ -230,3 +231,156 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
         except ValidationError as exc:
             raise APIValidationError(getattr(exc, "message_dict", exc.messages))
         return Response(self.get_serializer(locked).data)
+
+
+    @action(detail=True, methods=["get", "post"], url_path="materials")
+    def materials(self, request, pk=None):
+        job = self.get_object()
+        profile = active_staff_profile(request.user)
+        can_manage = has_permission(
+            profile, "production.stage.manage", division_id=job.division_id
+        )
+        assigned = ProductionStage.objects.filter(
+            job_card=job, assigned_to=profile
+        ).exists()
+        if not (can_manage or assigned):
+            raise PermissionDenied("Only assigned production staff or an authorized manager may access job materials.")
+        if request.method == "GET":
+            rows = job.material_lines.all()
+            return Response(JobCardMaterialLineSerializer(rows, many=True).data)
+        if not can_manage:
+            raise PermissionDenied("Only an authorized production manager may add planned material lines.")
+        serializer = JobCardMaterialLineSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            line = serializer.save(job_card=job)
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
+            action="created",
+            after_data={"job_card_id": str(job.pk), "material_name": line.material_name,
+                        "planned_quantity": str(line.planned_quantity)},
+        )
+        return Response(JobCardMaterialLineSerializer(line).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["patch"], url_path=r"materials/(?P<material_id>[^/.]+)")
+    def update_material(self, request, pk=None, material_id=None):
+        job = self.get_object()
+        profile = active_staff_profile(request.user)
+        line = get_object_or_404(JobCardMaterialLine, pk=material_id, job_card=job)
+        can_manage = has_permission(
+            profile, "production.stage.manage", division_id=job.division_id
+        )
+        assigned = ProductionStage.objects.filter(
+            job_card=job, assigned_to=profile
+        ).exists()
+        if not (can_manage or assigned):
+            raise PermissionDenied("Only assigned production staff or an authorized manager may update job materials.")
+        allowed = set(request.data.keys())
+        if not can_manage and not allowed.issubset({"actual_quantity", "notes"}):
+            raise PermissionDenied("Assigned staff may update actual usage and notes only.")
+        before = {"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+                  "notes": line.notes}
+        serializer = JobCardMaterialLineSerializer(
+            line, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            line = serializer.save()
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
+            action="updated", before_data=before,
+            after_data={"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+                        "notes": line.notes},
+        )
+        return Response(JobCardMaterialLineSerializer(line).data)
+
+
+class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = WorkTimeEntrySerializer
+    permission_classes = [IsActiveStaff]
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return WorkTimeEntry.objects.none()
+        queryset = WorkTimeEntry.objects.select_related(
+            "staff", "job_card", "production_stage", "job_card__division"
+        )
+        if is_founder(profile):
+            return queryset
+        managed_divisions = set()
+        from .permissions import permission_scope_division_ids
+        scoped = permission_scope_division_ids(profile, "production.stage.manage")
+        if scoped is None:
+            return queryset
+        if scoped:
+            managed_divisions.update(scoped)
+        return queryset.filter(
+            Q(staff=profile) | Q(job_card__division_id__in=managed_divisions)
+        ).distinct()
+
+    @action(detail=False, methods=["post"], url_path="start")
+    def start(self, request):
+        profile = active_staff_profile(request.user)
+        serializer = WorkTimeEntrySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        job = serializer.validated_data["job_card"]
+        stage = serializer.validated_data.get("production_stage")
+        can_manage = has_permission(
+            profile, "production.stage.manage", division_id=job.division_id
+        )
+        if stage and stage.job_card_id != job.pk:
+            raise APIValidationError({"production_stage": "Stage must belong to the selected job card."})
+        assigned = ProductionStage.objects.filter(
+            job_card=job, assigned_to=profile
+        ).exists()
+        if stage:
+            assigned = assigned or stage.assigned_to_id == profile.pk
+        if not (can_manage or assigned):
+            raise PermissionDenied("Only assigned production staff or an authorized manager may start a job timer.")
+        if not staff_has_division_membership(profile.pk, job.division_id):
+            from .permissions import is_founder
+            if not is_founder(profile):
+                raise PermissionDenied("You must belong to the job card division.")
+        entry = WorkTimeEntry(
+            staff=profile, job_card=job, production_stage=stage,
+            started_at=timezone.now(),
+            work_description=serializer.validated_data.get("work_description", ""),
+        )
+        try:
+            entry.save()
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="WorkTimeEntry", entity_id=entry.pk,
+            action="started", after_data={"job_card_id": str(job.pk),
+                                          "production_stage_id": str(stage.pk) if stage else None},
+        )
+        return Response(WorkTimeEntrySerializer(entry).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="stop")
+    def stop(self, request, pk=None):
+        entry = self.get_object()
+        profile = active_staff_profile(request.user)
+        can_manage = has_permission(
+            profile, "production.stage.manage", division_id=entry.job_card.division_id
+        )
+        if entry.staff_id != profile.pk and not can_manage:
+            raise PermissionDenied("Only the employee who started this timer or an authorized manager may stop it.")
+        if entry.ended_at is not None:
+            raise APIValidationError({"ended_at": "This work timer has already been stopped."})
+        entry.ended_at = timezone.now()
+        try:
+            entry.save()
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="WorkTimeEntry", entity_id=entry.pk,
+            action="stopped", after_data={"ended_at": entry.ended_at.isoformat(),
+                                          "duration_seconds": entry.duration_seconds},
+        )
+        return Response(WorkTimeEntrySerializer(entry).data)
