@@ -1,5 +1,7 @@
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Max, Q
+from django.utils import timezone
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 from rest_framework import serializers, status, viewsets
@@ -7,11 +9,11 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied
 
-from .models import Customer, DesignRevision, Enquiry, FollowUp
-from .permissions import (HasConfiguredRolePermission, IsActiveStaff, IsFounderOrScopedDivisionMember, active_role_division_ids, active_staff_profile, is_founder, permission_scope_division_ids, has_permission)
+from .models import AuditEvent, Customer, DesignRecord, DesignRevision, Enquiry, FollowUp
+from .permissions import (HasConfiguredRolePermission, IsActiveStaff, IsFounderOrScopedDivisionMember, active_role_division_ids, active_staff_profile, is_founder, permission_scope_division_ids, has_permission, has_active_role)
 from .serializers import (
     CustomerSerializer, DesignApprovalReadSerializer, DesignApprovalSubmissionSerializer,
-    DesignRevisionSerializer, EnquirySerializer, FollowUpSerializer,
+    DesignRevisionSerializer, DesignRecordSerializer, DesignRevisionCreateSerializer, EnquirySerializer, FollowUpSerializer,
 )
 from .services import complete_follow_up, record_design_approval, transition_enquiry
 
@@ -135,9 +137,107 @@ class FollowUpViewSet(viewsets.ModelViewSet):
 
 
 
-class DesignRevisionViewSet(viewsets.ReadOnlyModelViewSet):
+
+class DesignRecordViewSet(viewsets.ModelViewSet):
+    serializer_class = DesignRecordSerializer
+    permission_classes = [IsActiveStaff]
+    http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return DesignRecord.objects.none()
+        queryset = DesignRecord.objects.select_related(
+            "sales_order", "sales_order__division", "assigned_to"
+        ).prefetch_related("revisions", "revisions__approvals")
+        if is_founder(profile):
+            return queryset
+        manager_divisions = active_role_division_ids(profile, "manager")
+        designer_divisions = active_role_division_ids(profile, "designer")
+        return queryset.filter(
+            Q(sales_order__division_id__in=manager_divisions)
+            | Q(assigned_to=profile, sales_order__division_id__in=designer_divisions)
+        ).distinct()
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        profile = active_staff_profile(request.user)
+        order = serializer.validated_data["sales_order"]
+        if not (is_founder(profile) or has_active_role(profile, "manager", division_id=order.division_id)):
+            raise PermissionDenied("Only a Manager or Founder may create a design record.")
+        try:
+            record = serializer.save()
+        except ValidationError as exc:
+            raise serializers.ValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="DesignRecord", entity_id=record.pk,
+            action="created",
+            after_data={"sales_order_id": str(order.pk), "title": record.title},
+        )
+        return Response(self.get_serializer(record).data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, *args, **kwargs):
+        record = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not (is_founder(profile) or has_active_role(profile, "manager", division_id=record.sales_order.division_id)):
+            raise PermissionDenied("Only a Manager or Founder may edit design instructions or assignment.")
+        before = {"title": record.title, "instructions": record.instructions,
+                  "assigned_to_id": str(record.assigned_to_id) if record.assigned_to_id else None}
+        serializer = self.get_serializer(record, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            record = serializer.save()
+        except ValidationError as exc:
+            raise serializers.ValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="DesignRecord", entity_id=record.pk,
+            action="updated", before_data=before,
+            after_data={"title": record.title, "instructions": record.instructions,
+                        "assigned_to_id": str(record.assigned_to_id) if record.assigned_to_id else None},
+        )
+        return Response(self.get_serializer(record).data)
+
+    def update(self, request, *args, **kwargs):
+        return self.partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        raise serializers.ValidationError({"detail": "Design records cannot be deleted; preserve revision and approval history."})
+
+    @action(detail=True, methods=["post"], url_path="status")
+    def update_status(self, request, pk=None):
+        record = self.get_object()
+        profile = active_staff_profile(request.user)
+        manager = is_founder(profile) or has_active_role(profile, "manager", division_id=record.sales_order.division_id)
+        designer = record.assigned_to_id == profile.pk
+        if not (manager or designer):
+            raise PermissionDenied("Only the assigned designer or an authorized Manager may update design status.")
+        allowed = {
+            "pending", "assigned", "in_progress", "submitted", "under_review",
+            "customer_approval_pending", "revision_required", "approved", "completed",
+        }
+        target = request.data.get("status")
+        if target not in allowed:
+            raise serializers.ValidationError({"status": "Unknown design status."})
+        if not manager and target not in {"in_progress", "submitted"}:
+            raise PermissionDenied("Designers may report In Progress or Submitted; approval statuses are controlled by the Manager workflow.")
+        if target == "approved":
+            raise serializers.ValidationError({"status": "Use the customer and Manager approval workflow to approve and lock a design revision."})
+        before = {"status": record.status}
+        record.status = target
+        record.save(update_fields=["status", "updated_at"])
+        AuditEvent.objects.create(
+            actor=profile, entity_type="DesignRecord", entity_id=record.pk,
+            action="status_changed", before_data=before,
+            after_data={"status": record.status},
+        )
+        return Response(self.get_serializer(record).data)
+
+
+class DesignRevisionViewSet(viewsets.ModelViewSet):
     serializer_class = DesignRevisionSerializer
     permission_classes = [IsActiveStaff]
+    http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
@@ -145,7 +245,7 @@ class DesignRevisionViewSet(viewsets.ReadOnlyModelViewSet):
             return DesignRevision.objects.none()
         queryset = DesignRevision.objects.select_related(
             "design_record", "design_record__sales_order", "created_by"
-        ).prefetch_related("approvals")
+        ).prefetch_related("approvals", "files")
         if not is_founder(profile):
             manager_division_ids = active_role_division_ids(profile, "manager")
             designer_division_ids = active_role_division_ids(profile, "designer")
@@ -157,6 +257,78 @@ class DesignRevisionViewSet(viewsets.ReadOnlyModelViewSet):
                 )
             ).distinct()
         return queryset
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return DesignRevisionCreateSerializer
+        return DesignRevisionSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        profile = active_staff_profile(request.user)
+        try:
+            with transaction.atomic():
+                record = DesignRecord.objects.select_for_update().get(
+                    pk=serializer.validated_data["design_record"].pk
+                )
+                stored_files = serializer.validated_data.pop("_stored_files", [])
+                revision_number = (record.revisions.aggregate(value=Max("revision_number"))["value"] or 0) + 1
+                revision = DesignRevision.objects.create(
+                    design_record=record,
+                    revision_number=revision_number,
+                    status="pending",
+                    dimensions=serializer.validated_data.get("dimensions"),
+                    change_summary=serializer.validated_data.get("change_summary", ""),
+                    created_by=profile,
+                )
+                if stored_files:
+                    revision.files.add(*stored_files)
+                AuditEvent.objects.create(
+                    actor=profile, entity_type="DesignRevision", entity_id=revision.pk,
+                    action="created",
+                    after_data={"design_record_id": str(record.pk),
+                                "revision_number": revision_number,
+                                "file_count": len(stored_files)},
+                )
+        except DesignRecord.DoesNotExist:
+            raise serializers.ValidationError({"design_record": "Design record not found."})
+        except ValidationError as exc:
+            raise serializers.ValidationError(getattr(exc, "message_dict", exc.messages))
+        return Response(DesignRevisionSerializer(revision).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        raise serializers.ValidationError({"detail": "Design revisions are immutable submissions; create a new revision for changes."})
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        raise serializers.ValidationError({"detail": "Design revisions and their history cannot be deleted."})
+
+    @action(detail=True, methods=["post"], url_path="submit")
+    def submit(self, request, pk=None):
+        revision = self.get_object()
+        profile = active_staff_profile(request.user)
+        record = revision.design_record
+        if record.assigned_to_id != profile.pk and not (
+            is_founder(profile) or has_active_role(profile, "manager", division_id=record.sales_order.division_id)
+        ):
+            raise PermissionDenied("Only the assigned designer or authorized Manager may submit this revision.")
+        if revision.locked_at is not None or revision.status not in {"pending", "revision_required", "in_progress"}:
+            raise serializers.ValidationError({"status": "This revision cannot be submitted in its current state."})
+        before = {"status": revision.status, "submitted_at": revision.submitted_at.isoformat() if revision.submitted_at else None}
+        revision.status = "submitted"
+        revision.submitted_at = timezone.now()
+        revision.save(update_fields=["status", "submitted_at", "updated_at"])
+        record.status = "submitted"
+        record.save(update_fields=["status", "updated_at"])
+        AuditEvent.objects.create(
+            actor=profile, entity_type="DesignRevision", entity_id=revision.pk,
+            action="submitted", before_data=before,
+            after_data={"status": revision.status, "submitted_at": revision.submitted_at.isoformat()},
+        )
+        return Response(DesignRevisionSerializer(revision).data)
 
     @action(detail=True, methods=["post"], url_path="approval")
     def approval(self, request, pk=None):
