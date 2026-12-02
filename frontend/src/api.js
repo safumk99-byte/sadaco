@@ -29,7 +29,7 @@ export const api = {
   get: (path) => request(path),
   post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
-  csrf: () => fetch(`${API_BASE}/health/`, { credentials: "include" }),
+  csrf: () => fetch(`${API_BASE}/auth/csrf/`, { credentials: "include" }),
   login: (username, password) => request("/auth/login/", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => request("/auth/logout/", { method: "POST", body: "{}" })
 };
