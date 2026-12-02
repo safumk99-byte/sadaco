@@ -1,0 +1,154 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from .models import (
+    AuditEvent, Customer, Division, Permission, Role, RolePermission,
+    StaffDivision, StaffProfile, StaffRole, Quotation,
+)
+
+
+class QuotationAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.division = Division.objects.create(code="quote-test", name="Quotation Test")
+        user_model = get_user_model()
+        self.manager_user = user_model.objects.create_user(
+            username="quotation-manager", password="test-password-123"
+        )
+        self.founder_user = user_model.objects.create_user(
+            username="quotation-founder", password="test-password-123"
+        )
+        self.manager = StaffProfile.objects.create(
+            user=self.manager_user, display_name="Quotation Manager"
+        )
+        self.founder = StaffProfile.objects.create(
+            user=self.founder_user, display_name="Quotation Founder"
+        )
+        StaffDivision.objects.create(staff=self.manager, division=self.division)
+        manager_role = Role.objects.create(code="quotation-test-manager", name="Quotation Manager")
+        StaffRole.objects.create(staff=self.manager, role=manager_role, division=self.division)
+        for code in ["quotation.view", "quotation.manage"]:
+            permission = Permission.objects.create(
+                code=code, description=f"Quotation API test: {code}"
+            )
+            RolePermission.objects.create(role=manager_role, permission=permission)
+        founder_role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=self.founder, role=founder_role)
+        self.customer = Customer.objects.create(
+            customer_code="QUOTE-C1", display_name="Quotation Customer"
+        )
+        self.client.force_authenticate(self.manager_user)
+
+    def create_payload(self, number="QT-API-001"):
+        return {
+            "quotation_number": number,
+            "customer": str(self.customer.pk),
+            "division": str(self.division.pk),
+            "subtotal": "1000.00",
+            "discount_amount": "50.00",
+            "tax_rate": "5.0000",
+            "tax_amount": "47.50",
+            "total_amount": "997.50",
+            "currency": "INR",
+            "items": [{
+                "line_number": 1,
+                "description": "Custom sign board",
+                "dimensions": {"width_mm": 1000, "height_mm": 500},
+                "quantity": "1.000",
+                "unit": "piece",
+                "material_cost": "400.00",
+                "labour_cost": "150.00",
+                "machine_cost": "100.00",
+                "finishing_cost": "50.00",
+                "packing_cost": "25.00",
+                "delivery_installation_cost": "75.00",
+                "unit_price": "1000.00",
+                "line_total": "1000.00",
+            }],
+        }
+
+    def test_manager_can_create_and_retrieve_scoped_quotation_with_items(self):
+        response = self.client.post("/api/quotations/", self.create_payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["status"], Quotation.Status.DRAFT)
+        self.assertEqual(len(response.data["items"]), 1)
+        self.assertEqual(response.data["items"][0]["line_total"], "1000.00")
+        self.assertEqual(response.data["prepared_by"], str(self.manager.pk))
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="Quotation", action="created"
+        ).exists() is False)
+
+        detail = self.client.get(f"/api/quotations/{response.data['id']}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data["quotation_number"], "QT-API-001")
+
+    def test_quotation_status_requires_transition_endpoint_and_founder_approval(self):
+        create = self.client.post("/api/quotations/", self.create_payload(), format="json")
+        self.assertEqual(create.status_code, 201, create.data)
+        quotation_id = create.data["id"]
+
+        direct = self.client.patch(
+            f"/api/quotations/{quotation_id}/",
+            {"status": "sent"},
+            format="json",
+        )
+        self.assertEqual(direct.status_code, 200)
+        self.assertEqual(direct.data["status"], Quotation.Status.DRAFT)
+
+        pending = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.PENDING},
+            format="json",
+        )
+        self.assertEqual(pending.status_code, 200, pending.data)
+        self.assertEqual(pending.data["status"], Quotation.Status.PENDING)
+
+        self.client.force_authenticate(self.founder_user)
+        sent = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.SENT, "reason": "Founder approval"},
+            format="json",
+        )
+        self.assertEqual(sent.status_code, 200, sent.data)
+        self.assertEqual(sent.data["status"], Quotation.Status.SENT)
+        self.assertEqual(sent.data["approved_by"], str(self.founder.pk))
+        self.assertIsNotNone(sent.data["approved_at"])
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="Quotation", action="status_changed",
+            entity_id=quotation_id,
+        ).exists())
+
+    def test_manager_cannot_approve_pending_quotation(self):
+        create = self.client.post("/api/quotations/", self.create_payload(), format="json")
+        self.assertEqual(create.status_code, 201, create.data)
+        quotation_id = create.data["id"]
+        pending = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.PENDING},
+            format="json",
+        )
+        self.assertEqual(pending.status_code, 200)
+        rejected = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.SENT},
+            format="json",
+        )
+        self.assertEqual(rejected.status_code, 403)
+
+    def test_manager_cannot_access_other_division_quotation(self):
+        other_division = Division.objects.create(
+            code="quote-other", name="Other Quotation Division"
+        )
+        other_quote = Quotation.objects.create(
+            quotation_number="QT-OTHER-001",
+            customer=self.customer,
+            division=other_division,
+            prepared_by=self.manager,
+            subtotal=Decimal("0"),
+            total_amount=Decimal("0"),
+        )
+        response = self.client.get(f"/api/quotations/{other_quote.pk}/")
+        self.assertEqual(response.status_code, 404)
