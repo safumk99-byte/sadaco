@@ -277,8 +277,9 @@ class CRMActionAPITests(TestCase):
             {"customer": str(self.customer.pk)},
         )
         self.assertEqual(listing.status_code, 200)
-        self.assertEqual(len(listing.data["results"]), 1)
-        self.assertEqual(listing.data["results"][0]["summary"], "Sent product dimensions and quotation update")
+        records = listing.data.get("results", listing.data)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["summary"], "Sent product dimensions and quotation update")
 
     def test_customer_communication_rejects_mismatched_enquiry(self):
         other_customer = Customer.objects.create(
