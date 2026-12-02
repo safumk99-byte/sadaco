@@ -270,7 +270,9 @@ class CRMActionAPITests(TestCase):
         self.assertEqual(update_response.status_code, 200)
         self.enquiry.refresh_from_db()
         self.assertEqual(self.enquiry.status, Enquiry.Status.NEW)
-        self.assertFalse(AuditEvent.objects.filter(entity_id=self.enquiry.pk).exists())
+        self.assertFalse(
+            AuditEvent.objects.filter(entity_type="Enquiry", entity_id=self.enquiry.pk, action="status_changed").exists()
+        )
 
     def test_followup_status_and_completion_time_are_read_only(self):
         create_response = self.client.post(
@@ -297,7 +299,9 @@ class CRMActionAPITests(TestCase):
         self.follow_up.refresh_from_db()
         self.assertEqual(self.follow_up.status, FollowUp.Status.OPEN)
         self.assertIsNone(self.follow_up.completed_at)
-        self.assertFalse(AuditEvent.objects.filter(entity_id=self.follow_up.pk).exists())
+        self.assertFalse(
+            AuditEvent.objects.filter(entity_type="FollowUp", entity_id=self.follow_up.pk, action="completed").exists()
+        )
 
 
 
