@@ -610,3 +610,44 @@ class CRMActionAPITests(TestCase):
         self.enquiry.refresh_from_db()
         self.assertEqual(self.enquiry.status, Enquiry.Status.NEW)
 
+    def test_customer_mobile_normalization_allows_unchanged_and_rejects_duplicate_updates(self):
+        first = self.client.post(
+            "/api/customers/",
+            {
+                "customer_code": "CRM-MOBILE-UPD-1",
+                "display_name": "Mobile Update One",
+                "mobile": "98765 43210",
+            },
+            format="json",
+        )
+        second = self.client.post(
+            "/api/customers/",
+            {
+                "customer_code": "CRM-MOBILE-UPD-2",
+                "display_name": "Mobile Update Two",
+                "mobile": "91234 56780",
+            },
+            format="json",
+        )
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 201, second.data)
+
+        unchanged = self.client.patch(
+            f"/api/customers/{first.data['id']}/",
+            {"display_name": "Mobile Update One Renamed"},
+            format="json",
+        )
+        self.assertEqual(unchanged.status_code, 200, unchanged.data)
+
+        duplicate = self.client.patch(
+            f"/api/customers/{second.data['id']}/",
+            {"mobile": "9876543210"},
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn("mobile", duplicate.data)
+        first_customer = Customer.objects.get(pk=first.data["id"])
+        second_customer = Customer.objects.get(pk=second.data["id"])
+        self.assertEqual(first_customer.mobile_normalized, "9876543210")
+        self.assertEqual(second_customer.mobile_normalized, "9123456780")
+
