@@ -113,6 +113,72 @@ class JobCardViewSet(viewsets.ModelViewSet):
         raise APIValidationError({"detail": "Job cards cannot be deleted; use an authorized cancellation workflow."})
 
 
+    @action(detail=True, methods=["get", "post"], url_path="materials")
+    def materials(self, request, pk=None):
+        job = self.get_object()
+        profile = active_staff_profile(request.user)
+        can_manage = has_permission(
+            profile, "production.stage.manage", division_id=job.division_id
+        )
+        assigned = ProductionStage.objects.filter(
+            job_card=job, assigned_to=profile
+        ).exists()
+        if not (can_manage or assigned):
+            raise PermissionDenied("Only assigned production staff or an authorized manager may access job materials.")
+        if request.method == "GET":
+            rows = job.material_lines.all()
+            return Response(JobCardMaterialLineSerializer(rows, many=True).data)
+        if not can_manage:
+            raise PermissionDenied("Only an authorized production manager may add planned material lines.")
+        serializer = JobCardMaterialLineSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            line = serializer.save(job_card=job)
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
+            action="created",
+            after_data={"job_card_id": str(job.pk), "material_name": line.material_name,
+                        "planned_quantity": str(line.planned_quantity)},
+        )
+        return Response(JobCardMaterialLineSerializer(line).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["patch"], url_path=r"materials/(?P<material_id>[^/.]+)")
+    def update_material(self, request, pk=None, material_id=None):
+        job = self.get_object()
+        profile = active_staff_profile(request.user)
+        line = get_object_or_404(JobCardMaterialLine, pk=material_id, job_card=job)
+        can_manage = has_permission(
+            profile, "production.stage.manage", division_id=job.division_id
+        )
+        assigned = ProductionStage.objects.filter(
+            job_card=job, assigned_to=profile
+        ).exists()
+        if not (can_manage or assigned):
+            raise PermissionDenied("Only assigned production staff or an authorized manager may update job materials.")
+        allowed = set(request.data.keys())
+        if not can_manage and not allowed.issubset({"actual_quantity", "notes"}):
+            raise PermissionDenied("Assigned staff may update actual usage and notes only.")
+        before = {"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+                  "notes": line.notes}
+        serializer = JobCardMaterialLineSerializer(
+            line, data=request.data, partial=True
+        )
+        serializer.is_valid(raise_exception=True)
+        try:
+            line = serializer.save()
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
+            action="updated", before_data=before,
+            after_data={"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+                        "notes": line.notes},
+        )
+        return Response(JobCardMaterialLineSerializer(line).data)
+
+
 class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ProductionStageSerializer
     permission_classes = [IsActiveStaff]
@@ -233,70 +299,6 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(self.get_serializer(locked).data)
 
 
-    @action(detail=True, methods=["get", "post"], url_path="materials")
-    def materials(self, request, pk=None):
-        job = self.get_object()
-        profile = active_staff_profile(request.user)
-        can_manage = has_permission(
-            profile, "production.stage.manage", division_id=job.division_id
-        )
-        assigned = ProductionStage.objects.filter(
-            job_card=job, assigned_to=profile
-        ).exists()
-        if not (can_manage or assigned):
-            raise PermissionDenied("Only assigned production staff or an authorized manager may access job materials.")
-        if request.method == "GET":
-            rows = job.material_lines.all()
-            return Response(JobCardMaterialLineSerializer(rows, many=True).data)
-        if not can_manage:
-            raise PermissionDenied("Only an authorized production manager may add planned material lines.")
-        serializer = JobCardMaterialLineSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        try:
-            line = serializer.save(job_card=job)
-        except ValidationError as exc:
-            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
-        AuditEvent.objects.create(
-            actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
-            action="created",
-            after_data={"job_card_id": str(job.pk), "material_name": line.material_name,
-                        "planned_quantity": str(line.planned_quantity)},
-        )
-        return Response(JobCardMaterialLineSerializer(line).data, status=status.HTTP_201_CREATED)
-
-    @action(detail=True, methods=["patch"], url_path=r"materials/(?P<material_id>[^/.]+)")
-    def update_material(self, request, pk=None, material_id=None):
-        job = self.get_object()
-        profile = active_staff_profile(request.user)
-        line = get_object_or_404(JobCardMaterialLine, pk=material_id, job_card=job)
-        can_manage = has_permission(
-            profile, "production.stage.manage", division_id=job.division_id
-        )
-        assigned = ProductionStage.objects.filter(
-            job_card=job, assigned_to=profile
-        ).exists()
-        if not (can_manage or assigned):
-            raise PermissionDenied("Only assigned production staff or an authorized manager may update job materials.")
-        allowed = set(request.data.keys())
-        if not can_manage and not allowed.issubset({"actual_quantity", "notes"}):
-            raise PermissionDenied("Assigned staff may update actual usage and notes only.")
-        before = {"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
-                  "notes": line.notes}
-        serializer = JobCardMaterialLineSerializer(
-            line, data=request.data, partial=True
-        )
-        serializer.is_valid(raise_exception=True)
-        try:
-            line = serializer.save()
-        except ValidationError as exc:
-            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
-        AuditEvent.objects.create(
-            actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
-            action="updated", before_data=before,
-            after_data={"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
-                        "notes": line.notes},
-        )
-        return Response(JobCardMaterialLineSerializer(line).data)
 
 
 class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
