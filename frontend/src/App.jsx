@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "./api.js";
+
+const NAV = [
+  ["overview", "Overview", "◫"],
+  ["customers", "Customers", "◎"],
+  ["enquiries", "Enquiries", "▤"],
+  ["follow-ups", "Follow-ups", "◷"],
+  ["communications", "Communication history", "↗"]
+];
+const STATUS_LABELS = {
+  new: "New", contacted: "Contacted", quotation_sent: "Quotation sent",
+  follow_up: "Follow-up", confirmed: "Confirmed", lost: "Lost",
+  open: "Open", completed: "Completed", cancelled: "Cancelled"
+};
+const dateText = (value) => value ? new Date(value).toLocaleDateString() : "—";
+
+function Login({ onLogin }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try { await api.login(username, password); await onLogin(); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return <main className="login-shell"><form className="login-card" onSubmit={submit}>
+    <div className="brand-mark">S</div><p className="eyebrow">SADACO GROUP OF COMPANIES</p>
+    <h1>Welcome back</h1><p className="muted">Sign in to your business workspace.</p>
+    <label>Username<input autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required /></label>
+    <label>Password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
+    {error && <p className="error">{error}</p>}
+    <button className="primary full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+    <p className="hint">Use your configured SADACO staff account.</p>
+  </form></main>;
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [page, setPage] = useState("overview");
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const [form, setForm] = useState({ display_name: "", mobile: "", whatsapp_mobile: "", email: "", location: "", customer_type: "", address: "" });
+  const [saving, setSaving] = useState(false);
+
+  const refreshUser = useCallback(async () => {
+    try { const result = await api.get("/auth/me/"); setUser(result); }
+    catch { setUser(null); }
+  }, []);
+  useEffect(() => { api.csrf().finally(refreshUser); }, [refreshUser]);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    setLoading(true); setError("");
+    try {
+      const endpoints = {
+        customers: "/customers/",
+        enquiries: "/enquiries/",
+        "follow-ups": "/follow-ups/",
+        communications: "/customer-communications/"
+      };
+      if (endpoints[page]) {
+        const suffix = page === "customers" && search ? `?search=${encodeURIComponent(search)}` : "";
+        const result = await api.get(endpoints[page] + suffix);
+        setData(Array.isArray(result) ? result : result.results || []);
+      } else setData([]);
+    } catch (e) { setError(e.message); setData([]); }
+    finally { setLoading(false); }
+  }, [user, page, search]);
+  useEffect(() => { load(); }, [load]);
+
+  const counts = useMemo(() => ({
+    customers: data.length,
+    open: data.filter(x => x.status === "open" || x.status === "new" || x.status === "contacted" || x.status === "follow_up").length,
+    overdue: data.filter(x => x.is_overdue).length
+  }), [data]);
+
+  async function createCustomer(event) {
+    event.preventDefault(); setSaving(true); setError("");
+    try {
+      await api.post("/customers/", form);
+      setForm({ display_name: "", mobile: "", whatsapp_mobile: "", email: "", location: "", customer_type: "", address: "" });
+      setShowCreate(false); await load();
+    } catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  }
+  async function logout() { try { await api.logout(); } finally { setUser(null); } }
+
+  if (user === null) return <Login onLogin={refreshUser} />;
+  const heading = NAV.find(item=>item[0]===page)?.[1] || "Overview";
+  const columns = page === "customers"
+    ? ["display_name","mobile","customer_type","location","is_active"]
+    : page === "enquiries"
+    ? ["enquiry_number","customer_name","source","requested_product_service","status","enquiry_date"]
+    : page === "follow-ups"
+    ? ["enquiry","assigned_to_name","due_at","status","is_overdue","is_due_today"]
+    : ["customer_name","channel","direction","occurred_at","summary","recorded_by_name"];
+  const labels = { display_name:"Customer", mobile:"Mobile", customer_type:"Type", location:"Location", is_active:"Active", enquiry_number:"Enquiry ID", customer_name:"Customer", source:"Source", requested_product_service:"Requirement", status:"Status", enquiry_date:"Date", enquiry:"Enquiry", assigned_to_name:"Assigned to", due_at:"Due", is_overdue:"Overdue", is_due_today:"Due today", channel:"Channel", direction:"Direction", occurred_at:"Date", summary:"Summary", recorded_by_name:"Recorded by" };
+
+  return <div className="app-shell">
+    <aside className="sidebar"><div className="brand"><span className="brand-mark small">S</span><div><strong>SADACO</strong><small>BUSINESS MANAGEMENT</small></div></div>
+      <div className="nav-caption">WORKSPACE</div>{NAV.map(([id,label,icon])=><button key={id} className={page===id?"nav-item active":"nav-item"} onClick={()=>{setPage(id);setSearch("");setShowCreate(false);}}><span>{icon}</span>{label}</button>)}
+      <div className="sidebar-bottom"><div className="avatar">{(user.display_name || user.username || "U").slice(0,1).toUpperCase()}</div><div className="user-meta"><strong>{user.display_name || user.username}</strong><small>{user.role || "Staff"}</small></div><button className="icon-button" title="Sign out" onClick={logout}>↪</button></div>
+    </aside>
+    <main className="main-area"><header className="topbar"><div><p className="eyebrow">SADACO ERP / CRM</p><h1>{heading}</h1></div><div className="top-actions"><span className="live-dot">● Connected</span><button className="avatar">{(user.display_name || user.username || "U").slice(0,1).toUpperCase()}</button></div></header>
+      <section className="content">
+        {page==="overview" ? <><div className="welcome-panel"><div><p className="eyebrow light">OPERATIONS OVERVIEW</p><h2>Good to have you here.</h2><p>Manage customer relationships and keep every enquiry moving.</p></div><div className="welcome-symbol">S</div></div><div className="metric-grid"><Metric label="Customers" value="—" note="Across permitted divisions" /><Metric label="Open enquiries" value="—" note="Awaiting next action" /><Metric label="Follow-ups due" value="—" note="Scheduled reminders" /><Metric label="Overdue follow-ups" value="—" note="Requires attention" /></div><div className="panel"><div className="panel-head"><div><h3>CRM workspace</h3><p className="muted">Choose a section to view its records.</p></div></div><div className="quick-links">{NAV.slice(1).map(([id,label,icon])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{label}</strong><span>→</span></button>)}</div></div></> :
+        <><div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder={page==="customers"?"Search name, mobile or customer ID":"Search is available for customer records"} value={search} onChange={e=>setSearch(e.target.value)} disabled={page!=="customers"} /></div>{page==="customers" && <button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Add customer</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+          {showCreate && <form className="panel create-form" onSubmit={createCustomer}><div className="panel-head"><div><h3>New customer</h3><p className="muted">Enter the customer's contact details.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div><div className="form-grid"><Field label="Customer name" required value={form.display_name} onChange={v=>setForm({...form,display_name:v})}/><Field label="Mobile" value={form.mobile} onChange={v=>setForm({...form,mobile:v})}/><Field label="WhatsApp" value={form.whatsapp_mobile} onChange={v=>setForm({...form,whatsapp_mobile:v})}/><Field label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Location" value={form.location} onChange={v=>setForm({...form,location:v})}/><Field label="Customer type" value={form.customer_type} onChange={v=>setForm({...form,customer_type:v})}/></div><label>Address<textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></label><div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save customer"}</button></div></form>}
+          {error && <div className="alert">{error}</div>}
+          <div className="panel table-panel"><div className="panel-head"><div><h3>{heading}</h3><p className="muted">{data.length} records in your permitted scope</p></div><span className="refresh-label">{loading?"Loading…":"Live API data"}</span></div>{loading ? <div className="empty">Loading records…</div> : data.length===0 ? <div className="empty"><span>▤</span><strong>No records to display</strong><p>Records will appear here when available to your account.</p></div> : <div className="table-scroll"><table><thead><tr>{columns.map(c=><th key={c}>{labels[c]||c}</th>)}</tr></thead><tbody>{data.map((row,i)=><tr key={row.id||i}>{columns.map(c=><td key={c}>{c==="status"?<span className={`status status-${row[c]}`}>{STATUS_LABELS[row[c]]||row[c]}</span>:c==="is_active"?<span className={row[c]?"status status-completed":"status status-cancelled"}>{row[c]?"Active":"Inactive"}</span>:c==="is_overdue"||c==="is_due_today"?row[c]?(c==="is_overdue"?"Overdue":"Due today"):"—":c.endsWith("_at")||c==="enquiry_date"?dateText(row[c]):String(row[c]??"—")}</td>)}</tr>)}</tbody></table></div>}</div>
+        </>}
+      </section>
+    </main>
+  </div>;
+}
+
+function Metric({label,value,note}) { return <div className="metric-card"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>; }
+function Field({label,value,onChange,type="text",required=false}) { return <label>{label}<input type={type} value={value} onChange={e=>onChange(e.target.value)} required={required}/></label>; }
+
+export default App;
