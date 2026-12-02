@@ -74,6 +74,54 @@ class CRMActionAPITests(TestCase):
         )
         self.client.force_authenticate(self.user)
 
+    def test_customer_update_audit_captures_all_business_contact_fields(self):
+        response = self.client.patch(
+            f"/api/customers/{self.customer.pk}/",
+            {
+                "display_name": "Updated CRM Customer",
+                "mobile": "98765 43210",
+                "whatsapp_mobile": "91234 56780",
+                "email": "customer@example.com",
+                "address": "12 Market Road",
+                "location": "Kochi",
+                "customer_type": "business",
+                "notes": "Prefers email contact",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        event = AuditEvent.objects.get(
+            entity_type="Customer", entity_id=self.customer.pk, action="updated"
+        )
+        self.assertEqual(event.before_data["display_name"], "CRM Action Customer")
+        self.assertEqual(event.before_data["mobile"], "")
+        self.assertEqual(event.after_data["display_name"], "Updated CRM Customer")
+        self.assertEqual(event.after_data["whatsapp_mobile"], "91234 56780")
+        self.assertEqual(event.after_data["email"], "customer@example.com")
+        self.assertEqual(event.after_data["address"], "12 Market Road")
+        self.assertEqual(event.after_data["customer_type"], "business")
+        self.assertEqual(event.after_data["notes"], "Prefers email contact")
+
+    def test_inactive_customer_cannot_be_used_for_new_enquiry(self):
+        self.customer.is_active = False
+        self.customer.save(update_fields=["is_active", "updated_at"])
+        response = self.client.post(
+            "/api/enquiries/",
+            {
+                "enquiry_number": "CRM-INACTIVE-CUSTOMER-E1",
+                "customer": str(self.customer.pk),
+                "division": str(self.division.pk),
+                "source": Enquiry.Source.PHONE,
+                "requested_product_service": "New enquiry against inactive customer",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("customer", response.data)
+        self.assertFalse(
+            Enquiry.objects.filter(enquiry_number="CRM-INACTIVE-CUSTOMER-E1").exists()
+        )
+
     def test_customer_search_and_type_filters(self):
         second = Customer.objects.create(
             customer_code="CRM-SEARCH-C2",
