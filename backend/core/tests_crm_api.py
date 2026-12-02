@@ -48,7 +48,7 @@ class CRMActionAPITests(TestCase):
         for code in [
             "crm.enquiry.view", "crm.enquiry.create", "crm.enquiry.update",
             "crm.enquiry.transition", "crm.enquiry.delete", "crm.followup.view", "crm.followup.create",
-            "crm.followup.update", "crm.followup.complete",
+            "crm.followup.update", "crm.followup.delete", "crm.followup.complete",
             "crm.customer.view", "crm.customer.create", "crm.customer.update", "crm.customer.delete",
             "crm.communication.view", "crm.communication.create",
         ]:
@@ -85,6 +85,45 @@ class CRMActionAPITests(TestCase):
         self.assertEqual(event.actor, self.staff)
         self.assertEqual(event.before_data, {"is_active": True})
         self.assertEqual(event.after_data["is_active"], False)
+
+    def test_customer_list_can_filter_active_and_inactive_records(self):
+        self.customer.is_active = False
+        self.customer.save(update_fields=["is_active", "updated_at"])
+
+        inactive = self.client.get("/api/customers/?is_active=false")
+        self.assertEqual(inactive.status_code, 200)
+        inactive_records = inactive.data["results"] if isinstance(inactive.data, dict) else inactive.data
+        self.assertEqual([str(item["id"]) for item in inactive_records], [str(self.customer.pk)])
+
+        active = self.client.get("/api/customers/?is_active=true")
+        self.assertEqual(active.status_code, 200)
+        active_records = active.data["results"] if isinstance(active.data, dict) else active.data
+        self.assertFalse(any(str(item["id"]) == str(self.customer.pk) for item in active_records))
+
+        invalid = self.client.get("/api/customers/?is_active=maybe")
+        self.assertEqual(invalid.status_code, 400)
+
+    def test_followup_delete_cancels_and_audits_instead_of_removing(self):
+        response = self.client.delete(f"/api/follow-ups/{self.follow_up.pk}/")
+        self.assertEqual(response.status_code, 204)
+        self.follow_up.refresh_from_db()
+        self.assertEqual(self.follow_up.status, FollowUp.Status.CANCELLED)
+        self.assertTrue(FollowUp.objects.filter(pk=self.follow_up.pk).exists())
+        event = AuditEvent.objects.get(
+            entity_type="FollowUp", entity_id=self.follow_up.pk, action="cancelled"
+        )
+        self.assertEqual(event.actor, self.staff)
+        self.assertEqual(event.before_data["status"], FollowUp.Status.OPEN)
+        self.assertEqual(event.after_data["status"], FollowUp.Status.CANCELLED)
+
+    def test_completed_followup_cannot_be_cancelled(self):
+        self.follow_up.status = FollowUp.Status.COMPLETED
+        self.follow_up.completed_at = timezone.now()
+        self.follow_up.save(update_fields=["status", "completed_at", "updated_at"])
+        response = self.client.delete(f"/api/follow-ups/{self.follow_up.pk}/")
+        self.assertEqual(response.status_code, 400)
+        self.follow_up.refresh_from_db()
+        self.assertEqual(self.follow_up.status, FollowUp.Status.COMPLETED)
 
     def test_enquiry_with_followups_cannot_be_deleted(self):
         response = self.client.delete(f"/api/enquiries/{self.enquiry.pk}/")
