@@ -10,13 +10,14 @@ from rest_framework.response import Response
 
 from .models import (
     AuditEvent, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate,
-    StaffProfile, StoredFile, WorkTimeEntry, staff_has_division_membership,
+    StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
     ProductionStageAssignmentSerializer, ProductionStageSerializer,
     JobCardMaterialLineSerializer, WorkTimeEntrySerializer,
+    StaffTaskSerializer, TaskUpdateReadSerializer, TaskUpdateSubmissionSerializer,
 )
 
 # These are the production stages explicitly named in the SADACO final requirements.
@@ -387,3 +388,112 @@ class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
                                           "duration_seconds": entry.duration_seconds},
         )
         return Response(WorkTimeEntrySerializer(entry).data)
+
+
+class StaffTaskViewSet(viewsets.ModelViewSet):
+    serializer_class = StaffTaskSerializer
+    permission_classes = [IsActiveStaff]
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return StaffTask.objects.none()
+        queryset = StaffTask.objects.select_related(
+            "division", "sales_order", "job_card", "production_stage",
+            "assigned_to", "assigned_by",
+        ).prefetch_related("updates", "updates__reported_by")
+        if is_founder(profile):
+            return queryset
+        from .permissions import permission_scope_division_ids
+        scoped = permission_scope_division_ids(profile, "task.manage")
+        if scoped is None:
+            return queryset
+        return queryset.filter(
+            Q(assigned_to=profile) | Q(division_id__in=scoped)
+        ).distinct()
+
+    def create(self, request, *args, **kwargs):
+        profile = active_staff_profile(request.user)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        division = serializer.validated_data["division"]
+        if not has_permission(profile, "task.manage", division_id=division.pk):
+            raise PermissionDenied("Only a manager with task-management permission may assign tasks.")
+        try:
+            with transaction.atomic():
+                task = serializer.save(assigned_by=profile)
+                AuditEvent.objects.create(
+                    actor=profile, entity_type="StaffTask", entity_id=task.pk,
+                    action="assigned",
+                    after_data={
+                        "task_number": task.task_number,
+                        "division_id": str(task.division_id),
+                        "assigned_to_id": str(task.assigned_to_id),
+                        "sales_order_id": str(task.sales_order_id) if task.sales_order_id else None,
+                        "job_card_id": str(task.job_card_id) if task.job_card_id else None,
+                        "deadline": task.deadline.isoformat() if task.deadline else None,
+                    },
+                )
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        return Response(self.get_serializer(task).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        raise APIValidationError({"detail": "Tasks are updated through task assignment and reporting workflows."})
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        raise APIValidationError({"detail": "Tasks cannot be silently deleted; retain the task and its audit history."})
+
+    @action(detail=True, methods=["post"], url_path="updates")
+    def add_update(self, request, pk=None):
+        task = self.get_object()
+        profile = active_staff_profile(request.user)
+        can_manage = has_permission(profile, "task.manage", division_id=task.division_id)
+        if task.assigned_to_id != profile.pk and not can_manage:
+            raise PermissionDenied("Only the assigned employee or an authorized manager may report on this task.")
+        serializer = TaskUpdateSubmissionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        evidence = None
+        evidence_id = serializer.validated_data.get("evidence_file")
+        if evidence_id:
+            evidence = get_object_or_404(StoredFile, pk=evidence_id)
+            if evidence.uploaded_by_id != profile.pk:
+                raise APIValidationError({"evidence_file": "Evidence must be uploaded by the reporting staff member."})
+        update_type = serializer.validated_data["update_type"]
+        try:
+            with transaction.atomic():
+                locked = StaffTask.objects.select_for_update().get(pk=task.pk)
+                if locked.status == StaffTask.Status.COMPLETED:
+                    raise APIValidationError({"status": "Completed tasks cannot receive further updates."})
+                before = {"status": locked.status, "completed_at": None}
+                now = timezone.now()
+                if update_type == TaskUpdate.UpdateType.PROGRESS:
+                    locked.status = StaffTask.Status.IN_PROGRESS
+                elif update_type == TaskUpdate.UpdateType.COMPLETION:
+                    locked.status = StaffTask.Status.COMPLETED
+                    locked.completed_at = now
+                locked.save(update_fields=["status", "completed_at", "updated_at"])
+                update = TaskUpdate.objects.create(
+                    staff_task=locked, reported_by=profile,
+                    update_type=update_type,
+                    note=serializer.validated_data.get("note", ""),
+                    evidence_file=evidence, recorded_at=now,
+                )
+                AuditEvent.objects.create(
+                    actor=profile, entity_type="StaffTask", entity_id=locked.pk,
+                    action="update_reported", before_data=before,
+                    after_data={
+                        "status": locked.status,
+                        "update_id": str(update.pk),
+                        "update_type": update_type,
+                        "evidence_file_id": str(evidence.pk) if evidence else None,
+                    },
+                    reason=serializer.validated_data.get("note", ""),
+                )
+        except ValidationError as exc:
+            raise APIValidationError(getattr(exc, "message_dict", exc.messages))
+        return Response(TaskUpdateReadSerializer(update).data, status=status.HTTP_201_CREATED)
