@@ -396,30 +396,10 @@ class ProductionDataModelTests(TestCase):
 
     def test_employee_cannot_log_time_against_another_division_job(self):
         from django.core.exceptions import ValidationError
-        other_customer = Customer.objects.create(
-            customer_code="PRODUCTION-DATA-OTHER-CUSTOMER",
-            display_name="Other Division Customer",
-        )
-        other_order = SalesOrder.objects.create(
-            order_number="PRODUCTION-DATA-OTHER-ORDER", customer=other_customer,
-            division=self.other_division, created_by=self.outsider,
-            subtotal=Decimal("10"), grand_total=Decimal("10"), balance_due=Decimal("10"),
-        )
-        StaffRole.objects.create(staff=self.outsider, role=Role.objects.get(code="manager"), division=self.other_division)
-        other_design = DesignRecord.objects.create(sales_order=other_order, title="Other")
-        other_revision = DesignRevision.objects.create(
-            design_record=other_design, revision_number=1, status="submitted",
-            created_by=self.outsider,
-        )
-        record_design_approval(revision_id=other_revision.pk, reviewer_type="customer", decision="approved", actor=self.outsider)
-        record_design_approval(revision_id=other_revision.pk, reviewer_type="manager", decision="approved", actor=self.outsider)
-        other_job = JobCard.objects.create(
-            job_number="PRODUCTION-DATA-OTHER-JOB", sales_order=other_order,
-            approved_design_revision=other_revision, division=self.other_division,
-            department=self.other_department,
-        )
+
         entry = WorkTimeEntry(
-            staff=self.staff, job_card=other_job,
+            staff=self.outsider,
+            job_card=self.job_card,
             started_at=timezone.now() - timezone.timedelta(hours=1),
         )
         with self.assertRaises(ValidationError):
