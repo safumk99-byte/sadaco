@@ -33,7 +33,7 @@ def crm_form_options(request):
     followup_divisions = permission_scope_division_ids(profile, "crm.followup.create")
     customer_divisions = permission_scope_division_ids(profile, "crm.customer.view")
 
-    from .models import Division, StaffDivision
+    from .models import Division
 
     divisions = Division.objects.filter(is_active=True)
     if enquiry_divisions is not None:
@@ -44,19 +44,21 @@ def crm_form_options(request):
         if has_permission(profile, "crm.enquiry.create", division_id=item.pk)
     ]
 
+    staff_allowed_division_ids = set(
+        Division.objects.filter(is_active=True).values_list("id", flat=True)
+    )
+    staff_allowed_division_ids = {
+        value for value in staff_allowed_division_ids
+        if has_permission(profile, "crm.enquiry.create", division_id=value)
+        or has_permission(profile, "crm.followup.create", division_id=value)
+    }
     staff_rows = StaffProfile.objects.filter(
         employment_status=StaffProfile.EmploymentStatus.ACTIVE,
-        divisions__is_active=True,
+        divisions__pk__in=staff_allowed_division_ids,
     ).distinct().order_by("display_name")
-    allowed_division_ids = set(
-        item["id"] for item in divisions
-    )
-    if allowed_division_ids:
-        staff_rows = staff_rows.filter(divisions__pk__in=allowed_division_ids)
-    else:
-        staff_rows = staff_rows.none()
     staff = [
-        {"id": str(item.pk), "name": item.display_name, "division_ids": [str(value) for value in item.divisions.values_list("id", flat=True)]}
+        {"id": str(item.pk), "name": item.display_name,
+         "division_ids": [str(value) for value in item.divisions.values_list("id", flat=True)]}
         for item in staff_rows
     ]
 
