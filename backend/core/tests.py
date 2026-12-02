@@ -1809,3 +1809,54 @@ class ActiveStaffReferenceGuardTests(TestCase):
                             self.division.pk.hex,
                         ],
                     )
+
+
+
+class SalesOrderDivisionImmutabilityTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from .models import Customer, DesignRecord, Division, SalesOrder, StaffDivision, StaffProfile
+
+        self.division_a = Division.objects.create(code="order-lock-a", name="Order Lock Division A")
+        self.division_b = Division.objects.create(code="order-lock-b", name="Order Lock Division B")
+        user = get_user_model().objects.create_user(
+            username="order-division-lock-user", password="test-password-123"
+        )
+        self.staff = StaffProfile.objects.create(user=user, display_name="Order Division Lock Staff")
+        StaffDivision.objects.create(staff=self.staff, division=self.division_a)
+        StaffDivision.objects.create(staff=self.staff, division=self.division_b)
+        customer = Customer.objects.create(
+            customer_code="ORDER-DIVISION-LOCK-CUSTOMER",
+            display_name="Order Division Lock Customer",
+        )
+        self.order = SalesOrder.objects.create(
+            order_number="SAD-ORDER-DIVISION-LOCK",
+            customer=customer,
+            division=self.division_a,
+            created_by=self.staff,
+            subtotal=Decimal("100"),
+            grand_total=Decimal("100"),
+            balance_due=Decimal("100"),
+        )
+        self.design = DesignRecord.objects.create(
+            sales_order=self.order,
+            title="Order Division Lock Design",
+        )
+
+    def test_model_rejects_division_change_after_design_record_exists(self):
+        self.order.division = self.division_b
+        with self.assertRaises(ValidationError):
+            self.order.save()
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.division_id, self.division_a.pk)
+
+    def test_database_guard_rejects_raw_sql_division_change_after_design_record_exists(self):
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE core_salesorder SET division_id = %s WHERE id = %s",
+                        [self.division_b.pk.hex, self.order.pk.hex],
+                    )
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.division_id, self.division_a.pk)
