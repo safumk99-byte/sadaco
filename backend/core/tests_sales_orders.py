@@ -1,0 +1,135 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from .models import (
+    AuditEvent, Customer, Division, OrderStatusEvent, Permission, Quotation,
+    QuotationItem, Role, RolePermission, SalesOrder, StaffDivision,
+    StaffProfile, StaffRole,
+)
+
+
+class SalesOrderAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.division = Division.objects.create(code="order-api", name="Order API Division")
+        User = get_user_model()
+        self.manager_user = User.objects.create_user(username="order-manager", password="test-password-123")
+        self.founder_user = User.objects.create_user(username="order-founder", password="test-password-123")
+        self.manager = StaffProfile.objects.create(user=self.manager_user, display_name="Order Manager")
+        self.founder = StaffProfile.objects.create(user=self.founder_user, display_name="Order Founder")
+        StaffDivision.objects.create(staff=self.manager, division=self.division)
+        role = Role.objects.create(code="order-api-manager", name="Order API Manager")
+        StaffRole.objects.create(staff=self.manager, role=role, division=self.division)
+        for code in ("sales_order.view", "sales_order.manage", "sales_order.transition"):
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": f"Sales order test permission {code}"}
+            )
+            RolePermission.objects.get_or_create(role=role, permission=permission)
+        founder_role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=self.founder, role=founder_role)
+        self.customer = Customer.objects.create(
+            customer_code="ORDER-CUSTOMER-1", display_name="Order Customer"
+        )
+        self.quotation = Quotation.objects.create(
+            quotation_number="QT-ORDER-001", customer=self.customer,
+            division=self.division, status=Quotation.Status.ACCEPTED,
+            subtotal=Decimal("1000.00"), discount_amount=Decimal("0.00"),
+            tax_amount=Decimal("0.00"), total_amount=Decimal("1000.00"),
+            prepared_by=self.manager,
+        )
+        QuotationItem.objects.create(
+            quotation=self.quotation, line_number=1, description="Custom sign",
+            quantity=Decimal("1.000"), unit="piece",
+            unit_price=Decimal("1000.00"), line_total=Decimal("1000.00"),
+        )
+        self.client.force_authenticate(self.manager_user)
+
+    def test_accepted_quotation_creates_order_with_fifty_percent_advance_and_copied_items(self):
+        response = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-001", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["status"], SalesOrder.Status.ADVANCE_PENDING)
+        self.assertEqual(response.data["advance_required"], "500.00")
+        self.assertEqual(response.data["balance_due"], "1000.00")
+        self.assertEqual(len(response.data["items"]), 1)
+        order = SalesOrder.objects.get(pk=response.data["id"])
+        self.assertTrue(OrderStatusEvent.objects.filter(
+            sales_order=order, to_status=SalesOrder.Status.ADVANCE_PENDING
+        ).exists())
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="SalesOrder", entity_id=order.pk, action="created"
+        ).exists())
+
+    def test_unaccepted_quotation_cannot_be_converted(self):
+        self.quotation.status = Quotation.Status.SENT
+        self.quotation.save()
+        response = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-002", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_advance_recording_moves_order_to_design_only_after_required_amount(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-003", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order_id = create.data["id"]
+        partial = self.client.post(
+            f"/api/sales-orders/{order_id}/record-advance/",
+            {"amount": "200.00"}, format="json",
+        )
+        self.assertEqual(partial.status_code, 200, partial.data)
+        self.assertEqual(partial.data["status"], SalesOrder.Status.ADVANCE_PENDING)
+        self.assertEqual(partial.data["balance_due"], "800.00")
+        complete = self.client.post(
+            f"/api/sales-orders/{order_id}/record-advance/",
+            {"amount": "300.00"}, format="json",
+        )
+        self.assertEqual(complete.status_code, 200, complete.data)
+        self.assertEqual(complete.data["status"], SalesOrder.Status.DESIGN)
+        self.assertEqual(complete.data["advance_received"], "500.00")
+
+    def test_delivery_is_blocked_before_qc_and_full_payment_or_credit(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-004", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order_id = create.data["id"]
+        delivery = self.client.post(
+            f"/api/sales-orders/{order_id}/transition/",
+            {"status": SalesOrder.Status.DELIVERY}, format="json",
+        )
+        self.assertEqual(delivery.status_code, 400)
+
+    def test_only_founder_can_approve_credit_exception(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-005", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order_id = create.data["id"]
+        denied = self.client.post(
+            f"/api/sales-orders/{order_id}/approve-credit/",
+            {"reason": "Test credit"}, format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.client.force_authenticate(self.founder_user)
+        approved = self.client.post(
+            f"/api/sales-orders/{order_id}/approve-credit/",
+            {"reason": "Founder approved documented exception"}, format="json",
+        )
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertTrue(approved.data["approved_credit"])
