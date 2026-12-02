@@ -20,6 +20,15 @@ class QuotationItemSerializer(serializers.ModelSerializer):
         quotation = attrs.get("quotation") or self.context.get("quotation") or getattr(self.instance, "quotation", None)
         if quotation is not None and quotation.status != Quotation.Status.DRAFT:
             raise serializers.ValidationError("Items can only be changed while the quotation is Draft.")
+        if self.instance and quotation is not None and self.instance.quotation_id != quotation.pk:
+            raise serializers.ValidationError({"quotation": "A quotation item cannot be moved to another quotation."})
+        quantity = attrs.get("quantity", getattr(self.instance, "quantity", None) if self.instance else None)
+        if quantity is not None and quantity <= 0:
+            raise serializers.ValidationError({"quantity": "Quantity must be greater than zero."})
+        for field in ("unit_price", "line_total"):
+            value = attrs.get(field, getattr(self.instance, field, None) if self.instance else None)
+            if value is not None and value < 0:
+                raise serializers.ValidationError({field: "Amount cannot be negative."})
         for field in (
             "material_cost", "labour_cost", "machine_cost", "finishing_cost",
             "packing_cost", "delivery_installation_cost",
@@ -64,6 +73,11 @@ class QuotationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"customer": "Customer must match the selected enquiry."})
         if not is_founder(profile) and division and not profile.divisions.filter(pk=division.pk).exists():
             raise serializers.ValidationError({"division": "You are not assigned to this division."})
+        items_data = attrs.get("items")
+        if items_data is not None:
+            line_numbers = [item["line_number"] for item in items_data]
+            if len(line_numbers) != len(set(line_numbers)):
+                raise serializers.ValidationError({"items": "Quotation item line numbers must be unique."})
         for field in ("subtotal", "discount_amount", "total_amount", "tax_amount"):
             value = attrs.get(field, getattr(self.instance, field, None) if self.instance else None)
             if value is not None and value < 0:
