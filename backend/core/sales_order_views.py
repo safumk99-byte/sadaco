@@ -140,6 +140,33 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             )
         return Response(SalesOrderSerializer(order).data)
 
+    @action(detail=True, methods=["post"], url_path="record-payment")
+    @transaction.atomic
+    def record_payment(self, request, pk=None):
+        order = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not has_permission(profile, "sales_order.manage", division_id=order.division_id):
+            raise PermissionDenied("Your role cannot record payments for this division.")
+        if order.status in {SalesOrder.Status.CLOSED, SalesOrder.Status.CANCELLED}:
+            raise APIValidationError({"status": "Payments cannot be recorded against a closed or cancelled order."})
+        try:
+            amount = Decimal(str(request.data.get("amount", "")))
+        except Exception:
+            raise APIValidationError({"amount": "Enter a valid payment amount."})
+        if amount <= 0:
+            raise APIValidationError({"amount": "Payment amount must be greater than zero."})
+        if amount > order.balance_due:
+            raise APIValidationError({"amount": "Payment cannot exceed the outstanding balance."})
+        before = {"balance_due": str(order.balance_due)}
+        order.balance_due -= amount
+        order.save(update_fields=["balance_due", "updated_at"])
+        AuditEvent.objects.create(
+            actor=profile, entity_type="SalesOrder", entity_id=order.pk,
+            action="payment_recorded", before_data=before,
+            after_data={"amount": str(amount), "balance_due": str(order.balance_due)},
+        )
+        return Response(SalesOrderSerializer(order).data)
+
     @action(detail=True, methods=["post"], url_path="approve-credit")
     @transaction.atomic
     def approve_credit(self, request, pk=None):
@@ -190,9 +217,10 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         if target == SalesOrder.Status.CUSTOMER_APPROVAL:
             latest = order.design_records.order_by("-created_at").first()
             if latest is None or not latest.revisions.filter(
-                status="submitted"
+                approvals__reviewer_type="customer",
+                approvals__decision="approved",
             ).exists():
-                raise APIValidationError({"status": "A submitted design revision is required for customer approval."})
+                raise APIValidationError({"status": "Recorded customer approval is required before this transition."})
         if target == SalesOrder.Status.PRODUCTION:
             latest = order.design_records.order_by("-created_at").first()
             if latest is None or not latest.revisions.filter(
