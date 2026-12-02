@@ -86,6 +86,23 @@ class CustomerViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(is_active=False)
             else:
                 raise serializers.ValidationError({"is_active": "Use true or false."})
+        search = self.request.query_params.get("search", "").strip()
+        if search:
+            mobile_digits = "".join(character for character in search if character.isdigit())
+            search_filter = (
+                Q(customer_code__icontains=search)
+                | Q(display_name__icontains=search)
+                | Q(mobile__icontains=search)
+                | Q(whatsapp_mobile__icontains=search)
+                | Q(email__icontains=search)
+                | Q(location__icontains=search)
+            )
+            if mobile_digits:
+                search_filter |= Q(mobile_normalized__icontains=mobile_digits)
+            queryset = queryset.filter(search_filter)
+        customer_type = self.request.query_params.get("customer_type")
+        if customer_type:
+            queryset = queryset.filter(customer_type__iexact=customer_type.strip())
         return queryset
 
 
@@ -111,9 +128,20 @@ class CustomerCommunicationViewSet(viewsets.ModelViewSet):
         )
         if division_ids is not None:
             queryset = queryset.filter(division_id__in=division_ids)
-        customer_id = self.request.query_params.get("customer")
+        params = self.request.query_params
+        customer_id = params.get("customer")
         if customer_id:
             queryset = queryset.filter(customer_id=customer_id)
+        for key, field in (("division", "division_id"), ("channel", "channel"), ("direction", "direction")):
+            value = params.get(key)
+            if value:
+                queryset = queryset.filter(**{field: value})
+        date_from = params.get("date_from")
+        date_to = params.get("date_to")
+        if date_from:
+            queryset = queryset.filter(occurred_at__date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(occurred_at__date__lte=date_to)
         return queryset.order_by("-occurred_at", "-id")
 
     def perform_create(self, serializer):
