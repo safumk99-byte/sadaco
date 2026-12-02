@@ -367,3 +367,48 @@ class CRMActionAPITests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertFalse(AuditEvent.objects.filter(entity_type="CustomerCommunication").exists())
+
+    def test_enquiry_search_and_filters_are_scoped_and_combinable(self):
+        second = Enquiry.objects.create(
+            enquiry_number="CRM-ACTION-E5",
+            customer=self.customer,
+            division=self.division,
+            source=Enquiry.Source.WHATSAPP,
+            requested_product_service="Custom acrylic signage",
+            created_by=self.staff,
+        )
+        response = self.client.get(
+            "/api/enquiries/",
+            {"search": "acrylic", "source": "whatsapp", "status": "new"},
+        )
+        self.assertEqual(response.status_code, 200)
+        records = response.data["results"] if isinstance(response.data, dict) else response.data
+        self.assertEqual([item["id"] for item in records], [str(second.pk)])
+
+    def test_followup_overdue_and_due_today_indicators_and_filters(self):
+        overdue = FollowUp.objects.create(
+            enquiry=self.enquiry,
+            due_at=timezone.now() - timezone.timedelta(days=1),
+        )
+        today = FollowUp.objects.create(
+            enquiry=self.enquiry,
+            due_at=timezone.now() + timezone.timedelta(hours=2),
+        )
+        listing = self.client.get("/api/follow-ups/")
+        self.assertEqual(listing.status_code, 200)
+        records = listing.data["results"] if isinstance(listing.data, dict) else listing.data
+        by_id = {item["id"]: item for item in records}
+        self.assertTrue(by_id[str(overdue.pk)]["is_overdue"])
+        self.assertFalse(by_id[str(overdue.pk)]["is_due_today"])
+        self.assertFalse(by_id[str(today.pk)]["is_overdue"])
+        self.assertTrue(by_id[str(today.pk)]["is_due_today"])
+
+        overdue_listing = self.client.get("/api/follow-ups/", {"overdue": "true"})
+        self.assertEqual(overdue_listing.status_code, 200)
+        overdue_records = overdue_listing.data["results"] if isinstance(overdue_listing.data, dict) else overdue_listing.data
+        self.assertEqual([item["id"] for item in overdue_records], [str(overdue.pk)])
+
+        today_listing = self.client.get("/api/follow-ups/", {"due_today": "true"})
+        self.assertEqual(today_listing.status_code, 200)
+        today_records = today_listing.data["results"] if isinstance(today_listing.data, dict) else today_listing.data
+        self.assertEqual([item["id"] for item in today_records], [str(today.pk)])
