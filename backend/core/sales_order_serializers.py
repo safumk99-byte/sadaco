@@ -1,0 +1,60 @@
+from rest_framework import serializers
+
+from .models import OrderItem, Quotation, SalesOrder
+
+
+class OrderItemReadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderItem
+        fields = [
+            "id", "line_number", "description", "quantity", "unit",
+            "dimensions", "unit_price", "line_total", "requirements",
+        ]
+        read_only_fields = fields
+
+
+class SalesOrderCreateItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderItem
+        fields = [
+            "line_number", "description", "quantity", "unit",
+            "dimensions", "unit_price", "line_total", "requirements",
+        ]
+
+
+class SalesOrderSerializer(serializers.ModelSerializer):
+    items = OrderItemReadSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SalesOrder
+        fields = [
+            "id", "order_number", "customer", "division", "quotation", "status",
+            "order_date", "delivery_due_date", "installation_required",
+            "installation_address", "subtotal", "discount_amount", "tax_amount",
+            "grand_total", "advance_required", "advance_received", "balance_due",
+            "approved_credit", "confirmed_at", "closed_at", "created_by",
+            "items", "created_at", "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class SalesOrderCreateSerializer(serializers.Serializer):
+    order_number = serializers.CharField(max_length=40)
+    quotation = serializers.PrimaryKeyRelatedField(queryset=Quotation.objects.all())
+    order_date = serializers.DateField(required=False)
+    delivery_due_date = serializers.DateField(required=False, allow_null=True)
+    installation_required = serializers.BooleanField(required=False, default=False)
+    installation_address = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_quotation(self, quotation):
+        if quotation.status != Quotation.Status.ACCEPTED:
+            raise serializers.ValidationError("Only an Accepted quotation can be converted to a sales order.")
+        return quotation
+
+    def validate(self, attrs):
+        quotation = attrs["quotation"]
+        if SalesOrder.objects.filter(quotation=quotation).exists():
+            raise serializers.ValidationError({"quotation": "This accepted quotation already has a sales order."})
+        if attrs.get("delivery_due_date") and attrs.get("order_date") and attrs["delivery_due_date"] < attrs["order_date"]:
+            raise serializers.ValidationError({"delivery_due_date": "Delivery date cannot be before the order date."})
+        return attrs
