@@ -89,7 +89,7 @@ class CRMActionAPITests(TestCase):
             },
             format="json",
         )
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.status_code, 200, response.content)
         event = AuditEvent.objects.get(
             entity_type="Customer", entity_id=self.customer.pk, action="updated"
         )
