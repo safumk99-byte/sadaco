@@ -46,7 +46,7 @@ class ProductionAPITests(TestCase):
         StaffDivision.objects.create(staff=self.outsider, division=self.other_division)
 
         manager_role = Role.objects.create(
-            code="production-api-manager", name="Production API Manager"
+            code="manager", name="Production API Manager"
         )
         StaffRole.objects.create(
             staff=self.manager, role=manager_role, division=self.division
