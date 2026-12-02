@@ -25,6 +25,13 @@ class TimeStampedModel(models.Model):
 class Division(UUIDModel, TimeStampedModel):
     code = models.SlugField(max_length=30, unique=True)
     name = models.CharField(max_length=120, unique=True)
+    legal_name = models.CharField(max_length=180, blank=True)
+    address = models.TextField(blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    email = models.EmailField(blank=True)
+    website = models.URLField(blank=True)
+    gst_number = models.CharField(max_length=30, blank=True)
+    logo_url = models.URLField(blank=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
