@@ -235,3 +235,71 @@ class ProductionAPITests(TestCase):
         self.assertEqual(response.status_code, 400)
         stage.refresh_from_db()
         self.assertIsNone(stage.assigned_to_id)
+
+    def test_production_endpoints_require_authenticated_active_staff(self):
+        self.client.force_authenticate(user=None)
+
+        job_cards_response = self.client.get("/api/job-cards/")
+        stages_response = self.client.get("/api/production-stages/")
+
+        self.assertIn(job_cards_response.status_code, (401, 403))
+        self.assertIn(stages_response.status_code, (401, 403))
+
+    def test_assigned_staff_can_only_list_their_assigned_production_stages(self):
+        create_response = self.create_job_card()
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        job_card_id = create_response.data["id"]
+        assigned_stage = ProductionStage.objects.get(
+            job_card_id=job_card_id, sequence_number=2
+        )
+        unassigned_stage = ProductionStage.objects.get(
+            job_card_id=job_card_id, sequence_number=3
+        )
+        self.client.post(
+            f"/api/production-stages/{assigned_stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.get("/api/production-stages/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        returned_ids = {item["id"] for item in response.data}
+        self.assertIn(str(assigned_stage.pk), returned_ids)
+        self.assertNotIn(str(unassigned_stage.pk), returned_ids)
+
+    def test_completed_stage_cannot_receive_further_progress_updates(self):
+        create_response = self.create_job_card()
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=2
+        )
+        assign_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.assertEqual(assign_response.status_code, 200, assign_response.data)
+
+        self.client.force_authenticate(self.staff.user)
+        complete_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.COMPLETED, "note": "Completed"},
+            format="json",
+        )
+        self.assertEqual(complete_response.status_code, 200, complete_response.data)
+        update_count = ProductionUpdate.objects.filter(production_stage=stage).count()
+
+        repeated_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.REWORK, "note": "Late change"},
+            format="json",
+        )
+
+        self.assertEqual(repeated_response.status_code, 400, repeated_response.data)
+        self.assertEqual(
+            ProductionUpdate.objects.filter(production_stage=stage).count(),
+            update_count,
+        )
+
