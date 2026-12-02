@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import CustomerViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
-from .production_views import JobCardViewSet, ProductionStageViewSet, WorkTimeEntryViewSet
+from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet
 
 router = DefaultRouter()
 router.register("customers", CustomerViewSet, basename="customer")
@@ -12,6 +12,7 @@ router.register("design-revisions", DesignRevisionViewSet, basename="design-revi
 router.register("job-cards", JobCardViewSet, basename="job-card")
 router.register("production-stages", ProductionStageViewSet, basename="production-stage")
 router.register("work-time", WorkTimeEntryViewSet, basename="work-time")
+router.register("staff-tasks", StaffTaskViewSet, basename="staff-task")
 
 urlpatterns = [
     path("health/", health, name="api-health"),
