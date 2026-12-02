@@ -1,0 +1,237 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from .models import (
+    AuditEvent, Customer, DesignRecord, DesignRevision, Division, JobCard,
+    Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole,
+)
+from .services import record_design_approval
+
+
+class ProductionAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.division = Division.objects.create(
+            code="production-api", name="Production API Division"
+        )
+        self.other_division = Division.objects.create(
+            code="production-api-other", name="Production API Other Division"
+        )
+        User = get_user_model()
+        manager_user = User.objects.create_user(
+            username="production-api-manager", password="test-password-123"
+        )
+        staff_user = User.objects.create_user(
+            username="production-api-staff", password="test-password-123"
+        )
+        outsider_user = User.objects.create_user(
+            username="production-api-outsider", password="test-password-123"
+        )
+        self.manager = StaffProfile.objects.create(
+            user=manager_user, display_name="Production API Manager"
+        )
+        self.staff = StaffProfile.objects.create(
+            user=staff_user, display_name="Production API Staff"
+        )
+        self.outsider = StaffProfile.objects.create(
+            user=outsider_user, display_name="Production API Outsider"
+        )
+        StaffDivision.objects.create(staff=self.manager, division=self.division)
+        StaffDivision.objects.create(staff=self.staff, division=self.division)
+        StaffDivision.objects.create(staff=self.outsider, division=self.other_division)
+
+        manager_role = Role.objects.create(
+            code="production-api-manager", name="Production API Manager"
+        )
+        StaffRole.objects.create(
+            staff=self.manager, role=manager_role, division=self.division
+        )
+        for code in (
+            "production.jobcard.create", "production.jobcard.view",
+            "production.stage.view", "production.stage.assign",
+            "production.stage.manage",
+        ):
+            permission = Permission.objects.create(
+                code=code, description=f"Production API test grant: {code}"
+            )
+            RolePermission.objects.create(role=manager_role, permission=permission)
+
+        customer = Customer.objects.create(
+            customer_code="PRODUCTION-API-CUSTOMER",
+            display_name="Production API Customer",
+        )
+        order = SalesOrder.objects.create(
+            order_number="PRODUCTION-API-ORDER",
+            customer=customer,
+            division=self.division,
+            created_by=self.manager,
+            subtotal=Decimal("100"),
+            grand_total=Decimal("100"),
+            balance_due=Decimal("100"),
+        )
+        design = DesignRecord.objects.create(
+            sales_order=order, title="Production API Design"
+        )
+        self.revision = DesignRevision.objects.create(
+            design_record=design, revision_number=1,
+            status="submitted", created_by=self.manager,
+        )
+        record_design_approval(
+            revision_id=self.revision.pk,
+            reviewer_type="customer",
+            decision="approved",
+            actor=self.manager,
+        )
+        record_design_approval(
+            revision_id=self.revision.pk,
+            reviewer_type="manager",
+            decision="approved",
+            actor=self.manager,
+        )
+        self.order = order
+        self.client.force_authenticate(manager_user)
+
+    def create_job_card(self, job_number="PRODUCTION-API-JOB-001"):
+        return self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": job_number,
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(self.revision.pk),
+                "division": str(self.division.pk),
+                "requirements": "Production API test requirements",
+            },
+            format="json",
+        )
+
+    def test_job_card_creation_requires_locked_approved_design_and_creates_standard_stages(self):
+        response = self.create_job_card()
+
+        self.assertEqual(response.status_code, 201, response.data)
+        job_card = JobCard.objects.get(pk=response.data["id"])
+        self.assertEqual(job_card.approved_design_revision_id, self.revision.pk)
+        self.assertEqual(job_card.stages.count(), 8)
+        self.assertEqual(
+            list(job_card.stages.order_by("sequence_number").values_list("stage_code", flat=True)),
+            [
+                "design", "acrylic-laser-cutting", "wood-cnc-cutting",
+                "assembly-sticking", "polishing-painting", "electrical-led",
+                "final-assembly-qc", "packing-installation",
+            ],
+        )
+        event = AuditEvent.objects.get(entity_type="JobCard", entity_id=job_card.pk)
+        self.assertEqual(event.action, "created")
+
+    def test_job_card_creation_rejects_unapproved_revision(self):
+        unapproved = DesignRevision.objects.create(
+            design_record=self.revision.design_record,
+            revision_number=2,
+            status="submitted",
+            created_by=self.manager,
+        )
+        response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "PRODUCTION-API-JOB-BAD",
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(unapproved.pk),
+                "division": str(self.division.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(JobCard.objects.filter(job_number="PRODUCTION-API-JOB-BAD").exists())
+
+    def test_manager_can_assign_stage_and_assignee_can_report_progress(self):
+        create_response = self.create_job_card()
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=2
+        )
+
+        assign_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {
+                "assigned_to": str(self.staff.pk),
+                "expected_completion": (timezone.now() + timezone.timedelta(days=1)).isoformat(),
+                "remarks": "Assigned for execution",
+            },
+            format="json",
+        )
+        self.assertEqual(assign_response.status_code, 200, assign_response.data)
+        stage.refresh_from_db()
+        self.assertEqual(stage.assigned_to_id, self.staff.pk)
+        self.assertEqual(stage.status, ProductionStage.Status.ASSIGNED)
+
+        self.client.force_authenticate(self.staff.user)
+        progress_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.IN_PROGRESS, "note": "Work started"},
+            format="json",
+        )
+        self.assertEqual(progress_response.status_code, 200, progress_response.data)
+        stage.refresh_from_db()
+        self.assertEqual(stage.status, ProductionStage.Status.IN_PROGRESS)
+        self.assertIsNotNone(stage.actual_start)
+        update = ProductionUpdate.objects.get(production_stage=stage)
+        self.assertEqual(update.staff, self.staff)
+        self.assertEqual(update.note, "Work started")
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                entity_type="ProductionStage",
+                entity_id=stage.pk,
+                action="progress_updated",
+            ).exists()
+        )
+
+    def test_unassigned_staff_cannot_update_stage(self):
+        create_response = self.create_job_card()
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=1
+        )
+        self.client.force_authenticate(self.outsider.user)
+        response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.COMPLETED},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(ProductionUpdate.objects.filter(production_stage=stage).exists())
+
+    def test_assignee_cannot_assign_stage_or_set_manager_only_status(self):
+        create_response = self.create_job_card()
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=1
+        )
+        self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.ASSIGNED},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(ProductionUpdate.objects.filter(production_stage=stage).exists())
+
+    def test_stage_assignment_rejects_staff_from_another_division(self):
+        create_response = self.create_job_card()
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=1
+        )
+        response = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.outsider.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        stage.refresh_from_db()
+        self.assertIsNone(stage.assigned_to_id)
