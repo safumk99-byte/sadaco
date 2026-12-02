@@ -78,8 +78,9 @@ class QuotationAPITests(TestCase):
         self.assertEqual(response.data["items"][0]["line_total"], "1000.00")
         self.assertEqual(response.data["prepared_by"], str(self.manager.pk))
         self.assertTrue(AuditEvent.objects.filter(
-            entity_type="Quotation", action="created"
-        ).exists() is False)
+            entity_type="Quotation", action="created",
+            entity_id=response.data["id"],
+        ).exists())
 
         detail = self.client.get(f"/api/quotations/{response.data['id']}/")
         self.assertEqual(detail.status_code, 200)
@@ -142,11 +143,18 @@ class QuotationAPITests(TestCase):
         other_division = Division.objects.create(
             code="quote-other", name="Other Quotation Division"
         )
+        other_user = get_user_model().objects.create_user(
+            username="quotation-other-staff", password="test-password-123"
+        )
+        other_staff = StaffProfile.objects.create(
+            user=other_user, display_name="Other Division Staff"
+        )
+        StaffDivision.objects.create(staff=other_staff, division=other_division)
         other_quote = Quotation.objects.create(
             quotation_number="QT-OTHER-001",
             customer=self.customer,
             division=other_division,
-            prepared_by=self.manager,
+            prepared_by=other_staff,
             subtotal=Decimal("0"),
             total_amount=Decimal("0"),
         )
