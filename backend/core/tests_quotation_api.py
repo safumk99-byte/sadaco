@@ -122,6 +122,26 @@ class QuotationAPITests(TestCase):
             entity_id=quotation_id,
         ).exists())
 
+    def test_quotation_pdf_download_contains_valid_pdf_and_attachment_headers(self):
+        self.division.legal_name = "SADACO Creatives"
+        self.division.address = "Business address configured by administrator"
+        self.division.phone = "Configured phone"
+        self.division.email = "office@example.test"
+        self.division.gst_number = "GST-CONFIGURED"
+        self.division.save()
+
+        create = self.client.post(
+            "/api/quotations/", self.create_payload("QT-PDF-001"), format="json"
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        response = self.client.get(f"/api/quotations/{create.data['id']}/pdf/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn('attachment; filename="quotation-QT-PDF-001.pdf"', response["Content-Disposition"])
+        self.assertTrue(response.content.startswith(b"%PDF-"))
+        self.assertIn(b"QT-PDF-001", response.content)
+
     def test_manager_cannot_approve_pending_quotation(self):
         create = self.client.post("/api/quotations/", self.create_payload(), format="json")
         self.assertEqual(create.status_code, 201, create.data)
