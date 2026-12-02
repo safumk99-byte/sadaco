@@ -114,7 +114,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
 
 class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = ProductionStageSerializer
-    permission_classes = [BasePermission]
+    permission_classes = [IsActiveStaff]
 
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
