@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 from .services import record_design_approval
 
 from .models import (
-    AuditEvent, Customer, DesignRecord, DesignRevision, Division, OrderStatusEvent, Permission, Quotation,
+    AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard, OrderStatusEvent, Permission, ProductionStage, Quotation,
     QuotationItem, Role, RolePermission, SalesOrder, StaffDivision,
     StaffProfile, StaffRole,
 )
@@ -175,6 +175,120 @@ class SalesOrderAPITests(TestCase):
         self.assertEqual(allowed.status_code, 200, allowed.data)
         revision.refresh_from_db()
         self.assertIsNotNone(revision.locked_at)
+
+
+    def test_production_qc_and_delivery_require_completed_job_card_stages(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-STAGES-001", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order = SalesOrder.objects.get(pk=create.data["id"])
+        self.client.post(
+            f"/api/sales-orders/{order.pk}/record-advance/",
+            {"amount": "500.00"}, format="json",
+        )
+        design = DesignRecord.objects.create(sales_order=order, title="Stage gate design")
+        revision = DesignRevision.objects.create(
+            design_record=design, revision_number=1, status="submitted",
+            created_by=self.manager,
+        )
+        record_design_approval(
+            revision_id=revision.pk, reviewer_type="customer",
+            decision="approved", actor=self.founder,
+        )
+        record_design_approval(
+            revision_id=revision.pk, reviewer_type="manager",
+            decision="approved", actor=self.founder,
+        )
+        self.client.force_authenticate(self.founder_user)
+        for target in (SalesOrder.Status.CUSTOMER_APPROVAL, SalesOrder.Status.MATERIAL_ALLOCATION):
+            response = self.client.post(
+                f"/api/sales-orders/{order.pk}/transition/",
+                {"status": target}, format="json",
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+
+        no_job = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.PRODUCTION}, format="json",
+        )
+        self.assertEqual(no_job.status_code, 400, no_job.data)
+
+        department = Department.objects.create(division=self.division, name="Order Production")
+        job = JobCard.objects.create(
+            job_number="SO-API-STAGES-JOB-001", sales_order=order,
+            approved_design_revision=revision, division=self.division,
+            department=department,
+        )
+        codes = (
+            "design", "acrylic-laser-cutting", "wood-cnc-cutting",
+            "assembly-sticking", "polishing-painting", "electrical-led",
+            "final-assembly-qc", "packing-installation",
+        )
+        stages = {}
+        for sequence, code in enumerate(codes, start=1):
+            stages[code] = ProductionStage.objects.create(
+                job_card=job, stage_code=code, stage_name=code,
+                sequence_number=sequence,
+            )
+        production = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.PRODUCTION}, format="json",
+        )
+        self.assertEqual(production.status_code, 200, production.data)
+
+        blocked_finishing = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.FINISHING}, format="json",
+        )
+        self.assertEqual(blocked_finishing.status_code, 400, blocked_finishing.data)
+        for code in codes[1:6]:
+            stage = stages[code]
+            stage.status = ProductionStage.Status.COMPLETED
+            stage.save()
+        finishing = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.FINISHING}, format="json",
+        )
+        self.assertEqual(finishing.status_code, 200, finishing.data)
+
+        blocked_qc = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.QC}, format="json",
+        )
+        self.assertEqual(blocked_qc.status_code, 400, blocked_qc.data)
+        stages["final-assembly-qc"].status = ProductionStage.Status.COMPLETED
+        stages["final-assembly-qc"].save()
+        qc = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.QC}, format="json",
+        )
+        self.assertEqual(qc.status_code, 200, qc.data)
+        packing = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.PACKING}, format="json",
+        )
+        self.assertEqual(packing.status_code, 200, packing.data)
+
+        payment = self.client.post(
+            f"/api/sales-orders/{order.pk}/record-payment/",
+            {"amount": "500.00"}, format="json",
+        )
+        self.assertEqual(payment.status_code, 200, payment.data)
+        blocked_delivery = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.DELIVERY}, format="json",
+        )
+        self.assertEqual(blocked_delivery.status_code, 400, blocked_delivery.data)
+        stages["packing-installation"].status = ProductionStage.Status.COMPLETED
+        stages["packing-installation"].save()
+        delivery = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.DELIVERY}, format="json",
+        )
+        self.assertEqual(delivery.status_code, 200, delivery.data)
 
     def test_delivery_is_blocked_before_qc_and_full_payment_or_credit(self):
         create = self.client.post(
