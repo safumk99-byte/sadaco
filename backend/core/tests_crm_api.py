@@ -533,3 +533,80 @@ class CRMActionAPITests(TestCase):
         self.assertEqual(today_listing.status_code, 200)
         today_records = today_listing.data["results"] if isinstance(today_listing.data, dict) else today_listing.data
         self.assertEqual([item["id"] for item in today_records], [str(today.pk)])
+
+    def test_enquiry_status_transition_matrix_accepts_only_defined_paths(self):
+        allowed = {
+            Enquiry.Status.NEW: [Enquiry.Status.CONTACTED, Enquiry.Status.LOST],
+            Enquiry.Status.CONTACTED: [
+                Enquiry.Status.QUOTATION_SENT, Enquiry.Status.FOLLOW_UP,
+                Enquiry.Status.CONFIRMED, Enquiry.Status.LOST,
+            ],
+            Enquiry.Status.QUOTATION_SENT: [
+                Enquiry.Status.FOLLOW_UP, Enquiry.Status.CONFIRMED, Enquiry.Status.LOST,
+            ],
+            Enquiry.Status.FOLLOW_UP: [
+                Enquiry.Status.CONTACTED, Enquiry.Status.QUOTATION_SENT,
+                Enquiry.Status.CONFIRMED, Enquiry.Status.LOST,
+            ],
+        }
+        for source_status, target_statuses in allowed.items():
+            for index, target_status in enumerate(target_statuses):
+                enquiry = Enquiry.objects.create(
+                    enquiry_number=f"CRM-MATRIX-{source_status}-{index}",
+                    customer=self.customer,
+                    division=self.division,
+                    source=Enquiry.Source.PHONE,
+                    requested_product_service="Transition matrix verification",
+                    created_by=self.staff,
+                )
+                Enquiry.objects.filter(pk=enquiry.pk).update(status=source_status)
+                response = self.client.post(
+                    f"/api/enquiries/{enquiry.pk}/transition/",
+                    {"status": target_status, "reason": "Transition matrix test"},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 200, response.data)
+                enquiry.refresh_from_db()
+                self.assertEqual(enquiry.status, target_status)
+                self.assertTrue(
+                    AuditEvent.objects.filter(
+                        entity_type="Enquiry", entity_id=enquiry.pk,
+                        action="status_changed",
+                    ).exists()
+                )
+
+    def test_enquiry_terminal_and_unknown_status_transitions_are_rejected(self):
+        for terminal_status in (Enquiry.Status.CONFIRMED, Enquiry.Status.LOST):
+            enquiry = Enquiry.objects.create(
+                enquiry_number=f"CRM-TERMINAL-{terminal_status}",
+                customer=self.customer,
+                division=self.division,
+                source=Enquiry.Source.PHONE,
+                requested_product_service="Terminal status verification",
+                created_by=self.staff,
+            )
+            Enquiry.objects.filter(pk=enquiry.pk).update(status=terminal_status)
+            response = self.client.post(
+                f"/api/enquiries/{enquiry.pk}/transition/",
+                {"status": Enquiry.Status.CONTACTED},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 400)
+            enquiry.refresh_from_db()
+            self.assertEqual(enquiry.status, terminal_status)
+            self.assertFalse(
+                AuditEvent.objects.filter(
+                    entity_type="Enquiry", entity_id=enquiry.pk,
+                    action="status_changed",
+                ).exists()
+            )
+
+        unknown = self.client.post(
+            f"/api/enquiries/{self.enquiry.pk}/transition/",
+            {"status": "not_a_real_status"},
+            format="json",
+        )
+        self.assertEqual(unknown.status_code, 400)
+        self.enquiry.refresh_from_db()
+        self.assertEqual(self.enquiry.status, Enquiry.Status.NEW)
+
