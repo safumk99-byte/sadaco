@@ -76,7 +76,7 @@ class QuotationAPITests(TestCase):
         self.assertEqual(response.data["status"], Quotation.Status.DRAFT)
         self.assertEqual(len(response.data["items"]), 1)
         self.assertEqual(response.data["items"][0]["line_total"], "1000.00")
-        self.assertEqual(response.data["prepared_by"], str(self.manager.pk))
+        self.assertEqual(response.data["prepared_by"], self.manager.pk)
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="Quotation", action="created",
             entity_id=response.data["id"],
@@ -115,7 +115,7 @@ class QuotationAPITests(TestCase):
         )
         self.assertEqual(sent.status_code, 200, sent.data)
         self.assertEqual(sent.data["status"], Quotation.Status.SENT)
-        self.assertEqual(sent.data["approved_by"], str(self.founder.pk))
+        self.assertEqual(sent.data["approved_by"], self.founder.pk)
         self.assertIsNotNone(sent.data["approved_at"])
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="Quotation", action="status_changed",
