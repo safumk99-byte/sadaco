@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from .views import CustomerViewSet, CustomerCommunicationViewSet, DesignRecordViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
+from .views import crm_form_options, CustomerViewSet, CustomerCommunicationViewSet, DesignRecordViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
 from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet
 from .quotation_views import QuotationItemViewSet, QuotationViewSet
 from .sales_order_views import SalesOrderViewSet
@@ -25,6 +25,7 @@ router.register("sales-orders", SalesOrderViewSet, basename="sales-order")
 
 urlpatterns = [
     path("auth/csrf/", csrf_token, name="auth-csrf"),
+    path("crm-form-options/", crm_form_options, name="crm-form-options"),
     path("auth/login/", session_login, name="auth-login"),
     path("auth/logout/", session_logout, name="auth-logout"),
     path("auth/me/", session_me, name="auth-me"),
