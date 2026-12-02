@@ -168,6 +168,8 @@ class SalesOrderAPITests(TestCase):
             revision_id=revision.pk, reviewer_type="manager",
             decision="approved", actor=self.founder,
         )
+        revision.refresh_from_db()
+        self.assertIsNotNone(revision.locked_at)
         department = Department.objects.create(division=self.division, name="Design Test Production")
         JobCard.objects.create(
             job_number="SO-API-DESIGN-JOB-001", sales_order=order,
