@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole, JobCardMaterialLine, WorkTimeEntry,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, JobCardMaterialLine, WorkTimeEntry,
 )
 from .services import record_design_approval
 
@@ -60,10 +60,10 @@ class ProductionAPITests(TestCase):
         for code in (
             "production.jobcard.create", "production.jobcard.view",
             "production.stage.view", "production.stage.assign",
-            "production.stage.manage",
+            "production.stage.manage", "task.manage",
         ):
-            permission = Permission.objects.create(
-                code=code, description=f"Production API test grant: {code}"
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": f"Production API test grant: {code}"}
             )
             RolePermission.objects.create(role=manager_role, permission=permission)
 
@@ -425,6 +425,65 @@ class ProductionAPITests(TestCase):
         )
         self.assertEqual(response.status_code, 403, response.data)
         self.assertFalse(WorkTimeEntry.objects.filter(staff=self.staff, job_card_id=job_id).exists())
+
+
+    def test_manager_assigns_task_and_employee_reports_completion(self):
+        task_response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-API-001",
+                "division": str(self.division.pk),
+                "sales_order": str(self.order.pk),
+                "assigned_to": str(self.staff.pk),
+                "title": "Prepare production materials",
+                "description": "Prepare the approved job materials.",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(task_response.status_code, 201, task_response.data)
+        task_id = task_response.data["id"]
+        self.assertEqual(task_response.data["assigned_by"], str(self.manager.pk))
+        self.assertEqual(StaffTask.objects.get(pk=task_id).assigned_to_id, self.staff.pk)
+
+        self.client.force_authenticate(self.staff.user)
+        own_tasks = self.client.get("/api/staff-tasks/")
+        self.assertEqual(own_tasks.status_code, 200, own_tasks.data)
+        self.assertEqual([row["id"] for row in own_tasks.data], [task_id])
+        update = self.client.post(
+            f"/api/staff-tasks/{task_id}/updates/",
+            {"update_type": TaskUpdate.UpdateType.COMPLETION, "note": "Prepared and checked."},
+            format="json",
+        )
+        self.assertEqual(update.status_code, 201, update.data)
+        task = StaffTask.objects.get(pk=task_id)
+        self.assertEqual(task.status, StaffTask.Status.COMPLETED)
+        self.assertIsNotNone(task.completed_at)
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="StaffTask", entity_id=task.pk, action="update_reported"
+        ).exists())
+
+    def test_employee_cannot_create_task_or_report_on_another_employee_task(self):
+        response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-API-002",
+                "division": str(self.division.pk),
+                "assigned_to": str(self.staff.pk),
+                "title": "Restricted task",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        task_id = response.data["id"]
+        self.client.force_authenticate(self.outsider.user)
+        denied = self.client.post(
+            f"/api/staff-tasks/{task_id}/updates/",
+            {"update_type": TaskUpdate.UpdateType.ISSUE, "note": "Not assigned"},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 404, denied.data)
 
 
 class ProductionDataModelTests(TestCase):
