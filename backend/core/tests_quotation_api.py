@@ -31,10 +31,10 @@ class QuotationAPITests(TestCase):
         manager_role = Role.objects.create(code="quotation-test-manager", name="Quotation Manager")
         StaffRole.objects.create(staff=self.manager, role=manager_role, division=self.division)
         for code in ["quotation.view", "quotation.manage"]:
-            permission = Permission.objects.create(
-                code=code, description=f"Quotation API test: {code}"
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": f"Quotation API test: {code}"}
             )
-            RolePermission.objects.create(role=manager_role, permission=permission)
+            RolePermission.objects.get_or_create(role=manager_role, permission=permission)
         founder_role = Role.objects.create(code="founder", name="Founder")
         StaffRole.objects.create(staff=self.founder, role=founder_role)
         self.customer = Customer.objects.create(
