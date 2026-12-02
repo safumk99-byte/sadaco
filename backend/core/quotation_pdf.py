@@ -66,15 +66,28 @@ def build_quotation_pdf(quotation):
     for item in quotation.items.all().order_by("line_number"):
         dimensions = item.dimensions or {}
         dim_text = ", ".join(f"{_safe(k)}: {_safe(v)}" for k, v in dimensions.items()) or "—"
+        component_lines = []
+        for label, field in [
+            ("Material", "material_cost"), ("Labour", "labour_cost"),
+            ("Machine", "machine_cost"), ("Finishing", "finishing_cost"),
+            ("Packing", "packing_cost"),
+            ("Delivery / Installation", "delivery_installation_cost"),
+        ]:
+            value = getattr(item, field)
+            if value is not None:
+                component_lines.append(f"{label}: {_money(value, quotation.currency)}")
+        description = _safe(item.description)
+        if component_lines:
+            description += "<br/><font size='7' color='#555555'>" + "<br/>".join(_safe(line) for line in component_lines) + "</font>"
         rows.append([
             str(item.line_number),
-            Paragraph(_safe(item.description), styles["SmallMuted"]),
+            Paragraph(description, styles["SmallMuted"]),
             Paragraph(dim_text, styles["SmallMuted"]),
-            f"{item.quantity:,.3f} { _safe(item.unit)}",
+            f"{item.quantity:,.3f} {_safe(item.unit)}",
             _money(item.unit_price, quotation.currency),
             _money(item.line_total, quotation.currency),
         ])
-    item_table = Table(rows, repeatRows=1, colWidths=[8 * mm, 51 * mm, 38 * mm, 23 * mm, 32 * mm, 32 * mm])
+    item_table = Table(rows, repeatRows=1, colWidths=[7 * mm, 43 * mm, 34 * mm, 20 * mm, 37 * mm, 37 * mm])
     item_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#263746")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
