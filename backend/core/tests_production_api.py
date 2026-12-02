@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, JobCardMaterialLine, WorkTimeEntry,
 )
 from .services import record_design_approval
 
@@ -342,3 +342,84 @@ class ProductionAPITests(TestCase):
             update_count,
         )
 
+
+
+
+class ProductionDataModelTests(TestCase):
+    def setUp(self):
+        ProductionAPITests.setUp(self)
+        response = ProductionAPITests.create_job_card(self, "PRODUCTION-DATA-JOB-001")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.job_card = JobCard.objects.get(pk=response.data["id"])
+        self.stage = self.job_card.stages.order_by("sequence_number").first()
+
+    def test_job_card_material_line_stores_planned_and_actual_quantities(self):
+        line = JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            specification="3 mm", colour_or_variant="Clear", unit="sheet",
+            planned_quantity=Decimal("2.000"), actual_quantity=Decimal("1.500"),
+        )
+        self.assertEqual(line.actual_quantity, Decimal("1.500"))
+        self.assertEqual(self.job_card.material_lines.count(), 1)
+
+    def test_job_card_material_line_rejects_zero_planned_quantity(self):
+        from django.core.exceptions import ValidationError
+        line = JobCardMaterialLine(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            unit="sheet", planned_quantity=Decimal("0"),
+        )
+        with self.assertRaises(ValidationError):
+            line.full_clean()
+
+    def test_work_time_entry_calculates_elapsed_seconds(self):
+        start = timezone.now() - timezone.timedelta(hours=2)
+        entry = WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card, production_stage=self.stage,
+            started_at=start, ended_at=start + timezone.timedelta(hours=2),
+        )
+        self.assertEqual(entry.duration_seconds, 7200)
+
+    def test_work_time_entry_rejects_overlapping_employee_time(self):
+        from django.core.exceptions import ValidationError
+        start = timezone.now() - timezone.timedelta(hours=3)
+        WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card, started_at=start,
+            ended_at=start + timezone.timedelta(hours=2),
+        )
+        overlapping = WorkTimeEntry(
+            staff=self.staff, job_card=self.job_card,
+            started_at=start + timezone.timedelta(hours=1),
+            ended_at=start + timezone.timedelta(hours=3),
+        )
+        with self.assertRaises(ValidationError):
+            overlapping.full_clean()
+
+    def test_employee_cannot_log_time_against_another_division_job(self):
+        from django.core.exceptions import ValidationError
+        other_customer = Customer.objects.create(
+            customer_code="PRODUCTION-DATA-OTHER-CUSTOMER",
+            display_name="Other Division Customer",
+        )
+        other_order = SalesOrder.objects.create(
+            order_number="PRODUCTION-DATA-OTHER-ORDER", customer=other_customer,
+            division=self.other_division, created_by=self.outsider,
+            subtotal=Decimal("10"), grand_total=Decimal("10"), balance_due=Decimal("10"),
+        )
+        other_design = DesignRecord.objects.create(sales_order=other_order, title="Other")
+        other_revision = DesignRevision.objects.create(
+            design_record=other_design, revision_number=1, status="submitted",
+            created_by=self.outsider,
+        )
+        record_design_approval(revision_id=other_revision.pk, reviewer_type="customer", decision="approved", actor=self.outsider)
+        record_design_approval(revision_id=other_revision.pk, reviewer_type="manager", decision="approved", actor=self.outsider)
+        other_job = JobCard.objects.create(
+            job_number="PRODUCTION-DATA-OTHER-JOB", sales_order=other_order,
+            approved_design_revision=other_revision, division=self.other_division,
+            department=self.other_department,
+        )
+        entry = WorkTimeEntry(
+            staff=self.staff, job_card=other_job,
+            started_at=timezone.now() - timezone.timedelta(hours=1),
+        )
+        with self.assertRaises(ValidationError):
+            entry.full_clean()
