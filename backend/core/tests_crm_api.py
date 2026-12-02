@@ -632,6 +632,25 @@ class CRMActionAPITests(TestCase):
         self.assertEqual(first.status_code, 201, first.data)
         self.assertEqual(second.status_code, 201, second.data)
 
+        # Customer lists are intentionally scoped to divisions where the
+        # customer has an enquiry or order; create scoped records for both.
+        Enquiry.objects.create(
+            enquiry_number="CRM-MOBILE-UPD-E1",
+            customer_id=first.data["id"],
+            division=self.division,
+            source=Enquiry.Source.PHONE,
+            requested_product_service="Mobile update validation",
+            created_by=self.staff,
+        )
+        Enquiry.objects.create(
+            enquiry_number="CRM-MOBILE-UPD-E2",
+            customer_id=second.data["id"],
+            division=self.division,
+            source=Enquiry.Source.PHONE,
+            requested_product_service="Mobile update validation",
+            created_by=self.staff,
+        )
+
         unchanged = self.client.patch(
             f"/api/customers/{first.data['id']}/",
             {"display_name": "Mobile Update One Renamed"},
