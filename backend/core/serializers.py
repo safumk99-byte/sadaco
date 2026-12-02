@@ -91,10 +91,21 @@ class EnquirySerializer(serializers.ModelSerializer):
 
 
 class FollowUpSerializer(serializers.ModelSerializer):
+    is_overdue = serializers.SerializerMethodField()
+    is_due_today = serializers.SerializerMethodField()
+
     class Meta:
         model = FollowUp
-        fields = ["id", "enquiry", "assigned_to", "due_at", "status", "note", "completed_at", "created_at", "updated_at"]
-        read_only_fields = ["id", "status", "completed_at", "created_at", "updated_at"]
+        fields = ["id", "enquiry", "assigned_to", "due_at", "status", "note", "completed_at", "is_overdue", "is_due_today", "created_at", "updated_at"]
+        read_only_fields = ["id", "status", "completed_at", "is_overdue", "is_due_today", "created_at", "updated_at"]
+
+    def get_is_overdue(self, obj):
+        from django.utils import timezone
+        return obj.status == FollowUp.Status.OPEN and obj.due_at < timezone.now()
+
+    def get_is_due_today(self, obj):
+        from django.utils import timezone
+        return obj.status == FollowUp.Status.OPEN and timezone.localtime(obj.due_at).date() == timezone.localdate()
 
     def validate(self, attrs):
         profile = active_staff_profile(self.context["request"].user)
