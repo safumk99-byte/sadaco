@@ -88,7 +88,6 @@ def complete_follow_up(*, follow_up_id, actor, note=None):
 
 
 @transaction.atomic
-@transaction.atomic
 def record_design_approval(*, revision_id, reviewer_type, decision, actor, comments=""):
     """Record customer approval or Manager confirmation for a design revision.
 
