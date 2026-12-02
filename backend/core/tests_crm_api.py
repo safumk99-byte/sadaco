@@ -718,3 +718,30 @@ class CRMActionAPITests(TestCase):
         self.assertEqual(first_customer.mobile_normalized, "9876543210")
         self.assertEqual(second_customer.mobile_normalized, "9123456780")
 
+
+    def test_crm_form_options_are_authenticated_and_scoped(self):
+        anonymous = APIClient().get("/api/crm-form-options/")
+        self.assertEqual(anonymous.status_code, 401)
+
+        response = self.client.get("/api/crm-form-options/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            [item["id"] for item in response.data["divisions"]],
+            [str(self.division.pk)],
+        )
+        self.assertIn(
+            str(self.customer.pk),
+            [item["id"] for item in response.data["customers"]],
+        )
+        self.assertIn(
+            str(self.enquiry.pk),
+            [item["id"] for item in response.data["enquiries"]],
+        )
+        self.assertIn(
+            str(self.staff.pk),
+            [item["id"] for item in response.data["staff"]],
+        )
+        self.assertIn(
+            {"value": Enquiry.Source.PHONE, "label": "Phone"},
+            response.data["sources"],
+        )
