@@ -50,12 +50,16 @@ function App() {
   const emptyCustomer = { customer_code: "", display_name: "", mobile: "", whatsapp_mobile: "", email: "", location: "", customer_type: "", address: "" };
   const [form, setForm] = useState(emptyCustomer);
   const [saving, setSaving] = useState(false);
+  const [options, setOptions] = useState({ divisions: [], customers: [], staff: [], enquiries: [], sources: [] });
+  const [enquiryForm, setEnquiryForm] = useState({ enquiry_number: "", customer: "", division: "", source: "direct_visit", requested_product_service: "", assigned_to: "", follow_up_at: "", notes: "" });
+  const [followUpForm, setFollowUpForm] = useState({ enquiry: "", assigned_to: "", due_at: "", note: "" });
 
   const refreshUser = useCallback(async () => {
     try { const result = await api.get("/auth/me/"); setUser(result); }
     catch { setUser(null); }
   }, []);
   useEffect(() => { api.csrf().finally(refreshUser); }, [refreshUser]);
+  useEffect(() => { if (!user) return; api.get("/crm-form-options/").then(setOptions).catch(e => setError(e.message)); }, [user]);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -96,6 +100,26 @@ function App() {
     } catch (e) { setError(e.message); }
     finally { setSaving(false); }
   }
+  async function createEnquiry(event) {
+    event.preventDefault(); setSaving(true); setError("");
+    try {
+      const payload = { ...enquiryForm, assigned_to: enquiryForm.assigned_to || null, follow_up_at: enquiryForm.follow_up_at ? new Date(enquiryForm.follow_up_at).toISOString() : null };
+      await api.post("/enquiries/", payload);
+      setEnquiryForm({ enquiry_number: "", customer: "", division: "", source: "direct_visit", requested_product_service: "", assigned_to: "", follow_up_at: "", notes: "" });
+      setShowCreate(false); await load();
+    } catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  }
+  async function createFollowUp(event) {
+    event.preventDefault(); setSaving(true); setError("");
+    try {
+      const payload = { ...followUpForm, assigned_to: followUpForm.assigned_to || null, due_at: new Date(followUpForm.due_at).toISOString() };
+      await api.post("/follow-ups/", payload);
+      setFollowUpForm({ enquiry: "", assigned_to: "", due_at: "", note: "" });
+      setShowCreate(false); await load();
+    } catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  }
   async function logout() { try { await api.logout(); } finally { setUser(null); } }
 
   if (user === null) return <Login onLogin={refreshUser} />;
@@ -117,8 +141,32 @@ function App() {
     <main className="main-area"><header className="topbar"><div><p className="eyebrow">SADACO ERP / CRM</p><h1>{heading}</h1></div><div className="top-actions"><span className="live-dot">● Connected</span><button className="avatar">{(user.display_name || user.username || "U").slice(0,1).toUpperCase()}</button></div></header>
       <section className="content">
         {page==="overview" ? <><div className="welcome-panel"><div><p className="eyebrow light">OPERATIONS OVERVIEW</p><h2>Good to have you here.</h2><p>Manage customer relationships and keep every enquiry moving.</p></div><div className="welcome-symbol">S</div></div><div className="metric-grid"><Metric label="Customers" value="—" note="Across permitted divisions" /><Metric label="Open enquiries" value="—" note="Awaiting next action" /><Metric label="Follow-ups due" value="—" note="Scheduled reminders" /><Metric label="Overdue follow-ups" value="—" note="Requires attention" /></div><div className="panel"><div className="panel-head"><div><h3>CRM workspace</h3><p className="muted">Choose a section to view its records.</p></div></div><div className="quick-links">{NAV.slice(1).map(([id,label,icon])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{label}</strong><span>→</span></button>)}</div></div></> :
-        <><div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder={page==="customers"?"Search name, mobile or customer ID":page==="enquiries"?"Search enquiry, customer or requirement":"Search is available for customer and enquiry records"} value={search} onChange={e=>setSearch(e.target.value)} disabled={!["customers","enquiries"].includes(page)} /></div>{["enquiries","follow-ups"].includes(page) && <select className="filter-select" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{(page==="enquiries"?[["new","New"],["contacted","Contacted"],["quotation_sent","Quotation sent"],["follow_up","Follow-up"],["confirmed","Confirmed"],["lost","Lost"]]:[["open","Open"],["completed","Completed"],["cancelled","Cancelled"]]).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>}{page==="follow-ups" && <select className="filter-select" value={dueFilter} onChange={e=>setDueFilter(e.target.value)}><option value="">All due dates</option><option value="due_today">Due today</option><option value="overdue">Overdue</option></select>}{page==="customers" && <button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Add customer</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
-          {showCreate && <form className="panel create-form" onSubmit={createCustomer}><div className="panel-head"><div><h3>New customer</h3><p className="muted">Enter the customer's contact details.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div><div className="form-grid"><Field label="Customer ID" required value={form.customer_code} onChange={v=>setForm({...form,customer_code:v})}/><Field label="Customer name" required value={form.display_name} onChange={v=>setForm({...form,display_name:v})}/><Field label="Mobile" value={form.mobile} onChange={v=>setForm({...form,mobile:v})}/><Field label="WhatsApp" value={form.whatsapp_mobile} onChange={v=>setForm({...form,whatsapp_mobile:v})}/><Field label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Location" value={form.location} onChange={v=>setForm({...form,location:v})}/><Field label="Customer type" value={form.customer_type} onChange={v=>setForm({...form,customer_type:v})}/></div><label>Address<textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></label><div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save customer"}</button></div></form>}
+        <><div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder={page==="customers"?"Search name, mobile or customer ID":page==="enquiries"?"Search enquiry, customer or requirement":"Search is available for customer and enquiry records"} value={search} onChange={e=>setSearch(e.target.value)} disabled={!["customers","enquiries"].includes(page)} /></div>{["enquiries","follow-ups"].includes(page) && <select className="filter-select" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{(page==="enquiries"?[["new","New"],["contacted","Contacted"],["quotation_sent","Quotation sent"],["follow_up","Follow-up"],["confirmed","Confirmed"],["lost","Lost"]]:[["open","Open"],["completed","Completed"],["cancelled","Cancelled"]]).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>}{page==="follow-ups" && <select className="filter-select" value={dueFilter} onChange={e=>setDueFilter(e.target.value)}><option value="">All due dates</option><option value="due_today">Due today</option><option value="overdue">Overdue</option></select>}{["customers","enquiries","follow-ups"].includes(page) && <button className="primary" onClick={()=>{setShowCreate(v=>!v);setError("");}}>＋ {page==="customers"?"Add customer":page==="enquiries"?"Create enquiry":"Create follow-up"}</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+          {showCreate && page==="customers" && <form className="panel create-form" onSubmit={createCustomer}><div className="panel-head"><div><h3>New customer</h3><p className="muted">Enter the customer's contact details.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div><div className="form-grid"><Field label="Customer ID" required value={form.customer_code} onChange={v=>setForm({...form,customer_code:v})}/><Field label="Customer name" required value={form.display_name} onChange={v=>setForm({...form,display_name:v})}/><Field label="Mobile" value={form.mobile} onChange={v=>setForm({...form,mobile:v})}/><Field label="WhatsApp" value={form.whatsapp_mobile} onChange={v=>setForm({...form,whatsapp_mobile:v})}/><Field label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Location" value={form.location} onChange={v=>setForm({...form,location:v})}/><Field label="Customer type" value={form.customer_type} onChange={v=>setForm({...form,customer_type:v})}/></div><label>Address<textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></label><div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save customer"}</button></div></form>}
+          {showCreate && page==="enquiries" && <form className="panel create-form" onSubmit={createEnquiry}>
+            <div className="panel-head"><div><h3>New enquiry</h3><p className="muted">Register a customer requirement and assign the next action.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div>
+            <div className="form-grid">
+              <Field label="Enquiry ID" required value={enquiryForm.enquiry_number} onChange={v=>setEnquiryForm({...enquiryForm,enquiry_number:v})}/>
+              <label>Customer<select required value={enquiryForm.customer} onChange={e=>setEnquiryForm({...enquiryForm,customer:e.target.value})}><option value="">Select customer</option>{options.customers.map(x=><option key={x.id} value={x.id}>{x.customer_code} — {x.name}</option>)}</select></label>
+              <label>Division<select required value={enquiryForm.division} onChange={e=>setEnquiryForm({...enquiryForm,division:e.target.value,assigned_to:""})}><option value="">Select division</option>{options.divisions.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <label>Source<select required value={enquiryForm.source} onChange={e=>setEnquiryForm({...enquiryForm,source:e.target.value})}>{options.sources.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>
+              <label>Assigned staff<select value={enquiryForm.assigned_to} onChange={e=>setEnquiryForm({...enquiryForm,assigned_to:e.target.value})}><option value="">Unassigned</option>{options.staff.filter(x=>x.division_ids.includes(enquiryForm.division)).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <Field label="Next follow-up date & time" type="datetime-local" value={enquiryForm.follow_up_at} onChange={v=>setEnquiryForm({...enquiryForm,follow_up_at:v})}/>
+            </div>
+            <label>Requested product / service<input required value={enquiryForm.requested_product_service} onChange={e=>setEnquiryForm({...enquiryForm,requested_product_service:e.target.value})}/></label>
+            <label>Notes<textarea value={enquiryForm.notes} onChange={e=>setEnquiryForm({...enquiryForm,notes:e.target.value})}/></label>
+            <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save enquiry"}</button></div>
+          </form>}
+          {showCreate && page==="follow-ups" && <form className="panel create-form" onSubmit={createFollowUp}>
+            <div className="panel-head"><div><h3>New follow-up</h3><p className="muted">Schedule the next customer contact.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div>
+            <div className="form-grid">
+              <label>Enquiry<select required value={followUpForm.enquiry} onChange={e=>setFollowUpForm({...followUpForm,enquiry:e.target.value,assigned_to:""})}><option value="">Select enquiry</option>{options.enquiries.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
+              <label>Assigned staff<select value={followUpForm.assigned_to} onChange={e=>setFollowUpForm({...followUpForm,assigned_to:e.target.value})}><option value="">Unassigned</option>{options.staff.filter(x=>x.division_ids.includes(options.enquiries.find(y=>y.id===followUpForm.enquiry)?.division_id)).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+              <Field label="Due date & time" type="datetime-local" required value={followUpForm.due_at} onChange={v=>setFollowUpForm({...followUpForm,due_at:v})}/>
+            </div>
+            <label>Notes<textarea value={followUpForm.note} onChange={e=>setFollowUpForm({...followUpForm,note:e.target.value})}/></label>
+            <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save follow-up"}</button></div>
+          </form>}
           {error && <div className="alert">{error}</div>}
           <div className="panel table-panel"><div className="panel-head"><div><h3>{heading}</h3><p className="muted">{data.length} records in your permitted scope</p></div><span className="refresh-label">{loading?"Loading…":"Live API data"}</span></div>{loading ? <div className="empty">Loading records…</div> : data.length===0 ? <div className="empty"><span>▤</span><strong>No records to display</strong><p>Records will appear here when available to your account.</p></div> : <div className="table-scroll"><table><thead><tr>{columns.map(c=><th key={c}>{labels[c]||c}</th>)}</tr></thead><tbody>{data.map((row,i)=><tr key={row.id||i}>{columns.map(c=><td key={c}>{c==="status"?<span className={`status status-${row[c]}`}>{STATUS_LABELS[row[c]]||row[c]}</span>:c==="is_active"?<span className={row[c]?"status status-completed":"status status-cancelled"}>{row[c]?"Active":"Inactive"}</span>:c==="is_overdue"||c==="is_due_today"?row[c]?(c==="is_overdue"?"Overdue":"Due today"):"—":c.endsWith("_at")||c==="enquiry_date"?dateText(row[c]):String(row[c]??"—")}</td>)}</tr>)}</tbody></table></div>}</div>
         </>}
