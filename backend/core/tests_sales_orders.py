@@ -4,8 +4,10 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from .services import record_design_approval
+
 from .models import (
-    AuditEvent, Customer, Division, OrderStatusEvent, Permission, Quotation,
+    AuditEvent, Customer, DesignRecord, DesignRevision, Division, OrderStatusEvent, Permission, Quotation,
     QuotationItem, Role, RolePermission, SalesOrder, StaffDivision,
     StaffProfile, StaffRole,
 )
@@ -98,6 +100,81 @@ class SalesOrderAPITests(TestCase):
         self.assertEqual(complete.status_code, 200, complete.data)
         self.assertEqual(complete.data["status"], SalesOrder.Status.DESIGN)
         self.assertEqual(complete.data["advance_received"], "500.00")
+
+    def test_final_balance_payment_can_be_recorded_after_advance_stage(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-PAY-001", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order_id = create.data["id"]
+        advance = self.client.post(
+            f"/api/sales-orders/{order_id}/record-advance/",
+            {"amount": "500.00"}, format="json",
+        )
+        self.assertEqual(advance.status_code, 200, advance.data)
+        self.assertEqual(advance.data["status"], SalesOrder.Status.DESIGN)
+        payment = self.client.post(
+            f"/api/sales-orders/{order_id}/record-payment/",
+            {"amount": "500.00"}, format="json",
+        )
+        self.assertEqual(payment.status_code, 200, payment.data)
+        self.assertEqual(payment.data["balance_due"], "0.00")
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="SalesOrder", entity_id=order_id, action="payment_recorded"
+        ).exists())
+
+    def test_customer_approval_and_locked_design_are_required_for_production(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-API-DESIGN-001", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order = SalesOrder.objects.get(pk=create.data["id"])
+        self.client.post(
+            f"/api/sales-orders/{order.pk}/record-advance/",
+            {"amount": "500.00"}, format="json",
+        )
+        design = DesignRecord.objects.create(
+            sales_order=order, title="Design approval test"
+        )
+        revision = DesignRevision.objects.create(
+            design_record=design, revision_number=1, status="submitted",
+            created_by=self.manager,
+        )
+        self.client.force_authenticate(self.founder_user)
+        customer_approval = record_design_approval(
+            revision_id=revision.pk, reviewer_type="customer",
+            decision="approved", actor=self.founder,
+        )
+        customer_transition = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.CUSTOMER_APPROVAL}, format="json",
+        )
+        self.assertEqual(customer_transition.status_code, 200, customer_transition.data)
+        allocation = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.MATERIAL_ALLOCATION}, format="json",
+        )
+        self.assertEqual(allocation.status_code, 200, allocation.data)
+        blocked = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.PRODUCTION}, format="json",
+        )
+        self.assertEqual(blocked.status_code, 400)
+        record_design_approval(
+            revision_id=revision.pk, reviewer_type="manager",
+            decision="approved", actor=self.founder,
+        )
+        allowed = self.client.post(
+            f"/api/sales-orders/{order.pk}/transition/",
+            {"status": SalesOrder.Status.PRODUCTION}, format="json",
+        )
+        self.assertEqual(allowed.status_code, 200, allowed.data)
+        revision.refresh_from_db()
+        self.assertIsNotNone(revision.locked_at)
 
     def test_delivery_is_blocked_before_qc_and_full_payment_or_credit(self):
         create = self.client.post(
