@@ -22,6 +22,7 @@ router.register("quotation-items", QuotationItemViewSet, basename="quotation-ite
 router.register("sales-orders", SalesOrderViewSet, basename="sales-order")
 
 urlpatterns = [
+    path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
     path("health/", health, name="api-health"),
     path("", include(router.urls)),
 ]
