@@ -39,8 +39,19 @@ class QuotationItemSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class QuotationNestedItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QuotationItem
+        fields = [
+            "id", "line_number", "description", "dimensions", "quantity", "unit",
+            "material_cost", "labour_cost", "machine_cost", "finishing_cost",
+            "packing_cost", "delivery_installation_cost", "unit_price", "line_total",
+        ]
+        read_only_fields = ["id"]
+
+
 class QuotationSerializer(serializers.ModelSerializer):
-    items = QuotationItemSerializer(many=True, required=False)
+    items = QuotationNestedItemSerializer(many=True, required=False)
 
     class Meta:
         model = Quotation
