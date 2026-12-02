@@ -56,7 +56,7 @@ def crm_form_options(request):
     else:
         staff_rows = staff_rows.none()
     staff = [
-        {"id": str(item.pk), "name": item.display_name}
+        {"id": str(item.pk), "name": item.display_name, "division_ids": [str(value) for value in item.divisions.values_list("id", flat=True)]}
         for item in staff_rows
     ]
 
