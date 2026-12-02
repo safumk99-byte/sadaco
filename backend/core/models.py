@@ -967,6 +967,10 @@ class JobCard(UUIDModel, TimeStampedModel):
     sales_order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, related_name="job_cards")
     approved_design_revision = models.ForeignKey(DesignRevision, on_delete=models.PROTECT)
     division = models.ForeignKey(Division, on_delete=models.PROTECT)
+    department = models.ForeignKey(
+        Department, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="job_cards",
+    )
     status = models.CharField(max_length=30, default="pending")
     planned_start = models.DateField(null=True, blank=True)
     planned_completion = models.DateField(null=True, blank=True)
@@ -988,6 +992,10 @@ class JobCard(UUIDModel, TimeStampedModel):
                 raise ValidationError("A job card requires a locked, approved design revision.")
             if revision.design_record.sales_order.division_id != self.division_id:
                 raise ValidationError("Job card division must match the sales order division.")
+        if self.department_id and self.department.division_id != self.division_id:
+            raise ValidationError({
+                "department": "Job card department must belong to the selected division."
+            })
 
     def save(self, *args, **kwargs):
         self.full_clean()
