@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import JobCard, ProductionStage, ProductionUpdate
+from .models import Department, JobCard, ProductionStage, ProductionUpdate
 
 
 class ProductionUpdateReadSerializer(serializers.ModelSerializer):
@@ -32,13 +32,14 @@ class ProductionStageSerializer(serializers.ModelSerializer):
 
 
 class JobCardSerializer(serializers.ModelSerializer):
+    department_name = serializers.CharField(source="department.name", read_only=True)
     stages = ProductionStageSerializer(many=True, read_only=True)
 
     class Meta:
         model = JobCard
         fields = [
             "id", "job_number", "sales_order", "approved_design_revision",
-            "division", "status", "planned_start", "planned_completion",
+            "division", "department", "department_name", "status", "planned_start", "planned_completion",
             "actual_start", "actual_completion", "requirements", "notes",
             "stages", "created_at", "updated_at",
         ]
@@ -49,11 +50,15 @@ class JobCardSerializer(serializers.ModelSerializer):
 
 
 class JobCardCreateSerializer(serializers.ModelSerializer):
+    department = serializers.PrimaryKeyRelatedField(
+        queryset=Department.objects.filter(is_active=True), required=True
+    )
+
     class Meta:
         model = JobCard
         fields = [
             "id", "job_number", "sales_order", "approved_design_revision",
-            "division", "planned_start", "planned_completion", "requirements", "notes",
+            "division", "department", "planned_start", "planned_completion", "requirements", "notes",
         ]
         read_only_fields = ["id"]
 
