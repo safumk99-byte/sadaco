@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from .views import CustomerViewSet, DesignRecordViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
 from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet
 from .quotation_views import QuotationItemViewSet, QuotationViewSet
-from .sales_order_views import SalesOrderViewSet
+from .sales_order_views import SalesOrderViewSet\nfrom .dashboard_views import FounderDashboardView
 
 router = DefaultRouter()
 router.register("customers", CustomerViewSet, basename="customer")
