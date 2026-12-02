@@ -7,13 +7,12 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.response import Response
-from rest_framework.permissions import BasePermission
 
 from .models import (
     AuditEvent, JobCard, ProductionStage, ProductionUpdate, StaffProfile, StoredFile,
     staff_has_division_membership,
 )
-from .permissions import active_staff_profile, has_permission, is_founder
+from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
     ProductionStageAssignmentSerializer, ProductionStageSerializer,
@@ -38,7 +37,7 @@ def _require_production_permission(profile, code, division_id):
 
 
 class JobCardViewSet(viewsets.ModelViewSet):
-    permission_classes = [BasePermission]
+    permission_classes = [IsActiveStaff]
 
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
