@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Customer, DesignApproval, DesignRevision, Enquiry, FollowUp
+from .models import Customer, CustomerCommunication, DesignApproval, DesignRevision, Enquiry, FollowUp
 from .models import staff_has_division_membership
 from .permissions import active_staff_profile, is_founder
 
@@ -13,7 +13,54 @@ class CustomerSerializer(serializers.ModelSerializer):
             "email", "address", "location", "customer_type", "notes", "is_active",
             "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "status", "completed_at", "created_at", "updated_at"]
+        read_only_fields = ["id", "mobile_normalized", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        mobile = attrs.get("mobile", getattr(self.instance, "mobile", ""))
+        normalized = "".join(character for character in mobile if character.isdigit())
+        if normalized:
+            duplicates = Customer.objects.filter(mobile_normalized=normalized)
+            if self.instance:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                raise serializers.ValidationError({
+                    "mobile": "A customer with this mobile number already exists. Use the existing customer record."
+                })
+        return attrs
+
+
+class CustomerCommunicationSerializer(serializers.ModelSerializer):
+    customer_name = serializers.CharField(source="customer.display_name", read_only=True)
+    recorded_by_name = serializers.CharField(source="recorded_by.display_name", read_only=True)
+
+    class Meta:
+        model = CustomerCommunication
+        fields = [
+            "id", "customer", "customer_name", "enquiry", "division", "channel",
+            "direction", "occurred_at", "summary", "external_reference",
+            "recorded_by", "recorded_by_name",
+        ]
+        read_only_fields = ["id", "recorded_by", "recorded_by_name"]
+
+    def validate(self, attrs):
+        from .permissions import has_permission
+        from .models import staff_has_division_access
+        profile = active_staff_profile(self.context["request"].user)
+        division = attrs.get("division", getattr(self.instance, "division", None))
+        customer = attrs.get("customer", getattr(self.instance, "customer", None))
+        enquiry = attrs.get("enquiry", getattr(self.instance, "enquiry", None))
+        if division and not (
+            is_founder(profile)
+            or has_permission(profile, "crm.communication.view", division_id=division.pk)
+            or has_permission(profile, "crm.communication.create", division_id=division.pk)
+        ):
+            raise serializers.ValidationError({"division": "You do not have access to this division."})
+        if customer and division and enquiry:
+            if enquiry.division_id != division.pk or enquiry.customer_id != customer.pk:
+                raise serializers.ValidationError({"enquiry": "Enquiry must belong to the selected customer and division."})
+        if customer and division and not is_founder(profile) and not staff_has_division_access(profile.pk, division.pk):
+            raise serializers.ValidationError({"division": "You are not assigned to this division."})
+        return attrs
 
 
 class EnquirySerializer(serializers.ModelSerializer):
