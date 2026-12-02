@@ -337,11 +337,12 @@ class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
         )
         if stage and stage.job_card_id != job.pk:
             raise APIValidationError({"production_stage": "Stage must belong to the selected job card."})
-        assigned = ProductionStage.objects.filter(
-            job_card=job, assigned_to=profile
-        ).exists()
         if stage:
-            assigned = assigned or stage.assigned_to_id == profile.pk
+            assigned = stage.assigned_to_id == profile.pk
+        else:
+            assigned = ProductionStage.objects.filter(
+                job_card=job, assigned_to=profile
+            ).exists()
         if not (can_manage or assigned):
             raise PermissionDenied("Only assigned production staff or an authorized manager may start a job timer.")
         if not staff_has_division_membership(profile.pk, job.division_id):
