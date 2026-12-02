@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, JobCardMaterialLine, WorkTimeEntry,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry,
 )
 from .services import record_design_approval
 
@@ -60,7 +60,7 @@ class ProductionAPITests(TestCase):
         for code in (
             "production.jobcard.create", "production.jobcard.view",
             "production.stage.view", "production.stage.assign",
-            "production.stage.manage", "task.manage",
+            "production.stage.manage", "task.manage", "design.manage",
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": f"Production API test grant: {code}"}
@@ -484,6 +484,66 @@ class ProductionAPITests(TestCase):
             format="json",
         )
         self.assertEqual(denied.status_code, 404, denied.data)
+
+
+    def test_manager_creates_design_and_assigned_designer_submits_revision(self):
+        designer_role = Role.objects.create(code="designer", name="Production API Designer")
+        StaffRole.objects.create(staff=self.staff, role=designer_role, division=self.division)
+        create_record = self.client.post(
+            "/api/design-records/",
+            {
+                "sales_order": str(self.order.pk),
+                "title": "Reception signage",
+                "instructions": "Use approved dimensions and supplied reference.",
+                "assigned_to": str(self.staff.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(create_record.status_code, 201, create_record.data)
+        record_id = create_record.data["id"]
+        self.assertEqual(str(create_record.data["assigned_to"]), str(self.staff.pk))
+
+        stored = StoredFile.objects.create(
+            storage_key="design-api/reference.pdf",
+            original_name="reference.pdf",
+            mime_type="application/pdf",
+            byte_size=100,
+            checksum_sha256="a" * 64,
+            uploaded_by=self.staff,
+        )
+        self.client.force_authenticate(self.staff.user)
+        create_revision = self.client.post(
+            "/api/design-revisions/",
+            {
+                "design_record": record_id,
+                "dimensions": {"width": 1200, "height": 800},
+                "change_summary": "Initial design draft",
+                "files": [str(stored.pk)],
+            },
+            format="json",
+        )
+        self.assertEqual(create_revision.status_code, 201, create_revision.data)
+        revision_id = create_revision.data["id"]
+        revision = DesignRevision.objects.get(pk=revision_id)
+        self.assertEqual(revision.revision_number, 1)
+        self.assertEqual(revision.files.count(), 1)
+        submitted = self.client.post(
+            f"/api/design-revisions/{revision_id}/submit/", {}, format="json"
+        )
+        self.assertEqual(submitted.status_code, 200, submitted.data)
+        revision.refresh_from_db()
+        self.assertEqual(revision.status, "submitted")
+        self.assertIsNotNone(revision.submitted_at)
+        self.assertEqual(DesignRecord.objects.get(pk=record_id).status, "submitted")
+
+    def test_employee_cannot_create_design_record_without_management_permission(self):
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.post(
+            "/api/design-records/",
+            {"sales_order": str(self.order.pk), "title": "Unauthorized design"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403, response.data)
 
 
 class ProductionDataModelTests(TestCase):
