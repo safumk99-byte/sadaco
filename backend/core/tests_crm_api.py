@@ -724,24 +724,25 @@ class CRMActionAPITests(TestCase):
         self.assertEqual(anonymous.status_code, 401)
 
         response = self.client.get("/api/crm-form-options/")
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.status_code, 200, response.content)
+        payload = response.json()
         self.assertEqual(
-            [item["id"] for item in response.data["divisions"]],
+            [item["id"] for item in payload["divisions"]],
             [str(self.division.pk)],
         )
         self.assertIn(
             str(self.customer.pk),
-            [item["id"] for item in response.data["customers"]],
+            [item["id"] for item in payload["customers"]],
         )
         self.assertIn(
             str(self.enquiry.pk),
-            [item["id"] for item in response.data["enquiries"]],
+            [item["id"] for item in payload["enquiries"]],
         )
         self.assertIn(
             str(self.staff.pk),
-            [item["id"] for item in response.data["staff"]],
+            [item["id"] for item in payload["staff"]],
         )
         self.assertIn(
             {"value": Enquiry.Source.PHONE, "label": "Phone"},
-            response.data["sources"],
+            payload["sources"],
         )
