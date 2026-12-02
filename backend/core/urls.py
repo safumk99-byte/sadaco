@@ -1,13 +1,14 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from .views import CustomerViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
+from .views import CustomerViewSet, DesignRecordViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
 from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet
 
 router = DefaultRouter()
 router.register("customers", CustomerViewSet, basename="customer")
 router.register("enquiries", EnquiryViewSet, basename="enquiry")
 router.register("follow-ups", FollowUpViewSet, basename="follow-up")
+router.register("design-records", DesignRecordViewSet, basename="design-record")
 router.register("design-revisions", DesignRevisionViewSet, basename="design-revision")
 router.register("job-cards", JobCardViewSet, basename="job-card")
 router.register("production-stages", ProductionStageViewSet, basename="production-stage")
