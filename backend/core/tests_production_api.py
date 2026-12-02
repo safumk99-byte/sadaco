@@ -396,11 +396,35 @@ class ProductionAPITests(TestCase):
         )
         self.assertEqual(started.status_code, 201, started.data)
         entry_id = started.data["id"]
-        self.assertEqual(started.data["staff"], str(self.staff.pk))
+        self.assertEqual(str(started.data["staff"]), str(self.staff.pk))
         stopped = self.client.post(f"/api/work-time/{entry_id}/stop/", {}, format="json")
         self.assertEqual(stopped.status_code, 200, stopped.data)
         self.assertIsNotNone(stopped.data["ended_at"])
         self.assertIsNotNone(stopped.data["duration_seconds"])
+
+
+    def test_employee_cannot_start_timer_for_another_staff_members_stage(self):
+        created = self.create_job_card("PRODUCTION-WORKTIME-SCOPE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job_id = created.data["id"]
+        stages = list(ProductionStage.objects.filter(job_card_id=job_id).order_by("sequence_number")[:2])
+        assigned = self.client.post(
+            f"/api/production-stages/{stages[0].pk}/assign/",
+            {"assigned_to": str(self.staff.pk)}, format="json",
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+        self.client.post(
+            f"/api/production-stages/{stages[1].pk}/assign/",
+            {"assigned_to": str(self.outsider.pk)}, format="json",
+        )
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.post(
+            "/api/work-time/start/",
+            {"job_card": job_id, "production_stage": str(stages[1].pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertFalse(WorkTimeEntry.objects.filter(staff=self.staff, job_card_id=job_id).exists())
 
 
 class ProductionDataModelTests(TestCase):
