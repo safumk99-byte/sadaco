@@ -443,7 +443,7 @@ class ProductionAPITests(TestCase):
         )
         self.assertEqual(task_response.status_code, 201, task_response.data)
         task_id = task_response.data["id"]
-        self.assertEqual(task_response.data["assigned_by"], str(self.manager.pk))
+        self.assertEqual(str(task_response.data["assigned_by"]), str(self.manager.pk))
         self.assertEqual(StaffTask.objects.get(pk=task_id).assigned_to_id, self.staff.pk)
 
         self.client.force_authenticate(self.staff.user)
