@@ -277,7 +277,7 @@ class CRMActionAPITests(TestCase):
             {"customer": str(self.customer.pk)},
         )
         self.assertEqual(listing.status_code, 200)
-        records = listing.data.get("results", listing.data)
+        records = listing.data["results"] if isinstance(listing.data, dict) else listing.data
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["summary"], "Sent product dimensions and quotation update")
 
