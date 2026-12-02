@@ -47,9 +47,9 @@ class CRMActionAPITests(TestCase):
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
         for code in [
             "crm.enquiry.view", "crm.enquiry.create", "crm.enquiry.update",
-            "crm.enquiry.transition", "crm.followup.view", "crm.followup.create",
+            "crm.enquiry.transition", "crm.enquiry.delete", "crm.followup.view", "crm.followup.create",
             "crm.followup.update", "crm.followup.complete",
-            "crm.customer.view", "crm.customer.create", "crm.customer.update",
+            "crm.customer.view", "crm.customer.create", "crm.customer.update", "crm.customer.delete",
             "crm.communication.view", "crm.communication.create",
         ]:
             permission, _ = Permission.objects.get_or_create(
@@ -73,6 +73,44 @@ class CRMActionAPITests(TestCase):
             due_at=timezone.now() + timezone.timedelta(days=1),
         )
         self.client.force_authenticate(self.user)
+
+    def test_customer_delete_deactivates_and_audits_instead_of_removing(self):
+        response = self.client.delete(f"/api/customers/{self.customer.pk}/")
+        self.assertEqual(response.status_code, 204)
+        self.customer.refresh_from_db()
+        self.assertFalse(self.customer.is_active)
+        event = AuditEvent.objects.get(
+            entity_type="Customer", entity_id=self.customer.pk, action="deactivated"
+        )
+        self.assertEqual(event.actor, self.staff)
+        self.assertEqual(event.before_data, {"is_active": True})
+        self.assertEqual(event.after_data["is_active"], False)
+
+    def test_enquiry_with_followups_cannot_be_deleted(self):
+        response = self.client.delete(f"/api/enquiries/{self.enquiry.pk}/")
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(Enquiry.objects.filter(pk=self.enquiry.pk).exists())
+        self.assertFalse(
+            AuditEvent.objects.filter(entity_type="Enquiry", entity_id=self.enquiry.pk, action="deleted").exists()
+        )
+
+    def test_unlinked_enquiry_delete_is_audited(self):
+        deletable = Enquiry.objects.create(
+            enquiry_number="CRM-DELETE-E1",
+            customer=self.customer,
+            division=self.division,
+            source=Enquiry.Source.PHONE,
+            requested_product_service="Unlinked enquiry",
+            created_by=self.staff,
+        )
+        response = self.client.delete(f"/api/enquiries/{deletable.pk}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Enquiry.objects.filter(pk=deletable.pk).exists())
+        event = AuditEvent.objects.get(
+            entity_type="Enquiry", entity_id=deletable.pk, action="deleted"
+        )
+        self.assertEqual(event.actor, self.staff)
+        self.assertEqual(event.before_data["enquiry_number"], "CRM-DELETE-E1")
 
     def test_enquiry_create_and_update_are_audited(self):
         created = self.client.post(
