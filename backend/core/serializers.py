@@ -77,6 +77,12 @@ class EnquirySerializer(serializers.ModelSerializer):
         profile = active_staff_profile(self.context["request"].user)
         division = attrs.get("division", getattr(self.instance, "division", None))
         customer = attrs.get("customer", getattr(self.instance, "customer", None))
+        if customer and not customer.is_active and (
+            self.instance is None or self.instance.customer_id != customer.pk
+        ):
+            raise serializers.ValidationError({
+                "customer": "Inactive customers cannot be linked to new enquiries. Reactivate the customer first."
+            })
         if division and not is_founder(profile) and not profile.divisions.filter(pk=division.pk).exists():
             raise serializers.ValidationError({"division": "You are not assigned to this division."})
         assigned_to = attrs.get("assigned_to", getattr(self.instance, "assigned_to", None))
