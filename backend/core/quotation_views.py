@@ -6,6 +6,9 @@ from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
+from django.http import HttpResponse
+
+from .quotation_pdf import build_quotation_pdf
 
 from .models import AuditEvent, Quotation, QuotationItem
 from .permissions import (
@@ -86,6 +89,20 @@ class QuotationViewSet(viewsets.ModelViewSet):
         if quotation.salesorder_set.exists():
             raise serializers.ValidationError({"detail": "A quotation linked to a sales order cannot be deleted."})
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=["get"], url_path="pdf")
+    def pdf(self, request, pk=None):
+        quotation = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not has_permission(profile, "quotation.view", division_id=quotation.division_id):
+            raise PermissionDenied("You cannot view quotations in this division.")
+        content = build_quotation_pdf(quotation)
+        response = HttpResponse(content, content_type="application/pdf")
+        response["Content-Disposition"] = (
+            f'attachment; filename="quotation-{quotation.quotation_number}.pdf"'
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @action(detail=True, methods=["post"], url_path="transition")
     @transaction.atomic
