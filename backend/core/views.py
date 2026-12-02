@@ -131,6 +131,26 @@ class EnquiryViewSet(viewsets.ModelViewSet):
         )
         if division_ids is not None:
             qs = qs.filter(division_id__in=division_ids)
+        params = self.request.query_params
+        for key, field in (("status", "status"), ("source", "source"), ("assigned_to", "assigned_to_id"), ("customer", "customer_id"), ("division", "division_id")):
+            value = params.get(key)
+            if value:
+                qs = qs.filter(**{field: value})
+        date_from = params.get("date_from")
+        date_to = params.get("date_to")
+        if date_from:
+            qs = qs.filter(enquiry_date__gte=date_from)
+        if date_to:
+            qs = qs.filter(enquiry_date__lte=date_to)
+        search = params.get("search", "").strip()
+        if search:
+            qs = qs.filter(
+                Q(enquiry_number__icontains=search)
+                | Q(customer__display_name__icontains=search)
+                | Q(customer__mobile__icontains=search)
+                | Q(requested_product_service__icontains=search)
+                | Q(notes__icontains=search)
+            )
         return qs
 
     def perform_create(self, serializer):
@@ -209,6 +229,23 @@ class FollowUpViewSet(viewsets.ModelViewSet):
         )
         if division_ids is not None:
             qs = qs.filter(enquiry__division_id__in=division_ids)
+        params = self.request.query_params
+        for key, field in (("status", "status"), ("assigned_to", "assigned_to_id"), ("enquiry", "enquiry_id")):
+            value = params.get(key)
+            if value:
+                qs = qs.filter(**{field: value})
+        due_from = params.get("due_from")
+        due_to = params.get("due_to")
+        if due_from:
+            qs = qs.filter(due_at__date__gte=due_from)
+        if due_to:
+            qs = qs.filter(due_at__date__lte=due_to)
+        overdue = params.get("overdue")
+        if overdue and overdue.lower() in ("true", "1", "yes"):
+            qs = qs.filter(status=FollowUp.Status.OPEN, due_at__lt=timezone.now())
+        due_today = params.get("due_today")
+        if due_today and due_today.lower() in ("true", "1", "yes"):
+            qs = qs.filter(status=FollowUp.Status.OPEN, due_at__date=timezone.localdate())
         return qs
 
     def perform_create(self, serializer):
