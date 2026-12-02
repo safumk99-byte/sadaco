@@ -127,10 +127,14 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
         if is_founder(profile):
             return queryset
         from .permissions import permission_scope_division_ids
-        scoped = permission_scope_division_ids(profile, "production.stage.view")
-        if scoped is None:
-            return queryset
-        division_ids = set(scoped)
+        division_ids = set()
+        for code in (
+            "production.stage.view", "production.stage.assign", "production.stage.manage"
+        ):
+            scoped = permission_scope_division_ids(profile, code)
+            if scoped is None:
+                return queryset
+            division_ids.update(scoped)
         return queryset.filter(
             Q(job_card__division_id__in=division_ids) | Q(assigned_to=profile)
         ).distinct()
