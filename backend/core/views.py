@@ -70,13 +70,23 @@ class CustomerViewSet(viewsets.ModelViewSet):
         division_ids = permission_scope_division_ids(
             profile, self.permission_codes.get(self.action)
         )
-        if division_ids is None:
-            return Customer.objects.all()
-        if not division_ids:
-            return Customer.objects.none()
-        return Customer.objects.filter(
-            Q(enquiries__division_id__in=division_ids) | Q(orders__division_id__in=division_ids)
-        ).distinct()
+        queryset = Customer.objects.all()
+        if division_ids is not None:
+            if not division_ids:
+                return Customer.objects.none()
+            queryset = queryset.filter(
+                Q(enquiries__division_id__in=division_ids) | Q(orders__division_id__in=division_ids)
+            ).distinct()
+        is_active = self.request.query_params.get("is_active")
+        if is_active is not None:
+            normalized = is_active.strip().lower()
+            if normalized in ("true", "1", "yes"):
+                queryset = queryset.filter(is_active=True)
+            elif normalized in ("false", "0", "no"):
+                queryset = queryset.filter(is_active=False)
+            else:
+                raise serializers.ValidationError({"is_active": "Use true or false."})
+        return queryset
 
 
 class CustomerCommunicationViewSet(viewsets.ModelViewSet):
@@ -316,6 +326,25 @@ class FollowUpViewSet(viewsets.ModelViewSet):
                 "due_at": follow_up.due_at.isoformat(),
                 "note": follow_up.note,
             },
+        )
+
+    def perform_destroy(self, instance):
+        if instance.status != FollowUp.Status.OPEN:
+            raise serializers.ValidationError({
+                "detail": "Only open follow-ups can be cancelled."
+            })
+        profile = active_staff_profile(self.request.user)
+        before = {
+            "status": instance.status,
+            "due_at": instance.due_at.isoformat(),
+            "note": instance.note,
+        }
+        instance.status = FollowUp.Status.CANCELLED
+        instance.save(update_fields=["status", "updated_at"])
+        AuditEvent.objects.create(
+            actor=profile, entity_type="FollowUp", entity_id=instance.pk,
+            action="cancelled", before_data=before,
+            after_data={"status": instance.status},
         )
 
     @action(detail=True, methods=["post"], url_path="complete")
