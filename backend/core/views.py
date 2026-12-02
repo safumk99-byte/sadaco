@@ -9,10 +9,10 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied
 
-from .models import AuditEvent, Customer, DesignRecord, DesignRevision, Enquiry, FollowUp
+from .models import AuditEvent, Customer, CustomerCommunication, DesignRecord, DesignRevision, Enquiry, FollowUp
 from .permissions import (HasConfiguredRolePermission, IsActiveStaff, IsFounderOrScopedDivisionMember, active_role_division_ids, active_staff_profile, is_founder, permission_scope_division_ids, has_permission, has_active_role)
 from .serializers import (
-    CustomerSerializer, DesignApprovalReadSerializer, DesignApprovalSubmissionSerializer,
+    CustomerSerializer, CustomerCommunicationSerializer, DesignApprovalReadSerializer, DesignApprovalSubmissionSerializer,
     DesignRevisionSerializer, DesignRecordSerializer, DesignRevisionCreateSerializer, EnquirySerializer, FollowUpSerializer,
 )
 from .services import complete_follow_up, record_design_approval, transition_enquiry
@@ -32,6 +32,24 @@ class CustomerViewSet(viewsets.ModelViewSet):
         "partial_update": "crm.customer.update", "destroy": "crm.customer.delete",
     }
 
+    def perform_create(self, serializer):
+        customer = serializer.save()
+        AuditEvent.objects.create(
+            actor=active_staff_profile(self.request.user), entity_type="Customer",
+            entity_id=customer.pk, action="created",
+            after_data={"customer_code": customer.customer_code, "display_name": customer.display_name},
+        )
+
+    def perform_update(self, serializer):
+        instance = self.get_object()
+        before = {"display_name": instance.display_name, "mobile": instance.mobile}
+        customer = serializer.save()
+        AuditEvent.objects.create(
+            actor=active_staff_profile(self.request.user), entity_type="Customer",
+            entity_id=customer.pk, action="updated", before_data=before,
+            after_data={"display_name": customer.display_name, "mobile": customer.mobile},
+        )
+
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
         if profile is None:
@@ -46,6 +64,51 @@ class CustomerViewSet(viewsets.ModelViewSet):
         return Customer.objects.filter(
             Q(enquiries__division_id__in=division_ids) | Q(orders__division_id__in=division_ids)
         ).distinct()
+
+
+class CustomerCommunicationViewSet(viewsets.ModelViewSet):
+    serializer_class = CustomerCommunicationSerializer
+    permission_classes = [HasConfiguredRolePermission]
+    http_method_names = ["get", "post", "head", "options"]
+    permission_codes = {
+        "list": "crm.communication.view",
+        "retrieve": "crm.communication.view",
+        "create": "crm.communication.create",
+    }
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return CustomerCommunication.objects.none()
+        queryset = CustomerCommunication.objects.select_related(
+            "customer", "enquiry", "division", "recorded_by"
+        )
+        division_ids = permission_scope_division_ids(
+            profile, self.permission_codes.get(self.action)
+        )
+        if division_ids is not None:
+            queryset = queryset.filter(division_id__in=division_ids)
+        customer_id = self.request.query_params.get("customer")
+        if customer_id:
+            queryset = queryset.filter(customer_id=customer_id)
+        return queryset.order_by("-occurred_at", "-id")
+
+    def perform_create(self, serializer):
+        profile = active_staff_profile(self.request.user)
+        division = serializer.validated_data["division"]
+        if not has_permission(profile, "crm.communication.create", division_id=division.pk):
+            raise PermissionDenied("Your role cannot record customer communications in this division.")
+        communication = serializer.save(recorded_by=profile)
+        AuditEvent.objects.create(
+            actor=profile, entity_type="CustomerCommunication",
+            entity_id=communication.pk, action="created",
+            after_data={
+                "customer_id": str(communication.customer_id),
+                "division_id": str(division.pk),
+                "channel": communication.channel,
+                "occurred_at": communication.occurred_at.isoformat(),
+            },
+        )
 
 
 class EnquiryViewSet(viewsets.ModelViewSet):
