@@ -220,6 +220,7 @@ class Customer(UUIDModel, TimeStampedModel):
     customer_code = models.CharField(max_length=40, unique=True)
     display_name = models.CharField(max_length=180)
     mobile = models.CharField(max_length=30, blank=True, db_index=True)
+    mobile_normalized = models.CharField(max_length=30, blank=True, db_index=True, editable=False)
     whatsapp_mobile = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True)
     address = models.TextField(blank=True)
@@ -230,6 +231,10 @@ class Customer(UUIDModel, TimeStampedModel):
 
     class Meta:
         ordering = ["display_name"]
+
+    def save(self, *args, **kwargs):
+        self.mobile_normalized = "".join(character for character in self.mobile if character.isdigit())
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.display_name
