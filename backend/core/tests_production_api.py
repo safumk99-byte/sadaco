@@ -405,6 +405,7 @@ class ProductionDataModelTests(TestCase):
             division=self.other_division, created_by=self.outsider,
             subtotal=Decimal("10"), grand_total=Decimal("10"), balance_due=Decimal("10"),
         )
+        StaffRole.objects.create(staff=self.outsider, role=Role.objects.get(code="manager"), division=self.other_division)
         other_design = DesignRecord.objects.create(sales_order=other_order, title="Other")
         other_revision = DesignRevision.objects.create(
             design_record=other_design, revision_number=1, status="submitted",
