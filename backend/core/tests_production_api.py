@@ -345,6 +345,64 @@ class ProductionAPITests(TestCase):
 
 
 
+    def test_manager_can_create_job_material_and_assignee_can_update_actual_usage(self):
+        created = self.create_job_card("PRODUCTION-MATERIAL-API-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job_id = created.data["id"]
+        stage = ProductionStage.objects.get(job_card_id=job_id, sequence_number=1)
+        assigned = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+        material_response = self.client.post(
+            f"/api/job-cards/{job_id}/materials/",
+            {"line_number": 1, "material_name": "Acrylic", "unit": "sheet",
+             "planned_quantity": "2.000"},
+            format="json",
+        )
+        self.assertEqual(material_response.status_code, 201, material_response.data)
+        material_id = material_response.data["id"]
+
+        self.client.force_authenticate(self.staff.user)
+        update = self.client.patch(
+            f"/api/job-cards/{job_id}/materials/{material_id}/",
+            {"actual_quantity": "1.500", "notes": "Used on assigned job"},
+            format="json",
+        )
+        self.assertEqual(update.status_code, 200, update.data)
+        self.assertEqual(update.data["actual_quantity"], "1.500")
+        self.assertEqual(update.data["planned_quantity"], "2.000")
+
+    def test_assigned_employee_can_start_and_stop_own_work_timer(self):
+        created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job_id = created.data["id"]
+        stage = ProductionStage.objects.get(job_card_id=job_id, sequence_number=1)
+        assigned = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+
+        self.client.force_authenticate(self.staff.user)
+        started = self.client.post(
+            "/api/work-time/start/",
+            {"job_card": job_id, "production_stage": str(stage.pk),
+             "work_description": "Assembly preparation"},
+            format="json",
+        )
+        self.assertEqual(started.status_code, 201, started.data)
+        entry_id = started.data["id"]
+        self.assertEqual(started.data["staff"], str(self.staff.pk))
+        stopped = self.client.post(f"/api/work-time/{entry_id}/stop/", {}, format="json")
+        self.assertEqual(stopped.status_code, 200, stopped.data)
+        self.assertIsNotNone(stopped.data["ended_at"])
+        self.assertIsNotNone(stopped.data["duration_seconds"])
+
+
 class ProductionDataModelTests(TestCase):
     def setUp(self):
         ProductionAPITests.setUp(self)
