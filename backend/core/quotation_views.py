@@ -57,7 +57,7 @@ class QuotationViewSet(viewsets.ModelViewSet):
         quotation = self.get_object()
         if quotation.status != Quotation.Status.DRAFT:
             raise serializers.ValidationError({"detail": "Only Draft quotations can be deleted."})
-        if quotation.sales_orders.exists():
+        if quotation.salesorder_set.exists():
             raise serializers.ValidationError({"detail": "A quotation linked to a sales order cannot be deleted."})
         return super().destroy(request, *args, **kwargs)
 
