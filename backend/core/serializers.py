@@ -64,11 +64,15 @@ class CustomerCommunicationSerializer(serializers.ModelSerializer):
 
 
 class EnquirySerializer(serializers.ModelSerializer):
+    customer_name = serializers.CharField(source="customer.display_name", read_only=True)
+    division_name = serializers.CharField(source="division.name", read_only=True)
+    assigned_to_name = serializers.CharField(source="assigned_to.display_name", read_only=True, allow_null=True)
+
     class Meta:
         model = Enquiry
         fields = [
-            "id", "enquiry_number", "customer", "division", "enquiry_date", "source",
-            "requested_product_service", "assigned_to", "follow_up_at", "status",
+            "id", "enquiry_number", "customer", "customer_name", "division", "division_name", "enquiry_date", "source",
+            "requested_product_service", "assigned_to", "assigned_to_name", "follow_up_at", "status",
             "notes", "created_by", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "created_by", "created_at", "updated_at", "status"]
@@ -97,12 +101,15 @@ class EnquirySerializer(serializers.ModelSerializer):
 
 
 class FollowUpSerializer(serializers.ModelSerializer):
+    enquiry_number = serializers.CharField(source="enquiry.enquiry_number", read_only=True)
+    customer_name = serializers.CharField(source="enquiry.customer.display_name", read_only=True)
+    assigned_to_name = serializers.CharField(source="assigned_to.display_name", read_only=True, allow_null=True)
     is_overdue = serializers.SerializerMethodField()
     is_due_today = serializers.SerializerMethodField()
 
     class Meta:
         model = FollowUp
-        fields = ["id", "enquiry", "assigned_to", "due_at", "status", "note", "completed_at", "is_overdue", "is_due_today", "created_at", "updated_at"]
+        fields = ["id", "enquiry", "enquiry_number", "customer_name", "assigned_to", "assigned_to_name", "due_at", "status", "note", "completed_at", "is_overdue", "is_due_today", "created_at", "updated_at"]
         read_only_fields = ["id", "status", "completed_at", "is_overdue", "is_due_today", "created_at", "updated_at"]
 
     def get_is_overdue(self, obj):
