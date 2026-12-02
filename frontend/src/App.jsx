@@ -47,7 +47,8 @@ function App() {
   const [statusFilter, setStatusFilter] = useState("");
   const [dueFilter, setDueFilter] = useState("");
   const [showCreate, setShowCreate] = useState(false);
-  const emptyCustomer = { customer_code: "", display_name: "", mobile: "", whatsapp_mobile: "", email: "", location: "", customer_type: "", address: "" };\n  const [form, setForm] = useState(emptyCustomer);
+  const emptyCustomer = { customer_code: "", display_name: "", mobile: "", whatsapp_mobile: "", email: "", location: "", customer_type: "", address: "" };
+  const [form, setForm] = useState(emptyCustomer);
   const [saving, setSaving] = useState(false);
 
   const refreshUser = useCallback(async () => {
