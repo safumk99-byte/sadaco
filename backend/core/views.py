@@ -42,12 +42,17 @@ class CustomerViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         instance = self.get_object()
-        before = {"display_name": instance.display_name, "mobile": instance.mobile}
+        tracked_fields = [
+            "display_name", "mobile", "whatsapp_mobile", "email",
+            "address", "location", "customer_type", "notes", "is_active",
+        ]
+        before = {field: getattr(instance, field) for field in tracked_fields}
         customer = serializer.save()
+        after = {field: getattr(customer, field) for field in tracked_fields}
         AuditEvent.objects.create(
             actor=active_staff_profile(self.request.user), entity_type="Customer",
             entity_id=customer.pk, action="updated", before_data=before,
-            after_data={"display_name": customer.display_name, "mobile": customer.mobile},
+            after_data=after,
         )
 
     def perform_destroy(self, instance):
