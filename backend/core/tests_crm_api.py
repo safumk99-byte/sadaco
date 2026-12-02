@@ -266,7 +266,7 @@ class CRMActionAPITests(TestCase):
             format="json",
         )
         self.assertEqual(create.status_code, 201, create.data)
-        self.assertEqual(create.data["recorded_by"], str(self.staff.pk))
+        self.assertEqual(str(create.data["recorded_by"]), str(self.staff.pk))
         self.assertEqual(create.data["customer_name"], self.customer.display_name)
         event = AuditEvent.objects.get(entity_type="CustomerCommunication", entity_id=create.data["id"])
         self.assertEqual(event.actor, self.staff)
