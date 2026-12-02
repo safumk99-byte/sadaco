@@ -49,6 +49,8 @@ class CRMActionAPITests(TestCase):
             "crm.enquiry.view", "crm.enquiry.create", "crm.enquiry.update",
             "crm.enquiry.transition", "crm.followup.view", "crm.followup.create",
             "crm.followup.update", "crm.followup.complete",
+            "crm.customer.view", "crm.customer.create", "crm.customer.update",
+            "crm.communication.view", "crm.communication.create",
         ]:
             permission = Permission.objects.create(
                 code=code, description=f"CRM API test grant: {code}"
@@ -231,3 +233,66 @@ class CRMActionAPITests(TestCase):
         self.assertIsNone(self.follow_up.completed_at)
         self.assertFalse(AuditEvent.objects.filter(entity_id=self.follow_up.pk).exists())
 
+
+
+    def test_duplicate_customer_mobile_is_rejected_after_normalization(self):
+        first = self.client.post(
+            "/api/customers/",
+            {"customer_code": "CRM-MOBILE-001", "display_name": "Mobile Customer One", "mobile": "98765 43210"},
+            format="json",
+        )
+        self.assertEqual(first.status_code, 201, first.data)
+        duplicate = self.client.post(
+            "/api/customers/",
+            {"customer_code": "CRM-MOBILE-002", "display_name": "Mobile Customer Two", "mobile": "9876543210"},
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn("mobile", duplicate.data)
+        self.assertEqual(Customer.objects.filter(mobile_normalized="9876543210").count(), 1)
+
+    def test_customer_communication_can_be_recorded_and_listed_by_customer(self):
+        create = self.client.post(
+            "/api/customer-communications/",
+            {
+                "customer": str(self.customer.pk),
+                "division": str(self.division.pk),
+                "enquiry": str(self.enquiry.pk),
+                "channel": "whatsapp",
+                "direction": "outbound",
+                "summary": "Sent product dimensions and quotation update",
+            },
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        self.assertEqual(create.data["recorded_by"], str(self.staff.pk))
+        self.assertEqual(create.data["customer_name"], self.customer.display_name)
+        event = AuditEvent.objects.get(entity_type="CustomerCommunication", entity_id=create.data["id"])
+        self.assertEqual(event.actor, self.staff)
+        self.assertEqual(event.action, "created")
+
+        listing = self.client.get(
+            "/api/customer-communications/",
+            {"customer": str(self.customer.pk)},
+        )
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(len(listing.data["results"]), 1)
+        self.assertEqual(listing.data["results"][0]["summary"], "Sent product dimensions and quotation update")
+
+    def test_customer_communication_rejects_mismatched_enquiry(self):
+        other_customer = Customer.objects.create(
+            customer_code="CRM-COMM-OTHER", display_name="Other Communication Customer"
+        )
+        response = self.client.post(
+            "/api/customer-communications/",
+            {
+                "customer": str(other_customer.pk),
+                "division": str(self.division.pk),
+                "enquiry": str(self.enquiry.pk),
+                "channel": "phone",
+                "summary": "Invalid cross-customer communication",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AuditEvent.objects.filter(entity_type="CustomerCommunication").exists())
