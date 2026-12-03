@@ -105,10 +105,12 @@ class CRMActionAPITests(TestCase):
             [row["id"] for row in response.json()["divisions"]],
             [str(self.division.pk)],
         )
+        returned_staff_ids = {row["id"] for row in response.json()["staff"]}
         self.assertEqual(
-            [row["id"] for row in response.json()["staff"]],
-            [str(staff.pk)],
+            returned_staff_ids,
+            {str(self.staff.pk), str(staff.pk)},
         )
+        self.assertNotIn(str(self.other_staff.pk), returned_staff_ids)
         self.assertEqual(
             [row["division_id"] for row in response.json()["departments"]],
             [str(self.division.pk)],
