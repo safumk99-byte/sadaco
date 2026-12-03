@@ -1,4 +1,6 @@
 from io import BytesIO
+
+from django.core.files.storage import default_storage
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -7,7 +9,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether,
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, Image,
 )
 
 
@@ -19,6 +21,19 @@ def _money(value, currency):
 
 def _safe(value):
     return escape(str(value or ""))
+
+
+def _stored_image(stored_file, width, height):
+    if not stored_file or not stored_file.mime_type.startswith("image/"):
+        return None
+    try:
+        with default_storage.open(stored_file.storage_key, "rb") as handle:
+            payload = handle.read()
+        image = Image(BytesIO(payload), width=width, height=height, kind="proportional")
+        image.hAlign = "LEFT"
+        return image
+    except (OSError, ValueError):
+        return None
 
 
 def build_quotation_pdf(quotation):
@@ -35,13 +50,17 @@ def build_quotation_pdf(quotation):
     story = []
     division = quotation.division
     company = division.legal_name or division.name
-    story.append(Paragraph(_safe(company), styles["Title"]))
+    logo = _stored_image(division.logo_file, 25 * mm, 18 * mm)
+    if logo:
+        header = Table([[logo, Paragraph(_safe(company), styles["Title"])]], colWidths=[30 * mm, 150 * mm])
+        header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+        story.append(header)
+    else:
+        story.append(Paragraph(_safe(company), styles["Title"]))
     header_lines = [division.address, division.phone, division.email, division.website, f"GSTIN: {division.gst_number}" if division.gst_number else ""]
     header_text = "<br/>".join(_safe(line) for line in header_lines if line)
     if header_text:
         story.append(Paragraph(header_text, styles["SmallMuted"]))
-    if division.logo_url:
-        story.append(Paragraph(f"Logo: {_safe(division.logo_url)}", styles["SmallMuted"]))
     story.extend([Spacer(1, 8 * mm), Paragraph("QUOTATION", styles["Heading1"])])
     details = [
         [Paragraph(f"<b>Quotation No.</b><br/>{_safe(quotation.quotation_number)}", styles["Normal"]),
@@ -79,9 +98,11 @@ def build_quotation_pdf(quotation):
         description = _safe(item.description)
         if component_lines:
             description += "<br/><font size='7' color='#555555'>" + "<br/>".join(_safe(line) for line in component_lines) + "</font>"
+        product_image = _stored_image(item.image_file, 22 * mm, 18 * mm)
+        description_cell = [product_image, Paragraph(description, styles["SmallMuted"])] if product_image else Paragraph(description, styles["SmallMuted"])
         rows.append([
             str(item.line_number),
-            Paragraph(description, styles["SmallMuted"]),
+            description_cell,
             Paragraph(dim_text, styles["SmallMuted"]),
             f"{item.quantity:,.3f} {_safe(item.unit)}",
             _money(item.unit_price, quotation.currency),
