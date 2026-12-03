@@ -161,7 +161,7 @@ function App() {
     : page === "follow-ups"
     ? ["enquiry_number","customer_name","assigned_to_name","due_at","status","is_overdue","is_due_today"]
     : ["customer_name","channel","direction","occurred_at","summary","recorded_by_name"];
-  const labels = { display_name:"Customer", mobile:"Mobile", customer_type:"Type", location:"Location", is_active:"Active", enquiry_number:"Enquiry ID", customer_name:"Customer", source:"Source", requested_product_service:"Requirement", status:"Status", enquiry_date:"Date", enquiry:"Enquiry", enquiry_number:"Enquiry ID", assigned_to_name:"Assigned to", due_at:"Due", is_overdue:"Overdue", is_due_today:"Due today", channel:"Channel", direction:"Direction", occurred_at:"Date", summary:"Summary", recorded_by_name:"Recorded by" };
+  const labels = { display_name:"Customer", mobile:"Mobile", customer_type:"Type", location:"Location", is_active:"Active", enquiry_number:"Enquiry ID", customer_name:"Customer", source:"Source", requested_product_service:"Requirement", status:"Status", enquiry_date:"Date", enquiry:"Enquiry", assigned_to_name:"Assigned to", due_at:"Due", is_overdue:"Overdue", is_due_today:"Due today", channel:"Channel", direction:"Direction", occurred_at:"Date", summary:"Summary", recorded_by_name:"Recorded by" };
 
   return <div className="app-shell">
     <aside className="sidebar"><div className="brand"><span className="brand-mark small">S</span><div><strong>SADACO</strong><small>BUSINESS MANAGEMENT</small></div></div>
