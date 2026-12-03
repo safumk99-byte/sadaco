@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 from .services import record_design_approval
 
 from .models import (
-    AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard, OrderStatusEvent, Permission, ProductionStage, Quotation,
+    AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard, OrderAssignment, OrderStatusEvent, Permission, ProductionStage, Quotation,
     QuotationItem, Role, RolePermission, SalesOrder, StaffDivision,
     StaffProfile, StaffRole,
 )
@@ -334,3 +334,41 @@ class SalesOrderAPITests(TestCase):
         )
         self.assertEqual(approved.status_code, 200, approved.data)
         self.assertTrue(approved.data["approved_credit"])
+
+    def test_order_staff_assignment_history_and_division_scope(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-ASSIGN-001", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order_id = create.data["id"]
+        assigned_user = get_user_model().objects.create_user(username="assigned-staff", password="test-password-123")
+        assigned_staff = StaffProfile.objects.create(user=assigned_user, display_name="Assigned Staff")
+        StaffDivision.objects.create(staff=assigned_staff, division=self.division)
+        response = self.client.post(
+            f"/api/sales-orders/{order_id}/assign-staff/",
+            {"staff": str(assigned_staff.pk), "assignment_type": "designer"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["assignments"][0]["staff_name"], "Assigned Staff")
+        duplicate = self.client.post(
+            f"/api/sales-orders/{order_id}/assign-staff/",
+            {"staff": str(assigned_staff.pk), "assignment_type": "designer"},
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        assignment = OrderAssignment.objects.get(sales_order_id=order_id)
+        unassigned = self.client.post(
+            f"/api/sales-orders/{order_id}/assignments/{assignment.pk}/unassign/",
+            {}, format="json",
+        )
+        self.assertEqual(unassigned.status_code, 200, unassigned.data)
+        assignment.refresh_from_db()
+        self.assertIsNotNone(assignment.unassigned_at)
+        self.assertEqual(
+            AuditEvent.objects.filter(entity_type="SalesOrder", entity_id=order_id,
+                                      action__in=["order_staff_assigned", "order_staff_unassigned"]).count(),
+            2,
+        )
