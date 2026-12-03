@@ -13,6 +13,7 @@ const list = (value) => Array.isArray(value) ? value : value?.results || [];
 export default function OperationsWorkspace({ page, user, options, onError }) {
   const [records,setRecords] = useState([]);
   const [orders,setOrders] = useState([]);
+  const [revisions,setRevisions] = useState([]);
   const [loading,setLoading] = useState(false);
   const [saving,setSaving] = useState(false);
   const [showForm,setShowForm] = useState(false);
@@ -27,11 +28,11 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
   const load = useCallback(async () => {
     setLoading(true); onError("");
     try {
-      const [rows,orderRows] = await Promise.all([
-        api.get(page==="designs"?"/design-records/":"/staff-tasks/"),
-        api.get("/sales-orders/")
-      ]);
+      const requests = [api.get(page==="designs"?"/design-records/":"/staff-tasks/"), api.get("/sales-orders/")];
+      if (page==="designs") requests.push(api.get("/design-revisions/"));
+      const [rows,orderRows,revisionRows] = await Promise.all(requests);
       setRecords(list(rows)); setOrders(list(orderRows));
+      setRevisions(list(revisionRows));
     } catch(e) { onError(e.message); setRecords([]); }
     finally { setLoading(false); }
   },[page,onError]);
@@ -58,12 +59,14 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
   async function createRevision(e) {
     e.preventDefault(); if(!selected)return;setSaving(true);
     try {
-      await api.post("/design-revisions/",{design_record:selected.id,dimensions:revisionForm.dimensions||null,change_summary:revisionForm.change_summary});
+      let dimensions=null;
+      if (revisionForm.dimensions.trim()) { try { dimensions=JSON.parse(revisionForm.dimensions); } catch { throw new Error("Dimensions must be valid JSON."); } }
+      await api.post("/design-revisions/",{design_record:selected.id,dimensions,change_summary:revisionForm.change_summary});
       setRevisionForm({dimensions:"",change_summary:""});await load();
     } catch(e){onError(e.message);} finally{setSaving(false);}
   }
   async function submitRevision(revision) {
-    try { await api.post(`/design-revisions/${revision.id}/submit/`,{});await load(); }
+    try { await api.post(`/design-revisions/${revision.id}/submit/`,{});await load(); if(selected) setSelected({...selected,revisions:revisions.filter(x=>x.design_record===selected.id)}); }
     catch(e){onError(e.message);}
   }
   async function approveRevision(revision) {
@@ -117,7 +120,7 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
     <div className="panel table-panel">
       <div className="panel-head"><div><h3>{page==="designs"?"Design records":"Staff tasks"}</h3><p className="muted">{visible.length} records in your permitted scope</p></div><span className="refresh-label">{loading?"Loading…":"Live API data"}</span></div>
       {loading?<div className="empty">Loading records…</div>:visible.length===0?<div className="empty"><span>▤</span><strong>No records to display</strong><p>Records will appear here when available to your account.</p></div>:
-      page==="designs"?<div className="table-scroll"><table><thead><tr><th>Order</th><th>Design</th><th>Designer</th><th>Status</th><th>Revisions</th><th>Actions</th></tr></thead><tbody>{visible.map(r=><tr key={r.id}><td>{orders.find(o=>o.id===r.sales_order)?.order_number||r.sales_order}</td><td>{r.title}<small className="muted block">{r.instructions}</small></td><td>{r.assigned_to_name||"Unassigned"}</td><td><span className={`status status-${r.status}`}>{statusLabel(r.status)}</span></td><td>{(r.revisions||[]).length}</td><td><div className="inline-actions"><button className="secondary" onClick={()=>setSelected(r)}>Revisions</button>{r.status!=="completed"&&<button className="secondary" onClick={()=>setDesignStatus(r,"in_progress")}>In progress</button>}<button className="secondary" onClick={()=>setDesignStatus(r,"submitted")}>Submit</button></div></td></tr>)}</tbody></table></div>:
+      page==="designs"?<div className="table-scroll"><table><thead><tr><th>Order</th><th>Design</th><th>Designer</th><th>Status</th><th>Revisions</th><th>Actions</th></tr></thead><tbody>{visible.map(r=><tr key={r.id}><td>{orders.find(o=>o.id===r.sales_order)?.order_number||r.sales_order}</td><td>{r.title}<small className="muted block">{r.instructions}</small></td><td>{r.assigned_to_name||"Unassigned"}</td><td><span className={`status status-${r.status}`}>{statusLabel(r.status)}</span></td><td>{revisions.filter(x=>x.design_record===r.id).length}</td><td><div className="inline-actions"><button className="secondary" onClick={()=>setSelected({...r,revisions:revisions.filter(x=>x.design_record===r.id)})}>Revisions</button>{r.status!=="completed"&&<button className="secondary" onClick={()=>setDesignStatus(r,"in_progress")}>In progress</button>}<button className="secondary" onClick={()=>setDesignStatus(r,"submitted")}>Submit</button></div></td></tr>)}</tbody></table></div>:
       <div className="table-scroll"><table><thead><tr><th>Task ID</th><th>Task</th><th>Assigned to</th><th>Order</th><th>Deadline</th><th>Priority</th><th>Status</th><th>Report</th></tr></thead><tbody>{visible.map(t=><tr key={t.id}><td>{t.task_number}</td><td>{t.title}<small className="muted block">{t.description}</small></td><td>{t.assigned_to_name}</td><td>{orders.find(o=>o.id===t.sales_order)?.order_number||"—"}</td><td>{dateLabel(t.deadline)}</td><td>{t.priority}</td><td><span className={`status status-${t.status}`}>{statusLabel(t.status)}</span></td><td>{t.status!=="completed"&&<div className="inline-actions"><select value={reportForm.update_type} onChange={e=>setReportForm({...reportForm,update_type:e.target.value})}><option value="progress">Progress</option><option value="delay">Delay</option><option value="issue">Issue</option><option value="material_need">Material need</option><option value="completion">Completion</option></select><input placeholder="Note" value={reportForm.note} onChange={e=>setReportForm({...reportForm,note:e.target.value})}/><button className="secondary" onClick={()=>reportTask(t)}>Send</button></div>}</td></tr>)}</tbody></table></div>}
     </div>
     {selected && page==="designs" && <div className="panel create-form">
