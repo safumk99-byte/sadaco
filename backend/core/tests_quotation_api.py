@@ -86,7 +86,7 @@ class QuotationAPITests(TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(detail.data["quotation_number"], "QT-API-001")
 
-    def test_quotation_status_requires_transition_endpoint_and_founder_approval(self):
+    def test_quotation_status_requires_transition_endpoint_and_manager_can_send_within_discount_limit(self):
         create = self.client.post("/api/quotations/", self.create_payload(), format="json")
         self.assertEqual(create.status_code, 201, create.data)
         quotation_id = create.data["id"]
@@ -107,15 +107,14 @@ class QuotationAPITests(TestCase):
         self.assertEqual(pending.status_code, 200, pending.data)
         self.assertEqual(pending.data["status"], Quotation.Status.PENDING)
 
-        self.client.force_authenticate(self.founder_user)
         sent = self.client.post(
             f"/api/quotations/{quotation_id}/transition/",
-            {"status": Quotation.Status.SENT, "reason": "Founder approval"},
+            {"status": Quotation.Status.SENT, "reason": "Within configured manager discount limit."},
             format="json",
         )
         self.assertEqual(sent.status_code, 200, sent.data)
         self.assertEqual(sent.data["status"], Quotation.Status.SENT)
-        self.assertEqual(sent.data["approved_by"], self.founder.pk)
+        self.assertEqual(sent.data["approved_by"], self.manager.pk)
         self.assertIsNotNone(sent.data["approved_at"])
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="Quotation", action="status_changed",
@@ -141,7 +140,7 @@ class QuotationAPITests(TestCase):
         self.assertIn('attachment; filename="quotation-QT-PDF-001.pdf"', response["Content-Disposition"])
         self.assertTrue(response.content.startswith(b"%PDF-"))
 
-    def test_manager_cannot_approve_pending_quotation(self):
+    def test_manager_can_send_ordinary_pending_quotation(self):
         create = self.client.post("/api/quotations/", self.create_payload(), format="json")
         self.assertEqual(create.status_code, 201, create.data)
         quotation_id = create.data["id"]
@@ -151,12 +150,13 @@ class QuotationAPITests(TestCase):
             format="json",
         )
         self.assertEqual(pending.status_code, 200)
-        rejected = self.client.post(
+        sent = self.client.post(
             f"/api/quotations/{quotation_id}/transition/",
             {"status": Quotation.Status.SENT},
             format="json",
         )
-        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(sent.status_code, 200, sent.data)
+        self.assertEqual(sent.data["status"], Quotation.Status.SENT)
 
     def test_discount_above_manager_limit_requires_reason_and_founder_approval(self):
         payload = self.create_payload("QT-SPECIAL-001")
@@ -180,6 +180,13 @@ class QuotationAPITests(TestCase):
         )
         self.assertEqual(pending.status_code, 200, pending.data)
         self.assertTrue(pending.data["requires_special_discount_approval"])
+
+        manager_send = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.SENT},
+            format="json",
+        )
+        self.assertEqual(manager_send.status_code, 403, manager_send.data)
 
         self.client.force_authenticate(self.founder_user)
         sent = self.client.post(
