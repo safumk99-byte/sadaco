@@ -92,7 +92,8 @@ export default function FounderConfiguration({ onError }) {
           <label>Phone<input value={division.phone} onChange={e=>setDivision({...division,phone:e.target.value})}/></label>
           <label>Email<input type="email" value={division.email} onChange={e=>setDivision({...division,email:e.target.value})}/></label>
           <label>Website<input type="url" value={division.website} onChange={e=>setDivision({...division,website:e.target.value})}/></label>
-          <label>GST number<input value={division.gst_number} onChange={e=>setDivision({...division,gst_number:e.target.value})}/></label>\n          <label>Advance percentage (%)<input type="number" min="0" max="100" step="0.01" value={division.advance_percentage} onChange={e=>setDivision({...division,advance_percentage:e.target.value})} placeholder="Required before creating orders"/></label>
+          <label>GST number<input value={division.gst_number} onChange={e=>setDivision({...division,gst_number:e.target.value})}/></label>
+          <label>Advance percentage (%)<input type="number" min="0" max="100" step="0.01" value={division.advance_percentage} onChange={e=>setDivision({...division,advance_percentage:e.target.value})} placeholder="Required before creating orders"/></label>
           <label>Company logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/tiff,image/bmp" onChange={e=>setLogoFile(e.target.files?.[0]||null)}/></label>
         </div>
         <label>Business address<textarea value={division.address} onChange={e=>setDivision({...division,address:e.target.value})}/></label>
