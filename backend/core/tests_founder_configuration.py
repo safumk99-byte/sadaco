@@ -19,7 +19,7 @@ class FounderConfigurationAPITests(TestCase):
 
     def test_founder_can_configure_divisions_departments_roles_permissions_and_assignments(self):
         division_response = self.client.post("/api/founder-configuration/", {
-            "action": "save_division", "code": "config-div", "name": "Configuration Division",
+            "action": "save_division", "code": "config-div", "name": "Configuration Division", "manager_discount_limit_percentage": "7.50",
         }, format="json")
         self.assertEqual(division_response.status_code, 200, division_response.data)
         division = Division.objects.get(code="config-div")
@@ -56,6 +56,7 @@ class FounderConfigurationAPITests(TestCase):
         snapshot = self.client.get("/api/founder-configuration/")
         self.assertEqual(snapshot.status_code, 200)
         self.assertEqual(snapshot.data["divisions"][0]["name"], "Configuration Division")
+        self.assertEqual(snapshot.data["divisions"][0]["manager_discount_limit_percentage"], "7.50")
         configured_role = next(row for row in snapshot.data["roles"] if row["code"] == "config-designer")
         self.assertEqual(configured_role["permissions"][0]["code"], "config.design.read")
         self.assertTrue(AuditEvent.objects.filter(entity_type="StaffRole", action="role_assigned").exists())
