@@ -1,16 +1,25 @@
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage
+from django.http import FileResponse, Http404
+from django.utils.text import get_valid_filename
+import hashlib
+import mimetypes
+from pathlib import Path
+import uuid
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.views import APIView
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.response import Response
 
 from .models import (
     AuditEvent, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate,
-    StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_membership,
+    DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
 from .production_serializers import (
@@ -497,3 +506,144 @@ class StaffTaskViewSet(viewsets.ModelViewSet):
         except ValidationError as exc:
             raise APIValidationError(getattr(exc, "message_dict", exc.messages))
         return Response(TaskUpdateReadSerializer(update).data, status=status.HTTP_201_CREATED)
+
+
+
+class PrivateFileUploadView(APIView):
+    permission_classes = [IsActiveStaff]
+    parser_classes = [MultiPartParser, FormParser]
+    allowed_extensions = {
+        ".cdr", ".ai", ".svg", ".pdf", ".dxf", ".png", ".jpg", ".jpeg",
+        ".webp", ".gif", ".tif", ".tiff", ".bmp", ".doc", ".docx",
+        ".xls", ".xlsx", ".ppt", ".pptx", ".txt",
+    }
+
+    def post(self, request):
+        profile = active_staff_profile(request.user)
+        uploaded = request.FILES.get("file")
+        context_type = str(request.data.get("context_type", "")).strip()
+        context_id = request.data.get("context_id")
+        if uploaded is None or not uploaded.name:
+            raise APIValidationError({"file": "Select a file to upload."})
+        extension = Path(uploaded.name).suffix.lower()
+        if extension not in self.allowed_extensions:
+            raise APIValidationError({"file": "This file type is not supported for SADACO attachments."})
+        if not context_id or context_type not in {"task", "production_stage", "design_revision"}:
+            raise APIValidationError({"context": "Select a task, production stage or design revision."})
+
+        division_id = None
+        design_revision = None
+        if context_type == "task":
+            task = get_object_or_404(StaffTask.objects.select_related("division"), pk=context_id)
+            division_id = task.division_id
+            if task.assigned_to_id != profile.pk and not has_permission(
+                profile, "task.manage", division_id=division_id
+            ):
+                raise PermissionDenied("Only the assigned employee or an authorized task manager may upload task evidence.")
+        elif context_type == "production_stage":
+            stage = get_object_or_404(
+                ProductionStage.objects.select_related("job_card"), pk=context_id
+            )
+            division_id = stage.job_card.division_id
+            if stage.assigned_to_id != profile.pk and not has_permission(
+                profile, "production.stage.manage", division_id=division_id
+            ):
+                raise PermissionDenied("Only the assigned employee or an authorized production manager may upload stage evidence.")
+        else:
+            design_revision = get_object_or_404(
+                DesignRevision.objects.select_related("design_record__sales_order"),
+                pk=context_id,
+            )
+            division_id = design_revision.design_record.sales_order.division_id
+            if design_revision.locked_at is not None:
+                raise APIValidationError({"design_revision": "Files cannot be added to an approved, locked design revision."})
+            if design_revision.design_record.assigned_to_id != profile.pk and not has_permission(
+                profile, "design.manage", division_id=division_id
+            ):
+                raise PermissionDenied("Only the assigned designer or an authorized design manager may upload revision files.")
+
+        safe_name = get_valid_filename(Path(uploaded.name).name)[:240] or "attachment"
+        digest = hashlib.sha256()
+        for chunk in uploaded.chunks():
+            digest.update(chunk)
+        uploaded.seek(0)
+        key = f"private_uploads/{division_id}/{uuid.uuid4().hex}{extension}"
+        saved_key = default_storage.save(key, uploaded)
+        try:
+            stored = StoredFile.objects.create(
+                storage_key=saved_key,
+                original_name=safe_name,
+                mime_type=mimetypes.guess_type(safe_name)[0] or "application/octet-stream",
+                byte_size=uploaded.size,
+                checksum_sha256=digest.hexdigest(),
+                uploaded_by=profile,
+                is_private=True,
+            )
+            if design_revision is not None:
+                DesignRevisionFile.objects.create(
+                    design_revision=design_revision, stored_file=stored
+                )
+        except Exception:
+            default_storage.delete(saved_key)
+            raise
+        AuditEvent.objects.create(
+            actor=profile, entity_type="StoredFile", entity_id=stored.pk,
+            action="uploaded",
+            after_data={"original_name": stored.original_name, "byte_size": stored.byte_size,
+                        "context_type": context_type, "context_id": str(context_id)},
+        )
+        return Response({
+            "id": str(stored.pk), "original_name": stored.original_name,
+            "mime_type": stored.mime_type, "byte_size": stored.byte_size,
+            "checksum_sha256": stored.checksum_sha256,
+        }, status=status.HTTP_201_CREATED)
+
+
+class PrivateFileDownloadView(APIView):
+    permission_classes = [IsActiveStaff]
+
+    def get(self, request, file_id):
+        profile = active_staff_profile(request.user)
+        stored = get_object_or_404(StoredFile, pk=file_id, is_private=True)
+        allowed = stored.uploaded_by_id == profile.pk or is_founder(profile)
+        if not allowed:
+            task_updates = TaskUpdate.objects.filter(evidence_file=stored).select_related("staff_task")
+            for update in task_updates:
+                if update.staff_task.assigned_to_id == profile.pk or has_permission(
+                    profile, "task.manage", division_id=update.staff_task.division_id
+                ):
+                    allowed = True
+                    break
+        if not allowed:
+            production_updates = ProductionUpdate.objects.filter(
+                evidence_file=stored
+            ).select_related("production_stage__job_card")
+            for update in production_updates:
+                division_id = update.production_stage.job_card.division_id
+                if update.staff_id == profile.pk or has_permission(
+                    profile, "production.stage.manage", division_id=division_id
+                ):
+                    allowed = True
+                    break
+        if not allowed:
+            design_files = DesignRevisionFile.objects.filter(
+                stored_file=stored
+            ).select_related("design_revision__design_record__sales_order")
+            for link in design_files:
+                revision = link.design_revision
+                division_id = revision.design_record.sales_order.division_id
+                if revision.design_record.assigned_to_id == profile.pk or has_permission(
+                    profile, "design.manage", division_id=division_id
+                ):
+                    allowed = True
+                    break
+        if not allowed:
+            raise PermissionDenied("You do not have access to this private file.")
+        try:
+            handle = default_storage.open(stored.storage_key, "rb")
+        except Exception as exc:
+            raise Http404("Stored file is unavailable.") from exc
+        response = FileResponse(handle, as_attachment=True, filename=stored.original_name)
+        response["Content-Type"] = stored.mime_type
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
