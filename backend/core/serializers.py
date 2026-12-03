@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Customer, CustomerCommunication, DesignApproval, DesignRevision, Enquiry, FollowUp
+from .models import Customer, CustomerCommunication, DesignApproval, DesignRevision, Enquiry, FollowUp, StoredFile
 from .models import staff_has_division_membership
 from .permissions import active_staff_profile, is_founder
 
