@@ -6,7 +6,7 @@ const label = (v) => ({pending:"Pending",assigned:"Assigned",in_progress:"In pro
 const when = (v) => v ? new Date(v).toLocaleString() : "—";
 
 export default function ProductionWorkspace({user,options,onError}) {
- const [jobs,setJobs]=useState([]),[orders,setOrders]=useState([]),[revisions,setRevisions]=useState([]),[timers,setTimers]=useState([]);
+ const [jobs,setJobs]=useState([]),[orders,setOrders]=useState([]),[revisions,setRevisions]=useState([]),[designRecords,setDesignRecords]=useState([]),[timers,setTimers]=useState([]);
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[showCreate,setShowCreate]=useState(false),[search,setSearch]=useState("");
  const [selected,setSelected]=useState(null),[stageForm,setStageForm]=useState({assigned_to:"",expected_completion:"",remarks:""});
  const [progress,setProgress]=useState({status:"in_progress",note:"",evidence_file:""});
@@ -17,11 +17,15 @@ export default function ProductionWorkspace({user,options,onError}) {
  const load=useCallback(async()=>{
   setLoading(true);onError("");
   try{
-   const [j,o,d,t]=await Promise.all([api.get("/job-cards/"),api.get("/sales-orders/"),api.get("/design-revisions/"),api.get("/work-time/")]);
-   setJobs(rows(j));setOrders(rows(o));setRevisions(rows(d));setTimers(rows(t));
-  }catch(e){onError(e.message);setJobs([]);}
+   const canCreate = user.is_founder || (user.permissions||[]).includes("production.jobcard.create");
+   const requests = [api.get("/job-cards/"),api.get("/work-time/")];
+   if(canCreate) requests.push(api.get("/sales-orders/"),api.get("/design-revisions/"),api.get("/design-records/"));
+   const result = await Promise.all(requests);
+   setJobs(rows(result[0]));setTimers(rows(result[1]));
+   setOrders(canCreate?rows(result[2]):[]);setRevisions(canCreate?rows(result[3]):[]);setDesignRecords(canCreate?rows(result[4]):[]);
+  }catch(e){onError(e.message);setJobs([]);setOrders([]);setRevisions([]);setTimers([]);}
   finally{setLoading(false);}
- },[onError]);
+ },[onError,user]);
  useEffect(()=>{load();},[load]);
  const visible=useMemo(()=>jobs.filter(j=>!search||[j.job_number,j.status,j.department_name].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase()))),[jobs,search]);
  const approvedRevisions=revisions.filter(r=>r.status==="approved"&&r.locked_at);
@@ -71,7 +75,7 @@ export default function ProductionWorkspace({user,options,onError}) {
    <div className="form-grid">
     <label>Job number<input required value={jobForm.job_number} onChange={e=>setJobForm({...jobForm,job_number:e.target.value})}/></label>
     <label>Sales order<select required value={jobForm.sales_order} onChange={e=>{const o=orders.find(x=>x.id===e.target.value);setJobForm({...jobForm,sales_order:e.target.value,division:o?.division||"",approved_design_revision:""});}}><option value="">Select order</option>{orders.map(o=><option key={o.id} value={o.id}>{o.order_number}</option>)}</select></label>
-    <label>Approved design revision<select required value={jobForm.approved_design_revision} onChange={e=>setJobForm({...jobForm,approved_design_revision:e.target.value})}><option value="">Select approved revision</option>{approvedRevisions.filter(r=>{const d=options.design_records?.find(x=>x.id===r.design_record);return !d||d.sales_order===jobForm.sales_order;}).map(r=><option key={r.id} value={r.id}>Revision {r.revision_number} · {r.id.slice(0,8)}</option>)}</select></label>
+    <label>Approved design revision<select required value={jobForm.approved_design_revision} onChange={e=>setJobForm({...jobForm,approved_design_revision:e.target.value})}><option value="">Select approved revision</option>{approvedRevisions.filter(r=>{const d=designRecords.find(x=>x.id===r.design_record);return d&&String(d.sales_order)===String(jobForm.sales_order);}).map(r=><option key={r.id} value={r.id}>Revision {r.revision_number} · {r.id.slice(0,8)}</option>)}</select></label>
     <label>Division<select required value={jobForm.division} onChange={e=>setJobForm({...jobForm,division:e.target.value})}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label>Department<select required value={jobForm.department} onChange={e=>setJobForm({...jobForm,department:e.target.value})}><option value="">Select department</option>{(options.departments||[]).filter(d=>d.division_id===jobForm.division).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label>Planned start<input type="date" value={jobForm.planned_start} onChange={e=>setJobForm({...jobForm,planned_start:e.target.value})}/></label>
