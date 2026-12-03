@@ -1,7 +1,10 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.storage import default_storage
+import tempfile
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -462,6 +465,43 @@ class ProductionAPITests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="StaffTask", entity_id=task.pk, action="update_reported"
         ).exists())
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_assigned_employee_uploads_private_task_evidence(self):
+        task_response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-UPLOAD-001", "division": str(self.division.pk),
+                "assigned_to": str(self.staff.pk), "title": "Upload evidence",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(task_response.status_code, 201, task_response.data)
+        task_id = task_response.data["id"]
+        self.client.force_authenticate(self.staff.user)
+        upload = self.client.post(
+            "/api/files/upload/",
+            {
+                "file": SimpleUploadedFile("proof.pdf", b"%PDF-1.4 sample evidence", content_type="application/pdf"),
+                "context_type": "task", "context_id": task_id,
+            },
+            format="multipart",
+        )
+        self.assertEqual(upload.status_code, 201, upload.data)
+        file_id = upload.data["id"]
+        update = self.client.post(
+            f"/api/staff-tasks/{task_id}/updates/",
+            {"update_type": TaskUpdate.UpdateType.COMPLETION,
+             "note": "Evidence attached.", "evidence_file": file_id},
+            format="json",
+        )
+        self.assertEqual(update.status_code, 201, update.data)
+        downloaded = self.client.get(f"/api/files/{file_id}/")
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertIn("attachment", downloaded["Content-Disposition"])
+        stored = StoredFile.objects.get(pk=file_id)
+        default_storage.delete(stored.storage_key)
 
     def test_employee_cannot_create_task_or_report_on_another_employee_task(self):
         response = self.client.post(
