@@ -2,12 +2,13 @@ import json
 
 from django.contrib.auth import authenticate, login, logout
 from django.http import JsonResponse
+from django.utils import timezone\nfrom django.db.models import Q
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import StaffRole
-from .permissions import active_staff_profile
+from .models import Permission, StaffRole
+from .permissions import active_staff_profile, is_founder
 
 
 @ensure_csrf_cookie
@@ -58,15 +59,25 @@ def session_me(request):
     profile = active_staff_profile(request.user)
     if profile is None:
         return JsonResponse({"detail": "Authentication required."}, status=401)
-    roles = list(
-        StaffRole.objects.filter(staff=profile)
-        .select_related("role")
-        .values_list("role__code", flat=True)
-        .distinct()
-    )
+    now = timezone.now()
+    assignments = StaffRole.objects.filter(
+        staff=profile, valid_from__lte=now,
+    ).filter(Q(valid_until__isnull=True) | Q(valid_until__gt=now)).select_related("role")
+    roles = sorted(set(assignments.values_list("role__code", flat=True)))
+    permissions = sorted(set(
+        assignments.values_list("role__permissions__code", flat=True).exclude(
+            role__permissions__code__isnull=True
+        )
+    ))
+    if is_founder(profile):
+        permissions = sorted(set(permissions) | set(
+            Permission.objects.values_list("code", flat=True)
+        ))
     return JsonResponse({
         "id": str(profile.pk),
         "username": request.user.get_username(),
         "display_name": profile.display_name,
         "roles": roles,
+        "permissions": permissions,
+        "is_founder": is_founder(profile),
     })
