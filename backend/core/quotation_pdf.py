@@ -52,7 +52,8 @@ def build_quotation_pdf(quotation):
     company = division.legal_name or division.name
     logo = _stored_image(division.logo_file, 25 * mm, 18 * mm)
     if logo:
-        header = Table([[logo, Paragraph(_safe(company), styles["Title"])]], colWidths=[30 * mm, 150 * mm])
+        # A4 content width is 178 mm with the 16 mm side margins above.
+        header = Table([[logo, Paragraph(_safe(company), styles["Title"])]], colWidths=[30 * mm, 148 * mm])
         header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
         story.append(header)
     else:
