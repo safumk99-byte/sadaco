@@ -21,7 +21,9 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
   const [form,setForm] = useState({sales_order:"",title:"",instructions:"",assigned_to:""});
   const [taskForm,setTaskForm] = useState({task_number:"",division:"",sales_order:"",assigned_to:"",title:"",description:"",priority:"normal",deadline:""});
   const [revisionForm,setRevisionForm] = useState({dimensions:"",change_summary:""});
-  const [reportForm,setReportForm] = useState({update_type:"progress",note:""});
+  const [reportForm,setReportForm] = useState({update_type:"progress",note:"",evidence_file:""});
+  const [taskScope,setTaskScope] = useState("all");
+  const [taskDetails,setTaskDetails] = useState(null);
   const [approvalForm,setApprovalForm] = useState({reviewer_type:"customer",decision:"approved",comments:""});
   const [filter,setFilter] = useState("");
 
@@ -44,6 +46,15 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
     return [row.title,row.task_number,row.title,row.assigned_to_name,row.status,row.order_number].some(v=>String(v||"").toLowerCase().includes(q));
   }),[records,filter]);
   const staffForDivision = (division) => (options.staff||[]).filter(s=>(s.division_ids||[]).includes(division));
+  const taskMetrics = page === "tasks" ? {
+    assigned: records.filter(t=>t.assigned_to===user.staff_profile_id || t.assigned_to_name===user.display_name).length,
+    overdue: records.filter(t=>t.deadline && new Date(t.deadline)<new Date() && t.status!=="completed").length,
+    issues: records.reduce((n,t)=>n+(t.updates||[]).filter(u=>u.update_type==="issue"||u.update_type==="material_need").length,0),
+    completed: records.filter(t=>t.status==="completed").length
+  } : null;
+  const taskRows = page === "tasks" && taskScope === "mine"
+    ? visible.filter(t=>t.assigned_to===user.staff_profile_id || t.assigned_to_name===user.display_name)
+    : visible;
 
   async function createDesign(e) {
     e.preventDefault(); setSaving(true); onError("");
@@ -82,7 +93,7 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
     } catch(e){onError(e.message);} finally{setSaving(false);}
   }
   async function reportTask(task) {
-    try { await api.post(`/staff-tasks/${task.id}/updates/`,reportForm);setReportForm({update_type:"progress",note:""});await load(); }
+    try { await api.post(`/staff-tasks/${task.id}/updates/`,{...reportForm,evidence_file:reportForm.evidence_file||null});setReportForm({update_type:"progress",note:"",evidence_file:""});await load(); }
     catch(e){onError(e.message);}
   }
 
@@ -118,12 +129,12 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
       <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowForm(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Assign task"}</button></div>
     </form>}
     <div className="panel table-panel">
-      <div className="panel-head"><div><h3>{page==="designs"?"Design records":"Staff tasks"}</h3><p className="muted">{visible.length} records in your permitted scope</p></div><span className="refresh-label">{loading?"Loading…":"Live API data"}</span></div>
+      <div className="panel-head"><div><h3>{page==="designs"?"Design records":"Staff tasks"}</h3><p className="muted">{(page==="tasks"?taskRows:visible).length} records in your permitted scope</p></div><span className="refresh-label">{loading?"Loading…":"Live API data"}</span></div>
       {loading?<div className="empty">Loading records…</div>:visible.length===0?<div className="empty"><span>▤</span><strong>No records to display</strong><p>Records will appear here when available to your account.</p></div>:
       page==="designs"?<div className="table-scroll"><table><thead><tr><th>Order</th><th>Design</th><th>Designer</th><th>Status</th><th>Revisions</th><th>Actions</th></tr></thead><tbody>{visible.map(r=><tr key={r.id}><td>{orders.find(o=>o.id===r.sales_order)?.order_number||r.sales_order}</td><td>{r.title}<small className="muted block">{r.instructions}</small></td><td>{r.assigned_to_name||"Unassigned"}</td><td><span className={`status status-${r.status}`}>{statusLabel(r.status)}</span></td><td>{revisions.filter(x=>x.design_record===r.id).length}</td><td><div className="inline-actions"><button className="secondary" onClick={()=>setSelected({...r,revisions:revisions.filter(x=>x.design_record===r.id)})}>Revisions</button>{r.status!=="completed"&&<button className="secondary" onClick={()=>setDesignStatus(r,"in_progress")}>In progress</button>}<button className="secondary" onClick={()=>setDesignStatus(r,"submitted")}>Submit</button></div></td></tr>)}</tbody></table></div>:
-      <div className="table-scroll"><table><thead><tr><th>Task ID</th><th>Task</th><th>Assigned to</th><th>Order</th><th>Deadline</th><th>Priority</th><th>Status</th><th>Report</th></tr></thead><tbody>{visible.map(t=><tr key={t.id}><td>{t.task_number}</td><td>{t.title}<small className="muted block">{t.description}</small></td><td>{t.assigned_to_name}</td><td>{orders.find(o=>o.id===t.sales_order)?.order_number||"—"}</td><td>{dateLabel(t.deadline)}</td><td>{t.priority}</td><td><span className={`status status-${t.status}`}>{statusLabel(t.status)}</span></td><td>{t.status!=="completed"&&<div className="inline-actions"><select value={reportForm.update_type} onChange={e=>setReportForm({...reportForm,update_type:e.target.value})}><option value="progress">Progress</option><option value="delay">Delay</option><option value="issue">Issue</option><option value="material_need">Material need</option><option value="completion">Completion</option></select><input placeholder="Note" value={reportForm.note} onChange={e=>setReportForm({...reportForm,note:e.target.value})}/><button className="secondary" onClick={()=>reportTask(t)}>Send</button></div>}</td></tr>)}</tbody></table></div>}
+      <div className="table-scroll"><table><thead><tr><th>Task ID</th><th>Task</th><th>Assigned to</th><th>Order</th><th>Deadline</th><th>Priority</th><th>Status</th><th>Latest update</th><th>Report</th></tr></thead><tbody>{taskRows.map(t=><tr key={t.id}><td><button className="text-button" onClick={()=>setTaskDetails(t)}>{t.task_number}</button></td><td>{t.title}<small className="muted block">{t.description}</small></td><td>{t.assigned_to_name}</td><td>{orders.find(o=>o.id===t.sales_order)?.order_number||"—"}</td><td>{dateLabel(t.deadline)}</td><td>{t.priority}</td><td><span className={`status status-${t.status}`}>{statusLabel(t.status)}</span></td><td>{(t.updates||[]).length?`${t.updates[0].update_type}: ${t.updates[0].note||"No note"}`:"—"}</td><td>{t.status!=="completed"&&<div className="inline-actions"><select value={reportForm.update_type} onChange={e=>setReportForm({...reportForm,update_type:e.target.value})}><option value="progress">Progress</option><option value="delay">Delay</option><option value="issue">Issue</option><option value="material_need">Material need</option><option value="completion">Completion</option></select><input placeholder="Note" value={reportForm.note} onChange={e=>setReportForm({...reportForm,note:e.target.value})}/><input placeholder="Evidence file UUID (optional)" value={reportForm.evidence_file} onChange={e=>setReportForm({...reportForm,evidence_file:e.target.value})}/><button className="secondary" onClick={()=>reportTask(t)}>Send</button></div>}</td></tr>)}</tbody></table></div>}
     </div>
-    {selected && page==="designs" && <div className="panel create-form">
+    {taskDetails && page==="tasks" && <div className="panel create-form"><div className="panel-head"><div><h3>{taskDetails.task_number} — Task history</h3><p className="muted">{taskDetails.title} · {taskDetails.assigned_to_name||"Unassigned"}</p></div><button className="icon-button" onClick={()=>setTaskDetails(null)}>×</button></div><p>{taskDetails.description||"No additional instructions."}</p><div className="stage-list">{(taskDetails.updates||[]).map(u=><div className="revision-row" key={u.id}><div><strong>{statusLabel(u.update_type)}</strong><small className="muted block">{u.reported_by_name} · {dateLabel(u.recorded_at)}</small><p>{u.note||"No note provided"}</p></div><span>{u.evidence_file?`Evidence: ${u.evidence_file}`:"No evidence attached"}</span></div>)}</div></div>}\n    {selected && page==="designs" && <div className="panel create-form">
       <div className="panel-head"><div><h3>{selected.title} — Revisions</h3><p className="muted">Approved revisions are locked by the server workflow.</p></div><button className="icon-button" onClick={()=>setSelected(null)}>×</button></div>
       <form onSubmit={createRevision}><div className="form-grid"><label>Dimensions (JSON)<input value={revisionForm.dimensions} placeholder='{"width":0,"height":0}' onChange={e=>setRevisionForm({...revisionForm,dimensions:e.target.value})}/></label><label>Change summary<input value={revisionForm.change_summary} onChange={e=>setRevisionForm({...revisionForm,change_summary:e.target.value})}/></label></div><button className="primary" disabled={saving}>Create revision</button></form>
       {(selected.revisions||[]).map(rev=><div className="revision-row" key={rev.id}><div><strong>Revision {rev.revision_number}</strong><span className={`status status-${rev.status}`}>{statusLabel(rev.status)}</span><small className="muted block">{rev.change_summary||"No change summary"}</small></div><div className="inline-actions">{rev.status!=="submitted"&&rev.status!=="approved"&&<button className="secondary" onClick={()=>submitRevision(rev)}>Submit</button>}{!rev.locked_at&&<><select value={approvalForm.reviewer_type} onChange={e=>setApprovalForm({...approvalForm,reviewer_type:e.target.value})}><option value="customer">Customer</option><option value="manager">Manager</option></select><select value={approvalForm.decision} onChange={e=>setApprovalForm({...approvalForm,decision:e.target.value})}><option value="approved">Approved</option><option value="revision_required">Revision required</option></select><input placeholder="Approval comments" value={approvalForm.comments} onChange={e=>setApprovalForm({...approvalForm,comments:e.target.value})}/><button className="secondary" onClick={()=>approveRevision(rev)}>Record decision</button></>}</div></div>)}
