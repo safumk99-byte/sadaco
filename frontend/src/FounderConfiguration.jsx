@@ -39,8 +39,8 @@ export default function FounderConfiguration({ onError }) {
   }
   async function saveAction(payload) {
     setBusy(true); onError("");
-    try { await api.post("/founder-configuration/", payload); await load(); }
-    catch (e) { onError(e.message); }
+    try { await api.post("/founder-configuration/", payload); await load(); return true; }
+    catch (e) { onError(e.message); return false; }
     finally { setBusy(false); }
   }
   async function saveDivision(event) {
@@ -65,21 +65,18 @@ export default function FounderConfiguration({ onError }) {
   }
   async function saveDepartment(event) {
     event.preventDefault();
-    await saveAction({action:"save_department",...department,...(editingDepartment?{id:editingDepartment}:{})});
-    setDepartment(blankDepartment); setEditingDepartment("");
+    if (await saveAction({action:"save_department",...department,...(editingDepartment?{id:editingDepartment}:{})})) { setDepartment(blankDepartment); setEditingDepartment(""); }
   }
   async function saveRole(event) {
     event.preventDefault();
-    await saveAction({action:"save_role",...role,...(editingRole?{id:editingRole}:{})});
-    setRole(blankRole); setEditingRole("");
+    if (await saveAction({action:"save_role",...role,...(editingRole?{id:editingRole}:{})})) { setRole(blankRole); setEditingRole(""); }
   }
   async function savePermissions() {
     await saveAction({action:"set_role_permissions",role_id:permissionRole,permission_ids:permissionIds});
   }
   async function assignRole(event) {
     event.preventDefault();
-    await saveAction({action:"assign_role",...assignment});
-    setAssignment({staff_id:"",role_id:"",division_id:"",department_id:""});
+    if (await saveAction({action:"assign_role",...assignment})) setAssignment({staff_id:"",role_id:"",division_id:"",department_id:""});
   }
   const tabs = [["divisions","Divisions"],["departments","Departments"],["roles","Roles & permissions"],["staff","Staff access"]];
   return <div className="workspace">
