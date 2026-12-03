@@ -17,7 +17,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [form, setForm] = useState({ quotation_number: "", customer: "", division: "", enquiry: "", issue_date: new Date().toISOString().slice(0,10), valid_until: "", tax_rate: "", discount_amount: "0", terms: "", notes: "" });
-  const [items, setItems] = useState([{line_number:1,description:"",dimensions:"",quantity:"1",unit:"Nos",unit_price:"",material_cost:"",labour_cost:"",machine_cost:"",finishing_cost:"",packing_cost:"",delivery_installation_cost:""}]);
+  const [items, setItems] = useState([{line_number:1,description:"",dimensions:"",quantity:"1",unit:"Nos",unit_price:"",material_cost:"",labour_cost:"",machine_cost:"",finishing_cost:"",packing_cost:"",delivery_installation_cost:"",image:null}]);
   const [orderForm, setOrderForm] = useState({ order_number: "", quotation: "", order_date: new Date().toISOString().slice(0,10), delivery_due_date: "", installation_required: false, installation_address: "" });
   const [filter, setFilter] = useState("");
   const endpoint = page === "quotations" ? "/quotations/" : "/sales-orders/";
@@ -38,7 +38,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
     try {
       const discount = Number(form.discount_amount || 0);
       const payloadItems = items.map((item,index) => ({
-        ...item, line_number:index+1, quantity:Number(item.quantity), unit_price:Number(item.unit_price),
+        line_number:index+1, description:item.description, dimensions:item.dimensions ? {description:item.dimensions} : null, quantity:Number(item.quantity), unit:item.unit, unit_price:Number(item.unit_price),
         material_cost:item.material_cost===""?null:Number(item.material_cost),
         labour_cost:item.labour_cost===""?null:Number(item.labour_cost),
         machine_cost:item.machine_cost===""?null:Number(item.machine_cost),
@@ -50,12 +50,25 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
       if (!Number.isFinite(discount) || discount<0) throw new Error("Discount must be zero or a positive amount.");
       const taxRate = form.tax_rate===""?null:Number(form.tax_rate);
       if (taxRate!==null && (!Number.isFinite(taxRate)||taxRate<0)) throw new Error("Tax rate must be zero or a positive number.");
-      await api.post("/quotations/", {
+      const created = await api.post("/quotations/", {
         quotation_number: form.quotation_number, customer: form.customer, division: form.division,
         enquiry: form.enquiry || null, issue_date: form.issue_date, valid_until: form.valid_until || null,
         discount_amount: discount, tax_rate: taxRate, terms: form.terms, notes: form.notes,
-        items: payloadItems
+        items: payloadItems.map((item,index)=>({...item,
+          material_cost:items[index].material_cost===""?null:Number(items[index].material_cost),
+          labour_cost:items[index].labour_cost===""?null:Number(items[index].labour_cost),
+          machine_cost:items[index].machine_cost===""?null:Number(items[index].machine_cost),
+          finishing_cost:items[index].finishing_cost===""?null:Number(items[index].finishing_cost),
+          packing_cost:items[index].packing_cost===""?null:Number(items[index].packing_cost),
+          delivery_installation_cost:items[index].delivery_installation_cost===""?null:Number(items[index].delivery_installation_cost)
+        }))
       });
+      for (let index=0; index<items.length; index++) {
+        if (!items[index].image || !created.items?.[index]?.id) continue;
+        const fd = new FormData(); fd.append("file",items[index].image);
+        fd.append("context_type","quotation_item_image"); fd.append("context_id",created.items[index].id);
+        await api.upload("/files/upload/",fd);
+      }
       setShow(false); await load();
     } catch (e) { onError(e.message); }
     finally { setBusy(false); }
@@ -121,7 +134,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
         <label>Issue date<Field type="date" required value={form.issue_date} onChange={v=>setForm({...form,issue_date:v})}/></label>
         <label>Valid until<Field type="date" value={form.valid_until} onChange={v=>setForm({...form,valid_until:v})}/></label>
       </div>
-      <div className="panel-head"><h4>Quotation items</h4><button type="button" className="secondary" onClick={()=>setItems(current=>[...current,{line_number:current.length+1,description:"",dimensions:"",quantity:"1",unit:"Nos",unit_price:"",material_cost:"",labour_cost:"",machine_cost:"",finishing_cost:"",packing_cost:"",delivery_installation_cost:""}])}>＋ Add item</button></div>
+      <div className="panel-head"><h4>Quotation items</h4><button type="button" className="secondary" onClick={()=>setItems(current=>[...current,{line_number:current.length+1,description:"",dimensions:"",quantity:"1",unit:"Nos",unit_price:"",material_cost:"",labour_cost:"",machine_cost:"",finishing_cost:"",packing_cost:"",delivery_installation_cost:"",image:null}])}>＋ Add item</button></div>
       {items.map((item,index)=><div className="panel create-form" key={index}>
         <div className="panel-head"><h4>Item {index+1}</h4>{items.length>1&&<button type="button" className="secondary" onClick={()=>setItems(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
         <div className="form-grid">
@@ -130,6 +143,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
           <label>Quantity<Field type="number" required value={item.quantity} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,quantity:v}:x))}/></label>
           <label>Unit<Field value={item.unit} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,unit:v}:x))}/></label>
           <label>Unit price<Field type="number" required value={item.unit_price} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,unit_price:v}:x))}/></label>
+          <label>Product image<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/tiff,image/bmp" onChange={e=>setItems(current=>current.map((x,i)=>i===index?{...x,image:e.target.files?.[0]||null}:x))}/></label>
           <label>Material cost<Field type="number" value={item.material_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,material_cost:v}:x))}/></label>
           <label>Labour cost<Field type="number" value={item.labour_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,labour_cost:v}:x))}/></label>
           <label>Machine cost<Field type="number" value={item.machine_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,machine_cost:v}:x))}/></label>
