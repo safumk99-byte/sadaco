@@ -38,7 +38,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
     try {
       const discount = Number(form.discount_amount || 0);
       const payloadItems = items.map((item,index) => ({
-        line_number:index+1, description:item.description, dimensions:item.dimensions ? {description:item.dimensions} : null, quantity:Number(item.quantity), unit:item.unit, unit_price:Number(item.unit_price),
+        line_number:index+1, description:item.description, dimensions:item.dimensions || null, quantity:Number(item.quantity), unit:item.unit, unit_price:Number(item.unit_price),
         material_cost:item.material_cost===""?null:Number(item.material_cost),
         labour_cost:item.labour_cost===""?null:Number(item.labour_cost),
         machine_cost:item.machine_cost===""?null:Number(item.machine_cost),
