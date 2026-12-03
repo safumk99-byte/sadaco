@@ -509,6 +509,41 @@ class ProductionAPITests(TestCase):
         default_storage.delete(stored.storage_key)
 
     @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_private_division_logo_download_is_shared_only_with_same_division_quotation_staff(self):
+        permission, _ = Permission.objects.get_or_create(
+            code="quotation.view",
+            defaults={"description": "View quotations in the assigned division"},
+        )
+        manager_role = StaffRole.objects.get(staff=self.manager).role
+        RolePermission.objects.get_or_create(role=manager_role, permission=permission)
+
+        key = default_storage.save(
+            "private_uploads/test-division-logo.png",
+            SimpleUploadedFile("division-logo.png", b"\x89PNG\r\n\x1a\nlogo", content_type="image/png"),
+        )
+        stored = StoredFile.objects.create(
+            storage_key=key,
+            original_name="division-logo.png",
+            mime_type="image/png",
+            byte_size=12,
+            checksum_sha256="b" * 64,
+            uploaded_by=self.staff,
+            is_private=True,
+        )
+        self.division.logo_file = stored
+        self.division.save(update_fields=["logo_file", "updated_at"])
+        try:
+            self.client.force_authenticate(self.manager.user)
+            allowed = self.client.get(f"/api/files/{stored.pk}/")
+            self.assertEqual(allowed.status_code, 200)
+
+            self.client.force_authenticate(self.outsider.user)
+            denied = self.client.get(f"/api/files/{stored.pk}/")
+            self.assertEqual(denied.status_code, 403)
+        finally:
+            default_storage.delete(key)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
     def test_private_upload_rejects_empty_and_mismatched_file_content(self):
         task_response = self.client.post(
             "/api/staff-tasks/",
