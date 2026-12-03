@@ -6,9 +6,11 @@ from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskV
 from .quotation_views import QuotationItemViewSet, QuotationViewSet
 from .sales_order_views import SalesOrderViewSet
 from .dashboard_views import FounderDashboardView
+from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
 
 router = DefaultRouter()
+router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
 router.register("customers", CustomerViewSet, basename="customer")
 router.register("customer-communications", CustomerCommunicationViewSet, basename="customer-communication")
 router.register("enquiries", EnquiryViewSet, basename="enquiry")
