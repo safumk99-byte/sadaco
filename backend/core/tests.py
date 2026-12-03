@@ -1459,7 +1459,7 @@ class DesignApprovalActorScopeTests(TestCase):
         )
         self.revision = DesignRevision.objects.create(
             design_record=design, revision_number=1,
-            status="pending", created_by=self.manager,
+            status="submitted", created_by=self.manager,
         )
 
     def test_model_rejects_approval_by_staff_without_manager_or_global_founder_role(self):
@@ -1510,6 +1510,23 @@ class DesignApprovalActorScopeTests(TestCase):
                                     decision, actor.pk.hex, now, "Raw SQL bypass attempt",
                                 ],
                             )
+
+    def test_service_rejects_approval_before_revision_submission(self):
+        from .services import record_design_approval
+
+        draft = DesignRevision.objects.create(
+            design_record=self.revision.design_record,
+            revision_number=2,
+            status="draft",
+            created_by=self.manager,
+        )
+        with self.assertRaises(ValidationError):
+            record_design_approval(
+                revision_id=draft.pk,
+                reviewer_type="customer",
+                decision="approved",
+                actor=self.manager,
+            )
 
     def test_service_records_customer_then_manager_approval(self):
         from .services import record_design_approval
