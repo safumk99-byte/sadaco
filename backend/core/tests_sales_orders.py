@@ -16,7 +16,7 @@ from .models import (
 class SalesOrderAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.division = Division.objects.create(code="order-api", name="Order API Division")
+        self.division = Division.objects.create(code="order-api", name="Order API Division", advance_percentage=Decimal("50.00"))
         User = get_user_model()
         self.manager_user = User.objects.create_user(username="order-manager", password="test-password-123")
         self.founder_user = User.objects.create_user(username="order-founder", password="test-password-123")
@@ -67,6 +67,28 @@ class SalesOrderAPITests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="SalesOrder", entity_id=order.pk, action="created"
         ).exists())
+
+    def test_order_creation_requires_configured_advance_percentage(self):
+        self.division.advance_percentage = None
+        self.division.save()
+        response = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-NO-ADVANCE-POLICY", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("advance_percentage", response.data)
+
+    def test_order_uses_configured_percentage_instead_of_fixed_rate(self):
+        self.division.advance_percentage = Decimal("35.00")
+        self.division.save()
+        response = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-CONFIGURED-ADVANCE", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["advance_required"], "350.00")
 
     def test_unaccepted_quotation_cannot_be_converted(self):
         self.quotation.status = Quotation.Status.SENT
