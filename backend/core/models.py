@@ -32,6 +32,7 @@ class Division(UUIDModel, TimeStampedModel):
     website = models.URLField(blank=True)
     gst_number = models.CharField(max_length=30, blank=True)
     logo_url = models.URLField(blank=True)
+    logo_file = models.ForeignKey("StoredFile", on_delete=models.SET_NULL, null=True, blank=True, related_name="division_logos")
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -457,6 +458,7 @@ class QuotationItem(UUIDModel):
     quotation = models.ForeignKey(Quotation, on_delete=models.PROTECT, related_name="items")
     line_number = models.PositiveIntegerField()
     description = models.TextField()
+    image_file = models.ForeignKey("StoredFile", on_delete=models.SET_NULL, null=True, blank=True, related_name="quotation_item_images")
     dimensions = models.JSONField(null=True, blank=True)
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
     unit = models.CharField(max_length=30)
