@@ -1,3 +1,4 @@
+from datetime import datetime, time
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -597,13 +598,16 @@ class CRMActionAPITests(TestCase):
         self.assertEqual([item["id"] for item in records], [str(second.pk)])
 
     def test_followup_overdue_and_due_today_indicators_and_filters(self):
+        local_today = timezone.localdate()
+        due_today_at = timezone.make_aware(datetime.combine(local_today, time(23, 59)))
+        overdue_at = due_today_at - timezone.timedelta(days=1)
         overdue = FollowUp.objects.create(
             enquiry=self.enquiry,
-            due_at=timezone.now() - timezone.timedelta(days=1),
+            due_at=overdue_at,
         )
         today = FollowUp.objects.create(
             enquiry=self.enquiry,
-            due_at=timezone.now() + timezone.timedelta(hours=2),
+            due_at=due_today_at,
         )
         listing = self.client.get("/api/follow-ups/")
         self.assertEqual(listing.status_code, 200)
