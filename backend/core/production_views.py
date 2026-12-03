@@ -336,8 +336,12 @@ class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
         ).distinct()
 
     @action(detail=False, methods=["post"], url_path="start")
+    @transaction.atomic
     def start(self, request):
         profile = active_staff_profile(request.user)
+        # Serialize timer creation per employee so concurrent requests cannot
+        # create competing open timers before the unique constraint is checked.
+        StaffProfile.objects.select_for_update().get(pk=profile.pk)
         serializer = WorkTimeEntrySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         job = serializer.validated_data["job_card"]
@@ -376,8 +380,12 @@ class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(WorkTimeEntrySerializer(entry).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="stop")
+    @transaction.atomic
     def stop(self, request, pk=None):
         entry = self.get_object()
+        entry = WorkTimeEntry.objects.select_for_update().select_related(
+            "job_card"
+        ).get(pk=entry.pk)
         profile = active_staff_profile(request.user)
         can_manage = has_permission(
             profile, "production.stage.manage", division_id=entry.job_card.division_id
