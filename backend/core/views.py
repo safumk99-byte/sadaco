@@ -84,8 +84,16 @@ def crm_form_options(request):
     enquiries = Enquiry.objects.select_related("customer", "division").filter(
         division__is_active=True
     )
-    if followup_divisions is not None:
-        enquiries = enquiries.filter(division_id__in=followup_divisions)
+    allowed_enquiry_division_ids = set()
+    for scoped_ids in (followup_divisions, communication_divisions):
+        if scoped_ids is None:
+            allowed_enquiry_division_ids = None
+            break
+        allowed_enquiry_division_ids.update(scoped_ids)
+    if allowed_enquiry_division_ids is not None:
+        enquiries = enquiries.filter(
+            division_id__in=allowed_enquiry_division_ids
+        )
     enquiries = [
         {
             "id": str(item.pk),
