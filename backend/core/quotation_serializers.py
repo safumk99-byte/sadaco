@@ -3,7 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import Quotation, QuotationItem
+from .models import Quotation, QuotationItem, StoredFile
 from .permissions import active_staff_profile, is_founder
 
 CENT = Decimal("0.01")
@@ -16,11 +16,12 @@ def _money(value):
 class QuotationItemSerializer(serializers.ModelSerializer):
     quotation = serializers.PrimaryKeyRelatedField(queryset=Quotation.objects.all(), required=False, write_only=True)
     line_total = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    image_file = serializers.PrimaryKeyRelatedField(queryset=StoredFile.objects.filter(is_private=True), required=False, allow_null=True)
 
     class Meta:
         model = QuotationItem
         fields = [
-            "id", "quotation", "line_number", "description", "dimensions", "quantity", "unit",
+            "id", "quotation", "line_number", "description", "image_file", "dimensions", "quantity", "unit",
             "material_cost", "labour_cost", "machine_cost", "finishing_cost",
             "packing_cost", "delivery_installation_cost", "unit_price", "line_total",
         ]
@@ -30,6 +31,11 @@ class QuotationItemSerializer(serializers.ModelSerializer):
         quotation = attrs.get("quotation") or self.context.get("quotation") or getattr(self.instance, "quotation", None)
         if quotation is not None and quotation.status != Quotation.Status.DRAFT:
             raise serializers.ValidationError("Items can only be changed while the quotation is Draft.")
+        image_file = attrs.get("image_file", getattr(self.instance, "image_file", None))
+        if image_file is not None:
+            profile = active_staff_profile(self.context["request"].user)
+            if image_file.uploaded_by_id != profile.pk or not image_file.mime_type.startswith("image/"):
+                raise serializers.ValidationError({"image_file": "Select an image uploaded by your account for this quotation item."})
         if self.instance and quotation is not None and self.instance.quotation_id != quotation.pk:
             raise serializers.ValidationError({"quotation": "A quotation item cannot be moved to another quotation."})
         quantity = attrs.get("quantity", getattr(self.instance, "quantity", None) if self.instance else None)
@@ -55,18 +61,24 @@ class QuotationItemSerializer(serializers.ModelSerializer):
 
 
 class QuotationNestedItemSerializer(serializers.ModelSerializer):
+    image_file = serializers.PrimaryKeyRelatedField(queryset=StoredFile.objects.filter(is_private=True), required=False, allow_null=True)
     line_total = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
 
     class Meta:
         model = QuotationItem
         fields = [
-            "id", "line_number", "description", "dimensions", "quantity", "unit",
+            "id", "line_number", "description", "image_file", "dimensions", "quantity", "unit",
             "material_cost", "labour_cost", "machine_cost", "finishing_cost",
             "packing_cost", "delivery_installation_cost", "unit_price", "line_total",
         ]
         read_only_fields = ["id", "line_total"]
 
     def validate(self, attrs):
+        image_file = attrs.get("image_file")
+        if image_file is not None:
+            profile = active_staff_profile(self.context["request"].user)
+            if image_file.uploaded_by_id != profile.pk or not image_file.mime_type.startswith("image/"):
+                raise serializers.ValidationError({"image_file": "Select an image uploaded by your account for this quotation item."})
         if attrs.get("quantity", Decimal("1")) <= 0:
             raise serializers.ValidationError({"quantity": "Quantity must be greater than zero."})
         for field in ("unit_price", "material_cost", "labour_cost", "machine_cost", "finishing_cost", "packing_cost", "delivery_installation_cost"):
