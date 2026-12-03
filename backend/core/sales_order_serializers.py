@@ -36,6 +36,13 @@ class OrderAssignmentReadSerializer(serializers.ModelSerializer):
 class SalesOrderSerializer(serializers.ModelSerializer):
     items = OrderItemReadSerializer(many=True, read_only=True)
     assignments = OrderAssignmentReadSerializer(many=True, read_only=True)
+    resume_status = serializers.SerializerMethodField()
+
+    def get_resume_status(self, obj):
+        if obj.status != SalesOrder.Status.ON_HOLD:
+            return None
+        event = obj.status_events.order_by("-created_at", "-pk").first()
+        return event.from_status if event and event.to_status == SalesOrder.Status.ON_HOLD else None
 
     class Meta:
         model = SalesOrder
@@ -45,7 +52,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             "installation_address", "subtotal", "discount_amount", "tax_amount",
             "grand_total", "advance_required", "advance_received", "balance_due",
             "approved_credit", "confirmed_at", "closed_at", "created_by",
-            "items", "assignments", "created_at", "updated_at",
+            "items", "assignments", "resume_status", "created_at", "updated_at",
         ]
         read_only_fields = fields
 
