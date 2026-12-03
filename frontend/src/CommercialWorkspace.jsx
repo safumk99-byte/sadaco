@@ -5,6 +5,25 @@ const money = (value) => new Intl.NumberFormat(undefined, { style: "currency", c
 const date = (value) => value ? new Date(value).toLocaleDateString() : "—";
 const quoteLabels = { draft: "Draft", pending_approval: "Pending approval", sent: "Sent", accepted: "Accepted", rejected: "Rejected", expired: "Expired" };
 const orderLabels = { advance_pending: "Advance pending", design: "Design", customer_approval: "Customer approval", material_allocation: "Material allocation", production: "Production", finishing: "Finishing", qc: "Quality check", packing: "Packing", delivery: "Delivery", final_payment: "Final payment", closed: "Closed", on_hold: "On hold", cancelled: "Cancelled" };
+const orderTransitions = row => {
+  if (row.status === "on_hold") {
+    return row.resume_status
+      ? [[row.resume_status, `Resume · ${orderLabels[row.resume_status] || row.resume_status}`]]
+      : [];
+  }
+  const next = {
+    design: [["customer_approval", "Customer approval"]],
+    customer_approval: [["material_allocation", "Material allocation"]],
+    material_allocation: [["production", "Production"]],
+    production: [["finishing", "Finishing"]],
+    finishing: [["qc", "Quality check"]],
+    qc: [["packing", "Packing"]],
+    packing: [["delivery", "Delivery"]],
+    delivery: [["final_payment", "Final payment"]],
+    final_payment: [["closed", "Closed"]],
+  };
+  return [...(next[row.status] || []), ["on_hold", "Put on hold"]];
+};
 
 export default function CommercialWorkspace({ page, options, can, onError }) {
   const [rows, setRows] = useState([]);
@@ -201,7 +220,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
       <div className="form-actions"><button type="button" className="secondary" onClick={()=>setAssignmentOrder(null)}>Cancel</button><button className="primary" disabled={busy}>{busy?"Saving…":"Assign staff"}</button></div>
     </form>}
     {actionRow && <div className="panel create-form"><div className="panel-head"><div><h3>Order action · {actionRow.order_number}</h3><p className="muted">The server validates each lifecycle and payment rule.</p></div><button className="icon-button" onClick={()=>setActionRow(null)}>×</button></div>
-      {actionRow.action === "transition" ? <label>Next status<select value={reason} onChange={e=>setReason(e.target.value)}><option value="">Select next status</option>{(actionRow.status==="design"?[["customer_approval","Customer approval"]]:actionRow.status==="customer_approval"?[["material_allocation","Material allocation"]]:actionRow.status==="material_allocation"?[["production","Production"]]:actionRow.status==="production"?[["finishing","Finishing"]]:actionRow.status==="finishing"?[["qc","Quality check"]]:actionRow.status==="qc"?[["packing","Packing"]]:actionRow.status==="packing"?[["delivery","Delivery"]]:actionRow.status==="delivery"?[["final_payment","Final payment"]]:actionRow.status==="final_payment"?[["closed","Closed"]]:[]).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label> : actionRow.action==="approve-credit" ? <label>Reason<textarea required value={reason} onChange={e=>setReason(e.target.value)}/></label> : <label>Amount<input type="number" min="0.01" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label>}
+      {actionRow.action === "transition" ? <label>Next status<select value={reason} onChange={e=>setReason(e.target.value)}><option value="">Select next status</option>{orderTransitions(actionRow).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label> : actionRow.action==="approve-credit" ? <label>Reason<textarea required value={reason} onChange={e=>setReason(e.target.value)}/></label> : <label>Amount<input type="number" min="0.01" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label>}
       <div className="form-actions"><button className="secondary" onClick={()=>setActionRow(null)}>Cancel</button><button className="primary" disabled={busy || (actionRow.action==="transition" && !reason) || (actionRow.action==="approve-credit" && !reason.trim())} onClick={()=>orderAction(actionRow.action)}>Confirm</button></div>
     </div>}
     <div className="panel table-panel"><div className="panel-head"><div><h3>{title}</h3><p className="muted">{visible.length} records in your permitted scope</p></div><span className="refresh-label">Live API data</span></div>
