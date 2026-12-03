@@ -731,3 +731,60 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
             DesignApprovalReadSerializer(approval).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+
+class FounderAuditEventViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IsActiveStaff]
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if not is_founder(profile):
+            from .models import AuditEvent
+            return AuditEvent.objects.none()
+        from .models import AuditEvent
+        queryset = AuditEvent.objects.select_related("actor").all()
+        params = self.request.query_params
+        for key, field in (
+            ("entity_type", "entity_type"),
+            ("action", "action"),
+            ("actor", "actor_id"),
+        ):
+            value = params.get(key)
+            if value:
+                queryset = queryset.filter(**{field: value})
+        entity_id = params.get("entity_id")
+        if entity_id:
+            queryset = queryset.filter(entity_id=entity_id)
+        date_from = params.get("date_from")
+        date_to = params.get("date_to")
+        if date_from:
+            queryset = queryset.filter(occurred_at__date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(occurred_at__date__lte=date_to)
+        return queryset.order_by("-occurred_at", "-id")
+
+    def list(self, request, *args, **kwargs):
+        profile = active_staff_profile(request.user)
+        if not is_founder(profile):
+            raise PermissionDenied("Audit history is available only to Founder.")
+        from .models import AuditEvent
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        rows = page if page is not None else queryset[:100]
+        data = [{
+            "id": str(item.pk),
+            "actor": str(item.actor_id) if item.actor_id else None,
+            "actor_name": item.actor.display_name if item.actor_id else "System",
+            "entity_type": item.entity_type,
+            "entity_id": str(item.entity_id),
+            "action": item.action,
+            "occurred_at": item.occurred_at.isoformat(),
+            "before_data": item.before_data,
+            "after_data": item.after_data,
+            "reason": item.reason,
+            "request_id": item.request_id,
+        } for item in rows]
+        if page is not None:
+            return self.get_paginated_response(data)
+        return Response(data)
