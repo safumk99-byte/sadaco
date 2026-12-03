@@ -518,6 +518,40 @@ class PrivateFileUploadView(APIView):
         ".xls", ".xlsx", ".ppt", ".pptx", ".txt",
     }
 
+    @staticmethod
+    def _validate_file_content(uploaded, extension):
+        """Reject empty files and mismatched signatures for formats with stable magic bytes.
+
+        Native design formats (CDR/AI/DXF) have multiple legitimate encodings, so
+        they are retained as opaque attachments rather than guessed from MIME labels.
+        """
+        header = uploaded.read(8192)
+        uploaded.seek(0)
+        if not header:
+            raise APIValidationError({"file": "The selected file is empty."})
+
+        signatures = {
+            ".pdf": lambda data: data.startswith(b"%PDF-"),
+            ".png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
+            ".jpg": lambda data: data.startswith(b"\xff\xd8\xff"),
+            ".jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
+            ".gif": lambda data: data.startswith((b"GIF87a", b"GIF89a")),
+            ".tif": lambda data: data.startswith((b"II*\x00", b"MM\x00*")),
+            ".tiff": lambda data: data.startswith((b"II*\x00", b"MM\x00*")),
+            ".bmp": lambda data: data.startswith(b"BM"),
+            ".webp": lambda data: len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP",
+        }
+        checker = signatures.get(extension)
+        if checker and not checker(header):
+            raise APIValidationError({"file": "The file content does not match its selected file type."})
+        if extension == ".txt":
+            try:
+                uploaded.read().decode("utf-8")
+            except UnicodeDecodeError:
+                raise APIValidationError({"file": "Text attachments must use UTF-8 encoding."})
+            finally:
+                uploaded.seek(0)
+
     def post(self, request):
         profile = active_staff_profile(request.user)
         uploaded = request.FILES.get("file")
@@ -528,6 +562,7 @@ class PrivateFileUploadView(APIView):
         extension = Path(uploaded.name).suffix.lower()
         if extension not in self.allowed_extensions:
             raise APIValidationError({"file": "This file type is not supported for SADACO attachments."})
+        self._validate_file_content(uploaded, extension)
         if not context_id or context_type not in {"task", "production_stage", "design_revision"}:
             raise APIValidationError({"context": "Select a task, production stage or design revision."})
 
