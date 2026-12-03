@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
@@ -56,7 +58,7 @@ class FounderConfigurationAPITests(TestCase):
         snapshot = self.client.get("/api/founder-configuration/")
         self.assertEqual(snapshot.status_code, 200)
         self.assertEqual(snapshot.data["divisions"][0]["name"], "Configuration Division")
-        self.assertEqual(snapshot.data["divisions"][0]["manager_discount_limit_percentage"], "7.50")
+        self.assertEqual(snapshot.data["divisions"][0]["manager_discount_limit_percentage"], Decimal("7.50"))
         configured_role = next(row for row in snapshot.data["roles"] if row["code"] == "config-designer")
         self.assertEqual(configured_role["permissions"][0]["code"], "config.design.read")
         self.assertTrue(AuditEvent.objects.filter(entity_type="StaffRole", action="role_assigned").exists())
