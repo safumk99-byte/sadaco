@@ -515,12 +515,13 @@ class DesignRecordViewSet(viewsets.ModelViewSet):
         ).prefetch_related("revisions", "revisions__approvals")
         if is_founder(profile):
             return queryset
-        manager_divisions = active_role_division_ids(profile, "manager")
-        designer_divisions = active_role_division_ids(profile, "designer")
-        return queryset.filter(
-            Q(sales_order__division_id__in=manager_divisions)
-            | Q(assigned_to=profile, sales_order__division_id__in=designer_divisions)
-        ).distinct()
+        manager_divisions = permission_scope_division_ids(profile, "design.manage")
+        if manager_divisions is None:
+            return queryset
+        scoped = Q(assigned_to=profile)
+        if manager_divisions:
+            scoped |= Q(sales_order__division_id__in=manager_divisions)
+        return queryset.filter(scoped).distinct()
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -571,7 +572,9 @@ class DesignRecordViewSet(viewsets.ModelViewSet):
     def update_status(self, request, pk=None):
         record = self.get_object()
         profile = active_staff_profile(request.user)
-        manager = is_founder(profile) or has_active_role(profile, "manager", division_id=record.sales_order.division_id)
+        manager = is_founder(profile) or has_permission(
+            profile, "design.manage", division_id=record.sales_order.division_id
+        )
         designer = record.assigned_to_id == profile.pk
         if not (manager or designer):
             raise PermissionDenied("Only the assigned designer or an authorized Manager may update design status.")
@@ -610,15 +613,13 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
             "design_record", "design_record__sales_order", "created_by"
         ).prefetch_related("approvals", "files")
         if not is_founder(profile):
-            manager_division_ids = active_role_division_ids(profile, "manager")
-            designer_division_ids = active_role_division_ids(profile, "designer")
-            queryset = queryset.filter(
-                Q(design_record__sales_order__division_id__in=manager_division_ids)
-                | Q(
-                    design_record__assigned_to=profile,
-                    design_record__sales_order__division_id__in=designer_division_ids,
-                )
-            ).distinct()
+            manager_division_ids = permission_scope_division_ids(profile, "design.manage")
+            if manager_division_ids is None:
+                return queryset
+            scoped = Q(design_record__assigned_to=profile)
+            if manager_division_ids:
+                scoped |= Q(design_record__sales_order__division_id__in=manager_division_ids)
+            queryset = queryset.filter(scoped).distinct()
         return queryset
 
     def get_serializer_class(self):
@@ -635,6 +636,15 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
                 record = DesignRecord.objects.select_for_update().get(
                     pk=serializer.validated_data["design_record"].pk
                 )
+                if record.assigned_to_id != profile.pk and not (
+                    is_founder(profile) or has_permission(
+                        profile, "design.manage",
+                        division_id=record.sales_order.division_id,
+                    )
+                ):
+                    raise PermissionDenied(
+                        "Only the assigned designer or an authorized design manager may create a revision."
+                    )
                 stored_files = serializer.validated_data.pop("_stored_files", [])
                 revision_number = (record.revisions.aggregate(value=Max("revision_number"))["value"] or 0) + 1
                 revision = DesignRevision.objects.create(
@@ -675,7 +685,9 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
         profile = active_staff_profile(request.user)
         record = revision.design_record
         if record.assigned_to_id != profile.pk and not (
-            is_founder(profile) or has_active_role(profile, "manager", division_id=record.sales_order.division_id)
+            is_founder(profile) or has_permission(
+                profile, "design.manage", division_id=record.sales_order.division_id
+            )
         ):
             raise PermissionDenied("Only the assigned designer or authorized Manager may submit this revision.")
         if revision.locked_at is not None or revision.status not in {"pending", "revision_required", "in_progress"}:
