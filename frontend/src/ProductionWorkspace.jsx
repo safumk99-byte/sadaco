@@ -54,8 +54,17 @@ export default function ProductionWorkspace({user,options,onError}) {
   catch(e){onError(e.message);}
  }
  async function updateStage(stage){
-  try{await api.post(`/production-stages/${stage.id}/progress/`,{status:progress.status,note:progress.note,evidence_file:progress.evidence_file||null});setProgress({status:"in_progress",note:"",evidence_file:""});await load();const refreshed=rows(await api.get("/job-cards/"));setJobs(refreshed);const j=refreshed.find(x=>x.id===selected.id);if(j)setSelected(j);}
-  catch(e){onError(e.message);}
+  try{
+   let evidenceId=progress.evidence_file||null;
+   if(progressFile){
+    const body=new FormData();body.append("file",progressFile);
+    body.append("context_type","production_stage");body.append("context_id",stage.id);
+    const uploaded=await api.upload("/files/upload/",body);evidenceId=uploaded.id;
+   }
+   await api.post(`/production-stages/${stage.id}/progress/`,{status:progress.status,note:progress.note,evidence_file:evidenceId});
+   setProgress({status:"in_progress",note:"",evidence_file:""});setProgressFile(null);
+   await load();const refreshed=rows(await api.get("/job-cards/"));setJobs(refreshed);const j=refreshed.find(x=>x.id===selected.id);if(j)setSelected(j);
+  }catch(e){onError(e.message);}
  }
  async function addMaterial(e){
   e.preventDefault();
