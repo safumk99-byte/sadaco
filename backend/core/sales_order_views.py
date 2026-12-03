@@ -137,6 +137,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             after_data={"assignment_id": str(assignment.pk), "staff_id": str(staff.pk),
                         "staff_name": staff.display_name, "assignment_type": assignment_type},
         )
+        order = self.get_queryset().get(pk=order.pk)
         return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path=r"assignments/(?P<assignment_id>[^/.]+)/unassign")
@@ -159,6 +160,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             before_data={"assignment_id": str(assignment.pk), "staff_id": str(assignment.staff_id),
                          "staff_name": assignment.staff.display_name, "assignment_type": assignment.assignment_type},
         )
+        order = self.get_queryset().get(pk=order.pk)
         return Response(SalesOrderSerializer(order).data)
 
     @action(detail=True, methods=["post"], url_path="record-advance")
