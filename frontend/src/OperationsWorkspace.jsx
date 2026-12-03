@@ -30,14 +30,19 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
   const load = useCallback(async () => {
     setLoading(true); onError("");
     try {
-      const requests = [api.get(page==="designs"?"/design-records/":"/staff-tasks/"), api.get("/sales-orders/")];
+      const canManageDesigns = user.is_founder || (user.permissions || []).includes("design.manage");
+      const canManageTasks = user.is_founder || (user.permissions || []).includes("task.manage");
+      const requests = [api.get(page==="designs"?"/design-records/":"/staff-tasks/")];
+      if (page==="designs" && canManageDesigns) requests.push(api.get("/sales-orders/"));
       if (page==="designs") requests.push(api.get("/design-revisions/"));
-      const [rows,orderRows,revisionRows] = await Promise.all(requests);
-      setRecords(list(rows)); setOrders(list(orderRows));
-      setRevisions(list(revisionRows));
+      const results = await Promise.all(requests);
+      setRecords(list(results[0]));
+      let index = 1;
+      setOrders(page==="designs" && canManageDesigns ? list(results[index++]) : []);
+      setRevisions(page==="designs" ? list(results[index]) : []);
     } catch(e) { onError(e.message); setRecords([]); }
     finally { setLoading(false); }
-  },[page,onError]);
+  },[page,onError,user]);
   useEffect(()=>{load();},[load]);
 
   const visible = useMemo(()=>records.filter(row=>{
