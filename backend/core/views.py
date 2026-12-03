@@ -29,36 +29,38 @@ def crm_form_options(request):
     if profile is None:
         return JsonResponse({"detail": "Authentication required."}, status=401)
 
-    enquiry_divisions = permission_scope_division_ids(profile, "crm.enquiry.create")
     followup_divisions = permission_scope_division_ids(profile, "crm.followup.create")
     communication_divisions = permission_scope_division_ids(profile, "crm.communication.create")
     customer_divisions = permission_scope_division_ids(profile, "crm.customer.view")
 
     from .models import Division
 
-    divisions = Division.objects.filter(is_active=True)
-    allowed_division_ids = set()
-    for scoped_ids in (enquiry_divisions, communication_divisions):
-        if scoped_ids is None:
-            allowed_division_ids = None
-            break
-        allowed_division_ids.update(scoped_ids)
-    if allowed_division_ids is not None:
-        divisions = divisions.filter(pk__in=allowed_division_ids)
+    # Shared form options must reflect the module permissions that consume them.
+    # Otherwise production/design/task-only managers receive empty division and
+    # staff selectors even though their APIs correctly authorize those actions.
+    division_option_permissions = (
+        "crm.enquiry.create", "crm.communication.create", "quotation.manage",
+        "sales_order.manage", "design.manage", "task.manage",
+        "production.jobcard.create", "production.stage.assign",
+        "production.stage.manage",
+    )
+    active_divisions = list(Division.objects.filter(is_active=True).order_by("name"))
     divisions = [
         {"id": str(item.pk), "name": item.name, "code": item.code}
-        for item in divisions.order_by("name")
-        if has_permission(profile, "crm.enquiry.create", division_id=item.pk)
-        or has_permission(profile, "crm.communication.create", division_id=item.pk)
+        for item in active_divisions
+        if any(has_permission(profile, code, division_id=item.pk)
+               for code in division_option_permissions)
     ]
 
-    staff_allowed_division_ids = set(
-        Division.objects.filter(is_active=True).values_list("id", flat=True)
+    staff_option_permissions = (
+        "crm.enquiry.create", "crm.followup.create", "design.manage",
+        "task.manage", "production.jobcard.create", "production.stage.assign",
+        "production.stage.manage",
     )
     staff_allowed_division_ids = {
-        value for value in staff_allowed_division_ids
-        if has_permission(profile, "crm.enquiry.create", division_id=value)
-        or has_permission(profile, "crm.followup.create", division_id=value)
+        item.pk for item in active_divisions
+        if any(has_permission(profile, code, division_id=item.pk)
+               for code in staff_option_permissions)
     }
     staff_rows = StaffProfile.objects.filter(
         employment_status=StaffProfile.EmploymentStatus.ACTIVE,
