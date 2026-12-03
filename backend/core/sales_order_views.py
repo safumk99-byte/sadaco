@@ -177,6 +177,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def record_advance(self, request, pk=None):
         order = self.get_object()
+        order = SalesOrder.objects.select_for_update().get(pk=order.pk)
         profile = active_staff_profile(request.user)
         if not has_permission(profile, "sales_order.manage", division_id=order.division_id):
             raise PermissionDenied("Your role cannot record advances for this division.")
@@ -215,6 +216,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def record_payment(self, request, pk=None):
         order = self.get_object()
+        order = SalesOrder.objects.select_for_update().get(pk=order.pk)
         profile = active_staff_profile(request.user)
         if not has_permission(profile, "sales_order.manage", division_id=order.division_id):
             raise PermissionDenied("Your role cannot record payments for this division.")
@@ -268,6 +270,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def transition(self, request, pk=None):
         order = self.get_object()
+        order = SalesOrder.objects.select_for_update().get(pk=order.pk)
         profile = active_staff_profile(request.user)
         if not has_permission(profile, "sales_order.transition", division_id=order.division_id):
             raise PermissionDenied("Your role cannot transition sales orders in this division.")
