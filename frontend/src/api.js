@@ -29,6 +29,21 @@ export const api = {
   get: (path) => request(path),
   post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
+  download: async (path, filename) => {
+    const headers = new Headers({ Accept: "application/pdf" });
+    const csrf = readCookie("csrftoken");
+    if (csrf) headers.set("X-CSRFToken", decodeURIComponent(csrf));
+    const response = await fetch(`${API_BASE}${path}`, { headers, credentials: "include" });
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(message || `Download failed (${response.status})`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = filename; link.click();
+    URL.revokeObjectURL(url);
+  },
   csrf: () => fetch(`${API_BASE}/auth/csrf/`, { credentials: "include" }),
   login: (username, password) => request("/auth/login/", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => request("/auth/logout/", { method: "POST", body: "{}" })
