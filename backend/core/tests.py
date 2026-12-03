@@ -8,6 +8,14 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+def grant_design_manage_permission(role):
+    permission, _ = Permission.objects.get_or_create(
+        code="design.manage",
+        defaults={"description": "Manage design records and approvals"},
+    )
+    RolePermission.objects.get_or_create(role=role, permission=permission)
+
+
 from .models import (
     ApprovalRequest, Customer, CustomerCommunication, DesignRecord, DesignRevision, Division, Enquiry, FollowUp, JobCard, OrderStatusEvent, Quotation,
     OrderAssignment, ProductionStage, ProductionUpdate, SalesOrder, StaffDivision,
@@ -235,6 +243,7 @@ class DomainModelTests(TestCase):
         )
 
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
         from .services import record_design_approval
         record_design_approval(
@@ -303,6 +312,7 @@ class DomainModelTests(TestCase):
             design_record=design, revision_number=1, status="submitted", created_by=self.staff,
         )
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
         from .services import record_design_approval
         record_design_approval(
@@ -428,6 +438,7 @@ class DomainModelTests(TestCase):
             design_record=design, revision_number=1, status="submitted", created_by=self.staff,
         )
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
         from .services import record_design_approval
         record_design_approval(
@@ -491,6 +502,7 @@ class DomainModelTests(TestCase):
         )
         from .services import record_design_approval
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
         record_design_approval(
             revision_id=revision.pk, reviewer_type="customer",
@@ -609,6 +621,7 @@ class DomainModelTests(TestCase):
             )
         revision.refresh_from_db()
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
         from .services import record_design_approval
         record_design_approval(
@@ -683,6 +696,7 @@ class DomainModelTests(TestCase):
                     )
 
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
         from .services import record_design_approval
         record_design_approval(
@@ -906,6 +920,7 @@ class DesignApprovalServiceTests(TestCase):
         StaffDivision.objects.create(staff=self.manager, division=self.division)
         StaffDivision.objects.create(staff=self.designer, division=self.division)
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.manager, role=manager_role, division=self.division)
         customer = Customer.objects.create(customer_code="APR-001", display_name="Approval Customer")
         order = SalesOrder.objects.create(
@@ -1016,6 +1031,7 @@ class DesignApprovalAPITests(TestCase):
         self.manager_user = User.objects.create_user(username="approval-api-manager", password="password123")
         self.manager = StaffProfile.objects.create(user=self.manager_user, display_name="API Manager")
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(staff=self.manager, role=manager_role, division=self.division)
         StaffDivision.objects.create(staff=self.manager, division=self.division)
         self.designer_user = User.objects.create_user(username="approval-api-designer", password="password123")
@@ -1442,6 +1458,7 @@ class DesignApprovalActorScopeTests(TestCase):
         )
         StaffDivision.objects.create(staff=self.manager, division=self.division)
         manager_role = Role.objects.create(code="manager", name="Manager")
+        grant_design_manage_permission(manager_role)
         StaffRole.objects.create(
             staff=self.manager, role=manager_role, division=self.division
         )
