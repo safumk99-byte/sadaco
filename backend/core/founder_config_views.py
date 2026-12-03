@@ -202,6 +202,7 @@ class FounderConfigurationView(APIView):
     @staticmethod
     def _save(obj):
         try:
+            obj.full_clean()
             obj.save()
         except DjangoValidationError as exc:
             raise ValidationError(getattr(exc, "message_dict", exc.messages)) from exc
