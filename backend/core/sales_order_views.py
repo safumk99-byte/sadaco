@@ -8,7 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.response import Response
 
-from .models import AuditEvent, JobCard, OrderItem, OrderStatusEvent, ProductionStage, Quotation, SalesOrder
+from .models import AuditEvent, JobCard, OrderAssignment, OrderItem, OrderStatusEvent, ProductionStage, Quotation, SalesOrder, StaffProfile
 from .permissions import (
     IsActiveStaff, active_staff_profile, has_permission, is_founder,
     permission_scope_division_ids,
@@ -102,6 +102,64 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         raise APIValidationError({"detail": "Sales orders cannot be deleted; preserve the commercial and audit history."})
+
+    @action(detail=True, methods=["post"], url_path="assign-staff")
+    @transaction.atomic
+    def assign_staff(self, request, pk=None):
+        order = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not has_permission(profile, "sales_order.manage", division_id=order.division_id):
+            raise PermissionDenied("Your role cannot assign staff to orders in this division.")
+        staff_id = request.data.get("staff")
+        assignment_type = str(request.data.get("assignment_type", "")).strip()
+        if not staff_id:
+            raise APIValidationError({"staff": "Select a staff member."})
+        if not assignment_type or len(assignment_type) > 40:
+            raise APIValidationError({"assignment_type": "Enter an assignment type (maximum 40 characters)."})
+        staff = StaffProfile.objects.filter(
+            pk=staff_id, employment_status=StaffProfile.EmploymentStatus.ACTIVE,
+            divisions__id=order.division_id,
+        ).distinct().first()
+        if staff is None:
+            raise APIValidationError({"staff": "Select active staff belonging to this order's division."})
+        if OrderAssignment.objects.filter(
+            sales_order=order, staff=staff, assignment_type=assignment_type,
+            unassigned_at__isnull=True,
+        ).exists():
+            raise APIValidationError({"staff": "This staff member already has an active assignment of this type."})
+        assignment = OrderAssignment.objects.create(
+            sales_order=order, staff=staff, assignment_type=assignment_type,
+            assigned_by=profile,
+        )
+        AuditEvent.objects.create(
+            actor=profile, entity_type="SalesOrder", entity_id=order.pk,
+            action="order_staff_assigned",
+            after_data={"assignment_id": str(assignment.pk), "staff_id": str(staff.pk),
+                        "staff_name": staff.display_name, "assignment_type": assignment_type},
+        )
+        return Response(SalesOrderSerializer(order).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path=r"assignments/(?P<assignment_id>[^/.]+)/unassign")
+    @transaction.atomic
+    def unassign_staff(self, request, pk=None, assignment_id=None):
+        order = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not has_permission(profile, "sales_order.manage", division_id=order.division_id):
+            raise PermissionDenied("Your role cannot change staff assignments in this division.")
+        assignment = OrderAssignment.objects.select_for_update().filter(
+            pk=assignment_id, sales_order=order, unassigned_at__isnull=True,
+        ).select_related("staff").first()
+        if assignment is None:
+            raise APIValidationError({"assignment": "Active assignment not found."})
+        assignment.unassigned_at = timezone.now()
+        assignment.save(update_fields=["unassigned_at"])
+        AuditEvent.objects.create(
+            actor=profile, entity_type="SalesOrder", entity_id=order.pk,
+            action="order_staff_unassigned",
+            before_data={"assignment_id": str(assignment.pk), "staff_id": str(assignment.staff_id),
+                         "staff_name": assignment.staff.display_name, "assignment_type": assignment.assignment_type},
+        )
+        return Response(SalesOrderSerializer(order).data)
 
     @action(detail=True, methods=["post"], url_path="record-advance")
     @transaction.atomic
