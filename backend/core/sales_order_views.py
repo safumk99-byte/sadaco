@@ -288,7 +288,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         }
         if order.status == SalesOrder.Status.ON_HOLD:
             # Resume only to the exact state the order was in before it was put on hold.
-            previous_event = order.status_events.order_by("-created_at", "-pk").first()
+            previous_event = order.status_events.order_by("-changed_at", "-pk").first()
             resume_status = previous_event.from_status if previous_event else ""
             allowed = (
                 target == resume_status
