@@ -89,6 +89,7 @@ class QuotationNestedItemSerializer(serializers.ModelSerializer):
 
 class QuotationSerializer(serializers.ModelSerializer):
     items = QuotationNestedItemSerializer(many=True, required=False)
+    requires_special_discount_approval = serializers.SerializerMethodField()
     subtotal = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     tax_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     total_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
@@ -99,12 +100,22 @@ class QuotationSerializer(serializers.ModelSerializer):
             "id", "quotation_number", "customer", "enquiry", "division", "status",
             "issue_date", "valid_until", "subtotal", "discount_amount", "tax_rate",
             "tax_amount", "total_amount", "currency", "terms", "notes",
-            "prepared_by", "approved_by", "approved_at", "items", "created_at", "updated_at",
+            "prepared_by", "approved_by", "approved_at", "items", "requires_special_discount_approval", "created_at", "updated_at",
         ]
         read_only_fields = [
             "id", "status", "subtotal", "tax_amount", "total_amount",
             "prepared_by", "approved_by", "approved_at", "created_at", "updated_at",
         ]
+
+    def get_requires_special_discount_approval(self, obj):
+        if is_founder(obj.prepared_by):
+            return False
+        limit = obj.division.manager_discount_limit_percentage
+        if obj.subtotal <= 0:
+            return obj.discount_amount > 0
+        if limit is None:
+            return obj.discount_amount > 0
+        return (obj.discount_amount * Decimal("100") / obj.subtotal) > limit
 
     def validate(self, attrs):
         profile = active_staff_profile(self.context["request"].user)
