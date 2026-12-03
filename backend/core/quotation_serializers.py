@@ -13,6 +13,15 @@ def _money(value):
     return Decimal(value or 0).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def requires_special_discount_approval(quotation):
+    if is_founder(quotation.prepared_by):
+        return False
+    limit = quotation.division.manager_discount_limit_percentage
+    if quotation.subtotal <= 0 or limit is None:
+        return quotation.discount_amount > 0
+    return (quotation.discount_amount * Decimal("100") / quotation.subtotal) > limit
+
+
 class QuotationItemSerializer(serializers.ModelSerializer):
     quotation = serializers.PrimaryKeyRelatedField(queryset=Quotation.objects.all(), required=False, write_only=True)
     line_total = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
@@ -108,14 +117,7 @@ class QuotationSerializer(serializers.ModelSerializer):
         ]
 
     def get_requires_special_discount_approval(self, obj):
-        if is_founder(obj.prepared_by):
-            return False
-        limit = obj.division.manager_discount_limit_percentage
-        if obj.subtotal <= 0:
-            return obj.discount_amount > 0
-        if limit is None:
-            return obj.discount_amount > 0
-        return (obj.discount_amount * Decimal("100") / obj.subtotal) > limit
+        return requires_special_discount_approval(obj)
 
     def validate(self, attrs):
         profile = active_staff_profile(self.context["request"].user)
