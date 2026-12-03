@@ -41,7 +41,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
     def get_resume_status(self, obj):
         if obj.status != SalesOrder.Status.ON_HOLD:
             return None
-        event = obj.status_events.order_by("-created_at", "-pk").first()
+        event = obj.status_events.order_by("-changed_at", "-pk").first()
         return event.from_status if event and event.to_status == SalesOrder.Status.ON_HOLD else None
 
     class Meta:
