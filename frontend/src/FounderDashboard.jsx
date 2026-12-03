@@ -44,9 +44,15 @@ export default function FounderDashboard({ divisions = [], onError }) {
     </div>
     {loading && !data ? <div className="panel empty">Loading Founder dashboard…</div> : data && <>
       <div className="metric-grid dashboard-metrics">
+        <Metric label="Sales today" value={money(overview.sales_today)} note="Order value created today"/>
+        <Metric label="Sales this month" value={money(overview.sales_month)} note="Month-to-date order value"/>
+        <Metric label="Sales this year" value={money(overview.sales_year)} note="Year-to-date order value"/>
         <Metric label="Enquiries" value={overview.enquiries} note="Created in selected period"/>
         <Metric label="Quotations" value={overview.quotations_created} note={`${overview.quotations_pending_approval || 0} pending approval`}/>
-        <Metric label="Orders created" value={overview.orders_created} note={money(overview.order_value) + " order value"}/>
+        <Metric label="Orders created" value={overview.orders_created} note={money(overview.order_value) + " selected-period value"}/>
+        <Metric label="Confirmed orders" value={overview.orders_confirmed} note="Confirmed in selected period"/>
+        <Metric label="Completed orders" value={overview.orders_completed} note="Closed in selected period"/>
+        <Metric label="Delivery due" value={overview.orders_delivery_due} note="Due within selected date range"/>
         <Metric label="Open orders" value={overview.orders_open} note={`${overview.orders_delayed || 0} delayed`}/>
         <Metric label="Orders due today" value={overview.orders_due_today} note="Active orders"/>
         <Metric label="Pending approvals" value={overview.pending_approval_requests} note="Approval requests"/>
