@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -27,7 +28,7 @@ class FounderConfigurationView(APIView):
         self._founder(request)
         divisions = list(Division.objects.order_by("name").values(
             "id", "code", "name", "legal_name", "address", "phone", "email",
-            "website", "gst_number", "logo_url", "is_active"
+            "website", "gst_number", "logo_url", "logo_file_id", "is_active"
         ))
         departments = list(Department.objects.select_related("division").order_by(
             "division__name", "name"
@@ -47,8 +48,7 @@ class FounderConfigurationView(APIView):
         ).order_by("display_name"):
             now = timezone.now()
             assignments = person.role_assignments.filter(valid_from__lte=now).filter(
-                __import__("django.db.models", fromlist=["Q"]).Q(valid_until__isnull=True)
-                | __import__("django.db.models", fromlist=["Q"]).Q(valid_until__gt=now)
+                Q(valid_until__isnull=True) | Q(valid_until__gt=now)
             ).select_related("role", "division", "department")
             staff.append({
                 "id": str(person.pk), "username": person.user.get_username(),
@@ -80,6 +80,12 @@ class FounderConfigurationView(APIView):
             for field in ("code", "name", "legal_name", "address", "phone", "email", "website", "gst_number", "logo_url", "is_active"):
                 if field in data:
                     setattr(obj, field, data[field])
+            if "logo_file_id" in data:
+                from .models import StoredFile
+                logo = get_object_or_404(StoredFile, pk=data["logo_file_id"], is_private=True)
+                if logo.uploaded_by_id != actor.pk or not logo.mime_type.startswith("image/"):
+                    raise ValidationError({"logo_file_id": "Select an image uploaded by your account."})
+                obj.logo_file = logo
             obj.full_clean()
             obj.save()
             self._audit(actor, obj, "updated" if before else "created", before,
