@@ -97,7 +97,7 @@ class CRMActionAPITests(TestCase):
             RolePermission.objects.create(role=role, permission=permission)
 
         Department.objects.create(division=self.division, name="Operations Options Department")
-        self.client.force_authenticate(user)
+        self.client.force_login(user)
         response = self.client.get("/api/crm-form-options/")
 
         self.assertEqual(response.status_code, 200, response.content)
