@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import OrderItem, Quotation, SalesOrder
+from .models import OrderAssignment, OrderItem, Quotation, SalesOrder
 
 
 class OrderItemReadSerializer(serializers.ModelSerializer):
@@ -22,8 +22,20 @@ class SalesOrderCreateItemSerializer(serializers.ModelSerializer):
         ]
 
 
+class OrderAssignmentReadSerializer(serializers.ModelSerializer):
+    staff_name = serializers.CharField(source="staff.display_name", read_only=True)
+    assigned_by_name = serializers.CharField(source="assigned_by.display_name", read_only=True)
+
+    class Meta:
+        model = OrderAssignment
+        fields = ["id", "staff", "staff_name", "assignment_type", "assigned_by",
+                  "assigned_by_name", "assigned_at", "unassigned_at"]
+        read_only_fields = fields
+
+
 class SalesOrderSerializer(serializers.ModelSerializer):
     items = OrderItemReadSerializer(many=True, read_only=True)
+    assignments = OrderAssignmentReadSerializer(many=True, read_only=True)
 
     class Meta:
         model = SalesOrder
@@ -33,7 +45,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             "installation_address", "subtotal", "discount_amount", "tax_amount",
             "grand_total", "advance_required", "advance_received", "balance_due",
             "approved_credit", "confirmed_at", "closed_at", "created_by",
-            "items", "created_at", "updated_at",
+            "items", "assignments", "created_at", "updated_at",
         ]
         read_only_fields = fields
 
