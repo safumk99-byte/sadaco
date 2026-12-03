@@ -174,6 +174,10 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         profile = active_staff_profile(request.user)
         if not is_founder(profile):
             raise PermissionDenied("Only the Founder may approve a credit exception.")
+        if order.status in {SalesOrder.Status.CLOSED, SalesOrder.Status.CANCELLED}:
+            raise APIValidationError({"status": "Credit exceptions cannot be approved for closed or cancelled orders."})
+        if order.balance_due <= 0:
+            raise APIValidationError({"balance_due": "A credit exception is unnecessary when no balance is due."})
         if order.approved_credit:
             raise APIValidationError({"approved_credit": "Credit exception is already approved."})
         reason = str(request.data.get("reason", "")).strip()
