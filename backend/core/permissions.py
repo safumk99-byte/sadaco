@@ -103,8 +103,6 @@ class IsFounderOrScopedDivisionMember(IsActiveStaff):
         if is_founder(profile):
             return True
         division_id = getattr(obj, "division_id", None)
-        if division_id is None and hasattr(obj, "quotation_id"):
-            division_id = obj.quotation.division_id
         if division_id is None and hasattr(obj, "enquiry"):
             division_id = obj.enquiry.division_id
         return bool(division_id and profile.divisions.filter(pk=division_id).exists())
