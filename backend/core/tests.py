@@ -228,7 +228,7 @@ class DomainModelTests(TestCase):
         )
         design = DesignRecord.objects.create(sales_order=order, title="DB guard artwork")
         approved_revision = DesignRevision.objects.create(
-            design_record=design, revision_number=1, status="pending", created_by=self.staff,
+            design_record=design, revision_number=1, status="submitted", created_by=self.staff,
         )
         unapproved_revision = DesignRevision.objects.create(
             design_record=design, revision_number=2, status="submitted", created_by=self.staff,
@@ -300,7 +300,7 @@ class DomainModelTests(TestCase):
         )
         design = DesignRecord.objects.create(sales_order=order, title="Division guard design")
         revision = DesignRevision.objects.create(
-            design_record=design, revision_number=1, status="pending", created_by=self.staff,
+            design_record=design, revision_number=1, status="submitted", created_by=self.staff,
         )
         manager_role = Role.objects.create(code="manager", name="Manager")
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
@@ -425,7 +425,7 @@ class DomainModelTests(TestCase):
             sales_order=order, title="Raw guard design", assigned_to=self.staff
         )
         revision = DesignRevision.objects.create(
-            design_record=design, revision_number=1, status="pending", created_by=self.staff,
+            design_record=design, revision_number=1, status="submitted", created_by=self.staff,
         )
         manager_role = Role.objects.create(code="manager", name="Manager")
         StaffRole.objects.create(staff=self.staff, role=manager_role, division=self.division)
@@ -486,7 +486,7 @@ class DomainModelTests(TestCase):
         )
         design = DesignRecord.objects.create(sales_order=order, title="Approved artwork")
         revision = DesignRevision.objects.create(
-            design_record=design, revision_number=1, status="pending",
+            design_record=design, revision_number=1, status="submitted",
             created_by=self.staff,
         )
         from .services import record_design_approval
@@ -521,7 +521,7 @@ class DomainModelTests(TestCase):
             )
 
         unlocked = DesignRevision.objects.create(
-            design_record=design, revision_number=2, status="pending",
+            design_record=design, revision_number=2, status="submitted",
             created_by=self.staff,
         )
         unlocked.files.add(stored_file)
@@ -569,7 +569,7 @@ class DomainModelTests(TestCase):
             )
 
         movable_revision = DesignRevision.objects.create(
-            design_record=design, revision_number=3, status="pending",
+            design_record=design, revision_number=3, status="submitted",
             created_by=self.staff,
         )
         movable_revision.files.add(replacement_file)
@@ -596,7 +596,7 @@ class DomainModelTests(TestCase):
                 locked_at=timezone.now(), created_by=self.staff,
             )
         revision = DesignRevision.objects.create(
-            design_record=design, revision_number=1, status="draft",
+            design_record=design, revision_number=1, status="submitted",
             created_by=self.staff,
         )
         revision.status = "approved"
