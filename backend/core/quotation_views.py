@@ -15,7 +15,10 @@ from .permissions import (
     HasConfiguredRolePermission, active_staff_profile, is_founder,
     permission_scope_division_ids, has_permission,
 )
-from .quotation_serializers import QuotationSerializer, QuotationItemSerializer
+from .quotation_serializers import (
+    QuotationSerializer, QuotationItemSerializer,
+    requires_special_discount_approval,
+)
 
 
 class QuotationViewSet(viewsets.ModelViewSet):
@@ -113,12 +116,7 @@ class QuotationViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Your role cannot manage quotations in this division.")
         target = request.data.get("status")
         if quotation.status == Quotation.Status.DRAFT and target == Quotation.Status.PENDING:
-            limit = quotation.division.manager_discount_limit_percentage
-            special_discount = (
-                not is_founder(quotation.prepared_by)
-                and quotation.discount_amount > 0
-                and (limit is None or quotation.subtotal <= 0 or quotation.discount_amount * 100 / quotation.subtotal > limit)
-            )
+            special_discount = requires_special_discount_approval(quotation)
             if special_discount and not str(request.data.get("reason", "")).strip():
                 raise serializers.ValidationError({"reason": "A reason is required when submitting a quotation above the configured manager discount limit."})
         allowed = {
@@ -128,8 +126,15 @@ class QuotationViewSet(viewsets.ModelViewSet):
         }
         if target not in allowed.get(quotation.status, set()):
             raise serializers.ValidationError({"status": "This quotation status transition is not allowed."})
-        if quotation.status == Quotation.Status.PENDING and not is_founder(profile):
-            raise PermissionDenied("Only the Founder may approve or reject a quotation awaiting approval.")
+        if (
+            quotation.status == Quotation.Status.PENDING
+            and target in {Quotation.Status.SENT, Quotation.Status.REJECTED}
+            and requires_special_discount_approval(quotation)
+            and not is_founder(profile)
+        ):
+            raise PermissionDenied(
+                "Only the Founder may approve or reject a quotation with a special discount."
+            )
         before = {"status": quotation.status, "approved_by_id": str(quotation.approved_by_id) if quotation.approved_by_id else None}
         quotation.status = target
         if target == Quotation.Status.SENT:
