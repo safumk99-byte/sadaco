@@ -45,6 +45,7 @@ class QuotationViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(division_id__in=division_ids)
         return queryset
 
+    @transaction.atomic
     def perform_create(self, serializer):
         profile = active_staff_profile(self.request.user)
         division_id = serializer.validated_data["division"].pk
@@ -76,6 +77,7 @@ class QuotationViewSet(viewsets.ModelViewSet):
                 },
             )
 
+    @transaction.atomic
     def perform_update(self, serializer):
         profile = active_staff_profile(self.request.user)
         quotation = self.get_object()
@@ -88,6 +90,24 @@ class QuotationViewSet(viewsets.ModelViewSet):
             "tax_amount": str(quotation.tax_amount) if quotation.tax_amount is not None else None,
             "total_amount": str(quotation.total_amount),
         }
+        items_were_replaced = "items" in serializer.validated_data
+        previous_items = [
+            {
+                "id": item.pk,
+                "data": {
+                    "quotation_id": str(item.quotation_id),
+                    "line_number": item.line_number,
+                    "description": item.description,
+                    "dimensions": item.dimensions,
+                    "quantity": str(item.quantity),
+                    "unit": item.unit,
+                    "unit_price": str(item.unit_price),
+                    "line_total": str(item.line_total),
+                    "image_file_id": str(item.image_file_id) if item.image_file_id else None,
+                },
+            }
+            for item in quotation.items.all()
+        ] if items_were_replaced else []
         quotation = serializer.save()
         AuditEvent.objects.create(
             actor=profile, entity_type="Quotation", entity_id=quotation.pk,
@@ -100,6 +120,29 @@ class QuotationViewSet(viewsets.ModelViewSet):
                 "total_amount": str(quotation.total_amount),
             },
         )
+        if items_were_replaced:
+            for old_item in previous_items:
+                AuditEvent.objects.create(
+                    actor=profile, entity_type="QuotationItem",
+                    entity_id=old_item["id"], action="deleted",
+                    before_data=old_item["data"],
+                )
+            for item in quotation.items.all():
+                AuditEvent.objects.create(
+                    actor=profile, entity_type="QuotationItem",
+                    entity_id=item.pk, action="created",
+                    after_data={
+                        "quotation_id": str(item.quotation_id),
+                        "line_number": item.line_number,
+                        "description": item.description,
+                        "dimensions": item.dimensions,
+                        "quantity": str(item.quantity),
+                        "unit": item.unit,
+                        "unit_price": str(item.unit_price),
+                        "line_total": str(item.line_total),
+                        "image_file_id": str(item.image_file_id) if item.image_file_id else None,
+                    },
+                )
 
     def destroy(self, request, *args, **kwargs):
         quotation = self.get_object()
