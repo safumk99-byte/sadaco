@@ -693,6 +693,28 @@ class PrivateFileDownloadView(APIView):
                     allowed = True
                     break
         if not allowed:
+            # Quotation assets are shared with staff who can access the
+            # quotation in the same division; uploader-only access breaks
+            # normal quotation review for other authorized staff.
+            logo_divisions = Division.objects.filter(logo_file=stored)
+            for division in logo_divisions:
+                if has_permission(profile, "quotation.view", division_id=division.pk) or has_permission(
+                    profile, "quotation.manage", division_id=division.pk
+                ):
+                    allowed = True
+                    break
+        if not allowed:
+            quotation_items = QuotationItem.objects.filter(
+                image_file=stored
+            ).select_related("quotation")
+            for item in quotation_items:
+                division_id = item.quotation.division_id
+                if has_permission(profile, "quotation.view", division_id=division_id) or has_permission(
+                    profile, "quotation.manage", division_id=division_id
+                ):
+                    allowed = True
+                    break
+        if not allowed:
             raise PermissionDenied("You do not have access to this private file.")
         try:
             handle = default_storage.open(stored.storage_key, "rb")
