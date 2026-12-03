@@ -244,7 +244,7 @@ class QuotationAPITests(TestCase):
         self.assertEqual(updated.status_code, 200, updated.data)
         update_event = AuditEvent.objects.filter(
             entity_type="QuotationItem", entity_id=item_id, action="updated"
-        ).latest("created_at")
+        ).latest("occurred_at")
         self.assertEqual(update_event.before_data["description"], "Custom sign board")
         self.assertEqual(update_event.after_data["description"], "Updated sign board")
         self.assertEqual(update_event.before_data["quantity"], "1.000")
@@ -255,7 +255,7 @@ class QuotationAPITests(TestCase):
         self.assertFalse(QuotationItem.objects.filter(pk=item_id).exists())
         delete_event = AuditEvent.objects.filter(
             entity_type="QuotationItem", entity_id=item_id, action="deleted"
-        ).latest("created_at")
+        ).latest("occurred_at")
         self.assertEqual(delete_event.before_data["description"], "Updated sign board")
         self.assertEqual(delete_event.before_data["quantity"], "2.000")
 
