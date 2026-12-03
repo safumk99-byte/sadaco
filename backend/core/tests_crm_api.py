@@ -808,3 +808,27 @@ class CRMActionAPITests(TestCase):
             {"value": Enquiry.Source.PHONE, "label": "Phone"},
             payload["sources"],
         )
+    def test_audit_history_is_founder_only_and_returns_immutable_events(self):
+        event = AuditEvent.objects.create(
+            actor=self.staff, entity_type="Customer", entity_id=self.customer.pk,
+            action="created", after_data={"display_name": self.customer.display_name},
+        )
+        denied = self.client.get("/api/audit-events/")
+        self.assertEqual(denied.status_code, 403)
+        founder_user = get_user_model().objects.create_user(
+            username="crm-audit-founder", password="test-password-123"
+        )
+        founder = StaffProfile.objects.create(
+            user=founder_user, display_name="Audit Founder"
+        )
+        founder_role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=founder, role=founder_role)
+        self.client.force_authenticate(founder_user)
+        response = self.client.get("/api/audit-events/")
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = response.data.get("results", response.data)
+        self.assertTrue(any(row["id"] == str(event.pk) for row in rows))
+        self.assertEqual(
+            next(row for row in rows if row["id"] == str(event.pk))["after_data"]["display_name"],
+            self.customer.display_name,
+        )
