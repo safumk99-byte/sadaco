@@ -20,9 +20,13 @@ export default function ProductionWorkspace({user,options,onError}) {
    const canCreate = user.is_founder || (user.permissions||[]).includes("production.jobcard.create");
    const requests = [api.get("/job-cards/"),api.get("/work-time/")];
    if(canCreate) requests.push(api.get("/sales-orders/"),api.get("/design-revisions/"),api.get("/design-records/"));
-   const result = await Promise.all(requests);
-   setJobs(rows(result[0]));setTimers(rows(result[1]));
-   setOrders(canCreate?rows(result[2]):[]);setRevisions(canCreate?rows(result[3]):[]);setDesignRecords(canCreate?rows(result[4]):[]);
+   const result = await Promise.allSettled(requests);
+   if(result[0].status!=="fulfilled") throw result[0].reason;
+   if(result[1].status!=="fulfilled") throw result[1].reason;
+   setJobs(rows(result[0].value));setTimers(rows(result[1].value));
+   setOrders(canCreate&&result[2]?.status==="fulfilled"?rows(result[2].value):[]);
+   setRevisions(canCreate&&result[3]?.status==="fulfilled"?rows(result[3].value):[]);
+   setDesignRecords(canCreate&&result[4]?.status==="fulfilled"?rows(result[4].value):[]);
   }catch(e){onError(e.message);setJobs([]);setOrders([]);setRevisions([]);setTimers([]);}
   finally{setLoading(false);}
  },[onError,user]);
