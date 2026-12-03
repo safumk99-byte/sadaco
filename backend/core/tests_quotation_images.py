@@ -7,7 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from .models import Customer, Division, Quotation, QuotationItem, Role, StaffProfile, StaffRole
+from .models import Customer, Division, Permission, Quotation, QuotationItem, Role, StaffProfile, StaffRole
 from .quotation_pdf import build_quotation_pdf
 
 
@@ -71,3 +71,57 @@ class QuotationImageTests(TestCase):
         )
         self.assertTrue(pdf.startswith(b"%PDF-"))
         self.assertGreater(len(pdf), 1000)
+
+
+class QuotationImageAccessTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        User = get_user_model()
+        founder_user = User.objects.create_user(username="image-access-founder", password="test-password-123")
+        self.founder = StaffProfile.objects.create(user=founder_user, display_name="Image Access Founder")
+        founder_role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=self.founder, role=founder_role)
+        self.division = Division.objects.create(code="image-access", name="Image Access")
+        self.customer = Customer.objects.create(customer_code="IMAGE-ACCESS-C1", display_name="Image Access Customer")
+        self.quotation = Quotation.objects.create(
+            quotation_number="QT-IMAGE-ACCESS-001", customer=self.customer,
+            division=self.division, prepared_by=self.founder,
+        )
+        self.item = QuotationItem.objects.create(
+            quotation=self.quotation, line_number=1, description="Product with image",
+            quantity="1.000", unit="piece", unit_price="100.00", line_total="100.00",
+        )
+        self.client.force_authenticate(founder_user)
+        upload = self.client.post("/api/files/upload/", {
+            "file": SimpleUploadedFile("shared-product.png", PNG_1PX, content_type="image/png"),
+            "context_type": "quotation_item_image", "context_id": str(self.item.pk),
+        }, format="multipart")
+        self.assertEqual(upload.status_code, 201, upload.data)
+        self.file_id = upload.data["id"]
+        self.storage_key = self.item.image_file.storage_key if self.item.image_file_id else None
+
+    def tearDown(self):
+        if self.storage_key:
+            default_storage.delete(self.storage_key)
+
+    def test_scoped_quotation_viewer_can_download_image_uploaded_by_another_staff_member(self):
+        User = get_user_model()
+        viewer_user = User.objects.create_user(username="image-access-viewer", password="test-password-123")
+        viewer = StaffProfile.objects.create(user=viewer_user, display_name="Quotation Viewer")
+        role = Role.objects.create(code="image-access-viewer", name="Quotation Viewer")
+        permission = Permission.objects.create(code="quotation.view", description="View quotations")
+        role.permissions.add(permission)
+        StaffRole.objects.create(staff=viewer, role=role, division=self.division)
+
+        self.client.force_authenticate(viewer_user)
+        response = self.client.get(f"/api/files/{self.file_id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+
+    def test_staff_without_quotation_scope_cannot_download_product_image(self):
+        User = get_user_model()
+        outsider_user = User.objects.create_user(username="image-access-outsider", password="test-password-123")
+        StaffProfile.objects.create(user=outsider_user, display_name="Unscoped Staff")
+        self.client.force_authenticate(outsider_user)
+        response = self.client.get(f"/api/files/{self.file_id}/")
+        self.assertEqual(response.status_code, 403)
