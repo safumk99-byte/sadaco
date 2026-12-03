@@ -279,3 +279,34 @@ class QuotationAPITests(TestCase):
         )
         self.assertEqual(update.status_code, 403, update.data)
         self.assertEqual(QuotationItem.objects.get(pk=item_id).description, "Custom sign board")
+
+    def test_nested_quotation_item_replacement_is_fully_audited(self):
+        create = self.client.post(
+            "/api/quotations/", self.create_payload("QT-NESTED-ITEM-AUDIT-001"), format="json"
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        quotation_id = create.data["id"]
+        old_item_id = create.data["items"][0]["id"]
+
+        replacement = self.create_payload("QT-NESTED-ITEM-AUDIT-001")["items"]
+        replacement[0]["description"] = "Revised sign board"
+        replacement[0]["quantity"] = "2.000"
+        updated = self.client.patch(
+            f"/api/quotations/{quotation_id}/",
+            {"items": replacement},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(len(updated.data["items"]), 1)
+        new_item_id = updated.data["items"][0]["id"]
+        self.assertNotEqual(new_item_id, old_item_id)
+
+        deleted_event = AuditEvent.objects.get(
+            entity_type="QuotationItem", entity_id=old_item_id, action="deleted"
+        )
+        self.assertEqual(deleted_event.before_data["description"], "Custom sign board")
+        created_event = AuditEvent.objects.get(
+            entity_type="QuotationItem", entity_id=new_item_id, action="created"
+        )
+        self.assertEqual(created_event.after_data["description"], "Revised sign board")
+        self.assertEqual(created_event.after_data["quantity"], "2.000")
