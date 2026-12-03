@@ -9,7 +9,7 @@ from .services import record_design_approval
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard, OrderAssignment, OrderStatusEvent, Permission, ProductionStage, Quotation,
     QuotationItem, Role, RolePermission, SalesOrder, StaffDivision,
-    StaffProfile, StaffRole,
+    StaffProfile, StaffRole, PaymentRecord,
 )
 
 
@@ -25,7 +25,7 @@ class SalesOrderAPITests(TestCase):
         StaffDivision.objects.create(staff=self.manager, division=self.division)
         role = Role.objects.create(code="order-api-manager", name="Order API Manager")
         StaffRole.objects.create(staff=self.manager, role=role, division=self.division)
-        for code in ("sales_order.view", "sales_order.manage", "sales_order.transition"):
+        for code in ("sales_order.view", "sales_order.manage", "sales_order.transition", "crm.customer.view"):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": f"Sales order test permission {code}"}
             )
@@ -124,6 +124,14 @@ class SalesOrderAPITests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="SalesOrder", entity_id=order_id, action="payment_recorded"
         ).exists())
+        records = PaymentRecord.objects.filter(sales_order_id=order_id).order_by("recorded_at")
+        self.assertEqual(list(records.values_list("payment_type", flat=True)), [
+            PaymentRecord.PaymentType.ADVANCE, PaymentRecord.PaymentType.PAYMENT,
+        ])
+        customer_history = self.client.get(f"/api/customers/{self.customer.pk}/")
+        self.assertEqual(customer_history.status_code, 200, customer_history.data)
+        self.assertEqual(len(customer_history.data["order_history"]), 1)
+        self.assertEqual(len(customer_history.data["order_history"][0]["payment_history"]), 2)
 
     def test_customer_approval_and_locked_design_are_required_for_production(self):
         create = self.client.post(
