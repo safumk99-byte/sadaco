@@ -13,7 +13,7 @@ from .models import (
 class QuotationAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.division = Division.objects.create(code="quote-test", name="Quotation Test")
+        self.division = Division.objects.create(code="quote-test", name="Quotation Test", manager_discount_limit_percentage=Decimal("10.00"))
         user_model = get_user_model()
         self.manager_user = user_model.objects.create_user(
             username="quotation-manager", password="test-password-123"
@@ -157,6 +157,42 @@ class QuotationAPITests(TestCase):
             format="json",
         )
         self.assertEqual(rejected.status_code, 403)
+
+    def test_discount_above_manager_limit_requires_reason_and_founder_approval(self):
+        payload = self.create_payload("QT-SPECIAL-001")
+        payload["discount_amount"] = "200.00"
+        create = self.client.post("/api/quotations/", payload, format="json")
+        self.assertEqual(create.status_code, 201, create.data)
+        self.assertTrue(create.data["requires_special_discount_approval"])
+        quotation_id = create.data["id"]
+
+        missing_reason = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.PENDING},
+            format="json",
+        )
+        self.assertEqual(missing_reason.status_code, 400, missing_reason.data)
+
+        pending = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.PENDING, "reason": "Customer requested an exceptional discount."},
+            format="json",
+        )
+        self.assertEqual(pending.status_code, 200, pending.data)
+        self.assertTrue(pending.data["requires_special_discount_approval"])
+
+        self.client.force_authenticate(self.founder_user)
+        sent = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.SENT, "reason": "Founder approved special discount."},
+            format="json",
+        )
+        self.assertEqual(sent.status_code, 200, sent.data)
+        self.assertEqual(sent.data["approved_by"], self.founder.pk)
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="Quotation", action="status_changed", entity_id=quotation_id,
+            reason="Founder approved special discount.",
+        ).exists())
 
     def test_manager_cannot_access_other_division_quotation(self):
         other_division = Division.objects.create(
