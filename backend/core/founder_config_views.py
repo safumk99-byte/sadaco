@@ -29,7 +29,7 @@ class FounderConfigurationView(APIView):
         self._founder(request)
         divisions = list(Division.objects.order_by("name").values(
             "id", "code", "name", "legal_name", "address", "phone", "email",
-            "website", "gst_number", "logo_url", "logo_file_id", "is_active"
+            "website", "gst_number", "advance_percentage", "logo_url", "logo_file_id", "is_active"
         ))
         departments = list(Department.objects.select_related("division").order_by(
             "division__name", "name"
@@ -78,7 +78,7 @@ class FounderConfigurationView(APIView):
         if action == "save_division":
             obj = get_object_or_404(Division, pk=data["id"]) if data.get("id") else Division()
             before = {"name": obj.name, "is_active": obj.is_active} if obj.pk else None
-            for field in ("code", "name", "legal_name", "address", "phone", "email", "website", "gst_number", "logo_url", "is_active"):
+            for field in ("code", "name", "legal_name", "address", "phone", "email", "website", "gst_number", "advance_percentage", "logo_url", "is_active"):
                 if field in data:
                     setattr(obj, field, data[field])
             if "logo_file_id" in data:
