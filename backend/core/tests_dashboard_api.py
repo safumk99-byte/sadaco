@@ -63,6 +63,7 @@ class FounderDashboardAPITests(TestCase):
             division=self.division,
             created_by=self.staff,
             order_date=today,
+            confirmed_at=timezone.now(),
             grand_total=Decimal("1250.00"),
             balance_due=Decimal("1250.00"),
         )
