@@ -56,7 +56,8 @@ class FounderConfigurationAPITests(TestCase):
         snapshot = self.client.get("/api/founder-configuration/")
         self.assertEqual(snapshot.status_code, 200)
         self.assertEqual(snapshot.data["divisions"][0]["name"], "Configuration Division")
-        self.assertEqual(snapshot.data["roles"][1]["permissions"][0]["code"], "config.design.read")
+        configured_role = next(row for row in snapshot.data["roles"] if row["code"] == "config-designer")
+        self.assertEqual(configured_role["permissions"][0]["code"], "config.design.read")
         self.assertTrue(AuditEvent.objects.filter(entity_type="StaffRole", action="role_assigned").exists())
 
         revoke = self.client.post("/api/founder-configuration/", {
