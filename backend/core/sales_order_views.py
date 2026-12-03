@@ -46,13 +46,22 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Your role cannot create sales orders in this division.")
 
         total = quotation.total_amount
-        required_advance = (total * Decimal("0.50")).quantize(Decimal("0.01"))
+        advance_percentage = quotation.division.advance_percentage
+        if advance_percentage is None:
+            raise APIValidationError({
+                "advance_percentage": "Configure the division advance percentage in Founder Configuration before creating a sales order."
+            })
+        required_advance = (total * advance_percentage / Decimal("100")).quantize(Decimal("0.01"))
+        initial_status = (
+            SalesOrder.Status.ADVANCE_PENDING
+            if required_advance > 0 else SalesOrder.Status.DESIGN
+        )
         order = SalesOrder.objects.create(
             order_number=serializer.validated_data["order_number"],
             customer=quotation.customer,
             division=quotation.division,
             quotation=quotation,
-            status=SalesOrder.Status.ADVANCE_PENDING,
+            status=initial_status,
             order_date=serializer.validated_data.get("order_date") or timezone.localdate(),
             delivery_due_date=serializer.validated_data.get("delivery_due_date"),
             installation_required=serializer.validated_data.get("installation_required", False),
