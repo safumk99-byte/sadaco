@@ -112,6 +112,15 @@ class QuotationViewSet(viewsets.ModelViewSet):
         if not has_permission(profile, "quotation.manage", division_id=quotation.division_id):
             raise PermissionDenied("Your role cannot manage quotations in this division.")
         target = request.data.get("status")
+        if quotation.status == Quotation.Status.DRAFT and target == Quotation.Status.PENDING:
+            limit = quotation.division.manager_discount_limit_percentage
+            special_discount = (
+                not is_founder(quotation.prepared_by)
+                and quotation.discount_amount > 0
+                and (limit is None or quotation.subtotal <= 0 or quotation.discount_amount * 100 / quotation.subtotal > limit)
+            )
+            if special_discount and not str(request.data.get("reason", "")).strip():
+                raise serializers.ValidationError({"reason": "A reason is required when submitting a quotation above the configured manager discount limit."})
         allowed = {
             Quotation.Status.DRAFT: {Quotation.Status.PENDING},
             Quotation.Status.PENDING: {Quotation.Status.SENT, Quotation.Status.REJECTED},
