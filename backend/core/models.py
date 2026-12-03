@@ -980,14 +980,14 @@ class DesignApproval(UUIDModel):
             errors["design_revision"] = "No further approvals can be added after a design revision is locked."
         if self.design_revision_id and self.reviewed_by_id:
             actor = self.reviewed_by
-            from .permissions import has_active_role, is_founder
+            from .permissions import has_permission, is_founder
 
             division_id = self.design_revision.design_record.sales_order.division_id
             if actor.employment_status != "active" or not (
                 is_founder(actor)
-                or has_active_role(actor, "manager", division_id=division_id)
+                or has_permission(actor, "design.manage", division_id=division_id)
             ):
-                errors["reviewed_by"] = "Only an active Manager or global Founder/Super Admin may record design approval."
+                errors["reviewed_by"] = "Only active staff with design management permission may record design approval."
             if self.reviewer_type == "manager" and self.decision == "approved":
                 latest_customer_approval = self.design_revision.approvals.filter(
                     reviewer_type="customer"
@@ -1317,10 +1317,10 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
 
     def clean(self):
         errors = {}
-        if self.job_card_id and self.staff_id and not staff_has_division_membership(
+        if self.job_card_id and self.staff_id and not staff_has_division_access(
             self.staff_id, self.job_card.division_id
         ):
-            errors["staff"] = "Employee must belong to the job card division."
+            errors["staff"] = "Employee must belong to the job card division or hold a global Founder/Super Admin role."
         if self.production_stage_id and self.job_card_id:
             if self.production_stage.job_card_id != self.job_card_id:
                 errors["production_stage"] = "Stage must belong to the selected job card."
