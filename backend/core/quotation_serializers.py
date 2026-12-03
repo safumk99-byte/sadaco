@@ -1,11 +1,21 @@
+from decimal import Decimal, ROUND_HALF_UP
+
+from django.db import transaction
 from rest_framework import serializers
 
 from .models import Quotation, QuotationItem
 from .permissions import active_staff_profile, is_founder
 
+CENT = Decimal("0.01")
+
+
+def _money(value):
+    return Decimal(value or 0).quantize(CENT, rounding=ROUND_HALF_UP)
+
 
 class QuotationItemSerializer(serializers.ModelSerializer):
     quotation = serializers.PrimaryKeyRelatedField(queryset=Quotation.objects.all(), required=False, write_only=True)
+    line_total = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
 
     class Meta:
         model = QuotationItem
@@ -14,7 +24,7 @@ class QuotationItemSerializer(serializers.ModelSerializer):
             "material_cost", "labour_cost", "machine_cost", "finishing_cost",
             "packing_cost", "delivery_installation_cost", "unit_price", "line_total",
         ]
-        read_only_fields = ["id"]
+        read_only_fields = ["id", "line_total"]
 
     def validate(self, attrs):
         quotation = attrs.get("quotation") or self.context.get("quotation") or getattr(self.instance, "quotation", None)
@@ -25,21 +35,28 @@ class QuotationItemSerializer(serializers.ModelSerializer):
         quantity = attrs.get("quantity", getattr(self.instance, "quantity", None) if self.instance else None)
         if quantity is not None and quantity <= 0:
             raise serializers.ValidationError({"quantity": "Quantity must be greater than zero."})
-        for field in ("unit_price", "line_total"):
+        for field in ("unit_price", "material_cost", "labour_cost", "machine_cost", "finishing_cost", "packing_cost", "delivery_installation_cost"):
             value = attrs.get(field, getattr(self.instance, field, None) if self.instance else None)
             if value is not None and value < 0:
                 raise serializers.ValidationError({field: "Amount cannot be negative."})
-        for field in (
-            "material_cost", "labour_cost", "machine_cost", "finishing_cost",
-            "packing_cost", "delivery_installation_cost",
-        ):
-            value = attrs.get(field)
-            if value is not None and value < 0:
-                raise serializers.ValidationError({field: "Cost cannot be negative."})
         return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("quotation", None)
+        validated_data["line_total"] = _money(validated_data["quantity"] * validated_data["unit_price"])
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        validated_data.pop("quotation", None)
+        quantity = validated_data.get("quantity", instance.quantity)
+        unit_price = validated_data.get("unit_price", instance.unit_price)
+        validated_data["line_total"] = _money(quantity * unit_price)
+        return super().update(instance, validated_data)
 
 
 class QuotationNestedItemSerializer(serializers.ModelSerializer):
+    line_total = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+
     class Meta:
         model = QuotationItem
         fields = [
@@ -47,11 +64,22 @@ class QuotationNestedItemSerializer(serializers.ModelSerializer):
             "material_cost", "labour_cost", "machine_cost", "finishing_cost",
             "packing_cost", "delivery_installation_cost", "unit_price", "line_total",
         ]
-        read_only_fields = ["id"]
+        read_only_fields = ["id", "line_total"]
+
+    def validate(self, attrs):
+        if attrs.get("quantity", Decimal("1")) <= 0:
+            raise serializers.ValidationError({"quantity": "Quantity must be greater than zero."})
+        for field in ("unit_price", "material_cost", "labour_cost", "machine_cost", "finishing_cost", "packing_cost", "delivery_installation_cost"):
+            if attrs.get(field) is not None and attrs[field] < 0:
+                raise serializers.ValidationError({field: "Amount cannot be negative."})
+        return attrs
 
 
 class QuotationSerializer(serializers.ModelSerializer):
     items = QuotationNestedItemSerializer(many=True, required=False)
+    subtotal = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    tax_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    total_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
 
     class Meta:
         model = Quotation
@@ -62,8 +90,8 @@ class QuotationSerializer(serializers.ModelSerializer):
             "prepared_by", "approved_by", "approved_at", "items", "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "status", "prepared_by", "approved_by", "approved_at",
-            "created_at", "updated_at",
+            "id", "status", "subtotal", "tax_amount", "total_amount",
+            "prepared_by", "approved_by", "approved_at", "created_at", "updated_at",
         ]
 
     def validate(self, attrs):
@@ -73,10 +101,7 @@ class QuotationSerializer(serializers.ModelSerializer):
         enquiry = attrs.get("enquiry", getattr(self.instance, "enquiry", None))
         if self.instance and self.instance.status != Quotation.Status.DRAFT:
             raise serializers.ValidationError("Only Draft quotations can be edited.")
-        if self.instance and (
-            (division and division.pk != self.instance.division_id)
-            or (customer and customer.pk != self.instance.customer_id)
-        ):
+        if self.instance and ((division and division.pk != self.instance.division_id) or (customer and customer.pk != self.instance.customer_id)):
             raise serializers.ValidationError("Quotation division and customer cannot be changed.")
         if enquiry and division and enquiry.division_id != division.pk:
             raise serializers.ValidationError({"enquiry": "Enquiry must belong to the quotation division."})
@@ -89,23 +114,42 @@ class QuotationSerializer(serializers.ModelSerializer):
             line_numbers = [item["line_number"] for item in items_data]
             if len(line_numbers) != len(set(line_numbers)):
                 raise serializers.ValidationError({"items": "Quotation item line numbers must be unique."})
-        for field in ("subtotal", "discount_amount", "total_amount", "tax_amount"):
-            value = attrs.get(field, getattr(self.instance, field, None) if self.instance else None)
-            if value is not None and value < 0:
-                raise serializers.ValidationError({field: "Amount cannot be negative."})
+        discount = attrs.get("discount_amount", getattr(self.instance, "discount_amount", Decimal("0.00")) if self.instance else Decimal("0.00"))
         tax_rate = attrs.get("tax_rate", getattr(self.instance, "tax_rate", None) if self.instance else None)
+        if discount is not None and discount < 0:
+            raise serializers.ValidationError({"discount_amount": "Discount cannot be negative."})
         if tax_rate is not None and tax_rate < 0:
             raise serializers.ValidationError({"tax_rate": "Tax rate cannot be negative."})
         return attrs
 
+    def _recalculate(self, quotation):
+        items = list(quotation.items.all())
+        subtotal = sum((_money(item.quantity * item.unit_price) for item in items), Decimal("0.00"))
+        discount = _money(quotation.discount_amount)
+        if discount > subtotal:
+            raise serializers.ValidationError({"discount_amount": "Discount cannot exceed the quotation subtotal."})
+        taxable = subtotal - discount
+        tax = _money(taxable * quotation.tax_rate / Decimal("100")) if quotation.tax_rate is not None else Decimal("0.00")
+        quotation.subtotal = subtotal
+        quotation.tax_amount = tax
+        quotation.total_amount = taxable + tax
+        quotation.save(update_fields=["subtotal", "tax_amount", "total_amount", "updated_at"])
+
+    @transaction.atomic
     def create(self, validated_data):
         items_data = validated_data.pop("items", [])
         profile = active_staff_profile(self.context["request"].user)
         quotation = Quotation.objects.create(prepared_by=profile, **validated_data)
         for item in items_data:
-            QuotationItem.objects.create(quotation=quotation, **item)
+            QuotationItem.objects.create(
+                quotation=quotation,
+                line_total=_money(item["quantity"] * item["unit_price"]),
+                **item,
+            )
+        self._recalculate(quotation)
         return quotation
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         items_data = validated_data.pop("items", None)
         for key, value in validated_data.items():
@@ -114,5 +158,10 @@ class QuotationSerializer(serializers.ModelSerializer):
         if items_data is not None:
             instance.items.all().delete()
             for item in items_data:
-                QuotationItem.objects.create(quotation=instance, **item)
+                QuotationItem.objects.create(
+                    quotation=instance,
+                    line_total=_money(item["quantity"] * item["unit_price"]),
+                    **item,
+                )
+        self._recalculate(instance)
         return instance
