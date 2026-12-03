@@ -107,6 +107,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def assign_staff(self, request, pk=None):
         order = self.get_object()
+        order = SalesOrder.objects.select_for_update().get(pk=order.pk)
         profile = active_staff_profile(request.user)
         if not has_permission(profile, "sales_order.manage", division_id=order.division_id):
             raise PermissionDenied("Your role cannot assign staff to orders in this division.")
