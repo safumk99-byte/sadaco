@@ -59,6 +59,22 @@ class QuotationViewSet(viewsets.ModelViewSet):
                         "division_id": str(quotation.division_id),
                         "total_amount": str(quotation.total_amount)},
         )
+        for item in quotation.items.all():
+            AuditEvent.objects.create(
+                actor=profile, entity_type="QuotationItem", entity_id=item.pk,
+                action="created",
+                after_data={
+                    "quotation_id": str(item.quotation_id),
+                    "line_number": item.line_number,
+                    "description": item.description,
+                    "dimensions": item.dimensions,
+                    "quantity": str(item.quantity),
+                    "unit": item.unit,
+                    "unit_price": str(item.unit_price),
+                    "line_total": str(item.line_total),
+                    "image_file_id": str(item.image_file_id) if item.image_file_id else None,
+                },
+            )
 
     def perform_update(self, serializer):
         profile = active_staff_profile(self.request.user)
