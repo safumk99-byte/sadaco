@@ -1,19 +1,54 @@
 from rest_framework import serializers
 
-from .models import Customer, CustomerCommunication, DesignApproval, DesignRevision, Enquiry, FollowUp, StoredFile
+from .models import Customer, CustomerCommunication, DesignApproval, DesignRevision, Enquiry, FollowUp, PaymentRecord, SalesOrder, StoredFile
 from .models import staff_has_division_membership
 from .permissions import active_staff_profile, is_founder
 
 
+class CustomerPaymentReadSerializer(serializers.ModelSerializer):
+    recorded_by_name = serializers.CharField(source="recorded_by.display_name", read_only=True)
+
+    class Meta:
+        model = PaymentRecord
+        fields = ["id", "payment_type", "amount", "recorded_at", "recorded_by_name", "notes"]
+        read_only_fields = fields
+
+
+class CustomerOrderHistorySerializer(serializers.ModelSerializer):
+    division_name = serializers.CharField(source="division.name", read_only=True)
+    quotation_number = serializers.CharField(source="quotation.quotation_number", read_only=True, allow_null=True)
+    payment_history = CustomerPaymentReadSerializer(source="payment_records", many=True, read_only=True)
+
+    class Meta:
+        model = SalesOrder
+        fields = ["id", "order_number", "division", "division_name", "quotation_number",
+                  "order_date", "status", "grand_total", "advance_received", "balance_due",
+                  "payment_history"]
+        read_only_fields = fields
+
+
 class CustomerSerializer(serializers.ModelSerializer):
+    order_history = serializers.SerializerMethodField()
+
+    def get_order_history(self, obj):
+        from .permissions import permission_scope_division_ids
+        profile = active_staff_profile(self.context["request"].user)
+        division_ids = permission_scope_division_ids(profile, "crm.customer.view")
+        orders = obj.orders.select_related("division", "quotation").prefetch_related(
+            "payment_records__recorded_by"
+        )
+        if division_ids is not None:
+            orders = orders.filter(division_id__in=division_ids)
+        return CustomerOrderHistorySerializer(orders.order_by("-order_date", "-created_at"), many=True).data
+
     class Meta:
         model = Customer
         fields = [
             "id", "customer_code", "display_name", "mobile", "whatsapp_mobile",
             "email", "address", "location", "customer_type", "notes", "is_active",
-            "created_at", "updated_at",
+            "created_at", "updated_at", "order_history",
         ]
-        read_only_fields = ["id", "mobile_normalized", "created_at", "updated_at"]
+        read_only_fields = ["id", "mobile_normalized", "created_at", "updated_at", "order_history"]
 
     def validate(self, attrs):
         mobile = attrs.get("mobile", getattr(self.instance, "mobile", ""))
