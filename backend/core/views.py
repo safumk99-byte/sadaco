@@ -9,7 +9,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied
 
-from .models import AuditEvent, Customer, CustomerCommunication, DesignRecord, DesignRevision, Enquiry, FollowUp, StaffProfile
+from .models import AuditEvent, Customer, CustomerCommunication, Department, DesignRecord, DesignRevision, Enquiry, FollowUp, StaffProfile
 from .permissions import (HasConfiguredRolePermission, IsActiveStaff, IsFounderOrScopedDivisionMember, active_role_division_ids, active_staff_profile, is_founder, permission_scope_division_ids, has_permission, has_active_role)
 from .serializers import (
     CustomerSerializer, CustomerCommunicationSerializer, DesignApprovalReadSerializer, DesignApprovalSubmissionSerializer,
@@ -104,8 +104,18 @@ def crm_form_options(request):
         if has_permission(profile, "crm.followup.create", division_id=item.division_id)
         or has_permission(profile, "crm.communication.create", division_id=item.division_id)
     ]
+    production_departments = Department.objects.select_related("division").filter(
+        is_active=True, division__is_active=True
+    )
+    production_departments = [
+        {"id": str(item.pk), "name": item.name, "division_id": str(item.division_id)}
+        for item in production_departments.order_by("division__name", "name")
+        if has_permission(profile, "production.jobcard.create", division_id=item.division_id)
+    ]
+
     return JsonResponse({
         "divisions": divisions,
+        "departments": production_departments,
         "customers": customers,
         "staff": staff,
         "enquiries": enquiries,
