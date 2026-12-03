@@ -67,22 +67,37 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
     try { await api.post(`/design-records/${record.id}/status/`,{status});await load(); }
     catch(e){onError(e.message);}
   }
+  async function refreshSelectedRevisions(recordId) {
+    const latest = list(await api.get("/design-revisions/"));
+    setRevisions(latest);
+    setSelected(current => current && current.id === recordId
+      ? {...current, revisions: latest.filter(item => item.design_record === recordId)}
+      : current);
+  }
   async function createRevision(e) {
     e.preventDefault(); if(!selected)return;setSaving(true);
     try {
       let dimensions=null;
       if (revisionForm.dimensions.trim()) { try { dimensions=JSON.parse(revisionForm.dimensions); } catch { throw new Error("Dimensions must be valid JSON."); } }
       await api.post("/design-revisions/",{design_record:selected.id,dimensions,change_summary:revisionForm.change_summary});
-      setRevisionForm({dimensions:"",change_summary:""});await load();
+      setRevisionForm({dimensions:"",change_summary:""});
+      await load();
+      await refreshSelectedRevisions(selected.id);
     } catch(e){onError(e.message);} finally{setSaving(false);}
   }
   async function submitRevision(revision) {
-    try { await api.post(`/design-revisions/${revision.id}/submit/`,{});await load(); if(selected) setSelected({...selected,revisions:revisions.filter(x=>x.design_record===selected.id)}); }
-    catch(e){onError(e.message);}
+    try {
+      await api.post(`/design-revisions/${revision.id}/submit/`,{});
+      await load();
+      await refreshSelectedRevisions(revision.design_record);
+    } catch(e){onError(e.message);}
   }
   async function approveRevision(revision) {
-    try { await api.post(`/design-revisions/${revision.id}/approval/`,approvalForm);await load(); }
-    catch(e){onError(e.message);}
+    try {
+      await api.post(`/design-revisions/${revision.id}/approval/`,approvalForm);
+      await load();
+      await refreshSelectedRevisions(revision.design_record);
+    } catch(e){onError(e.message);}
   }
   async function createTask(e) {
     e.preventDefault();setSaving(true);
@@ -137,7 +152,7 @@ export default function OperationsWorkspace({ page, user, options, onError }) {
     {taskDetails && page==="tasks" && <div className="panel create-form"><div className="panel-head"><div><h3>{taskDetails.task_number} — Task history</h3><p className="muted">{taskDetails.title} · {taskDetails.assigned_to_name||"Unassigned"}</p></div><button className="icon-button" onClick={()=>setTaskDetails(null)}>×</button></div><p>{taskDetails.description||"No additional instructions."}</p><div className="stage-list">{(taskDetails.updates||[]).map(u=><div className="revision-row" key={u.id}><div><strong>{statusLabel(u.update_type)}</strong><small className="muted block">{u.reported_by_name} · {dateLabel(u.recorded_at)}</small><p>{u.note||"No note provided"}</p></div><span>{u.evidence_file?`Evidence: ${u.evidence_file}`:"No evidence attached"}</span></div>)}</div></div>}\n    {selected && page==="designs" && <div className="panel create-form">
       <div className="panel-head"><div><h3>{selected.title} — Revisions</h3><p className="muted">Approved revisions are locked by the server workflow.</p></div><button className="icon-button" onClick={()=>setSelected(null)}>×</button></div>
       <form onSubmit={createRevision}><div className="form-grid"><label>Dimensions (JSON)<input value={revisionForm.dimensions} placeholder='{"width":0,"height":0}' onChange={e=>setRevisionForm({...revisionForm,dimensions:e.target.value})}/></label><label>Change summary<input value={revisionForm.change_summary} onChange={e=>setRevisionForm({...revisionForm,change_summary:e.target.value})}/></label></div><button className="primary" disabled={saving}>Create revision</button></form>
-      {(selected.revisions||[]).map(rev=><div className="revision-row" key={rev.id}><div><strong>Revision {rev.revision_number}</strong><span className={`status status-${rev.status}`}>{statusLabel(rev.status)}</span><small className="muted block">{rev.change_summary||"No change summary"}</small></div><div className="inline-actions">{rev.status!=="submitted"&&rev.status!=="approved"&&<button className="secondary" onClick={()=>submitRevision(rev)}>Submit</button>}{!rev.locked_at&&<><select value={approvalForm.reviewer_type} onChange={e=>setApprovalForm({...approvalForm,reviewer_type:e.target.value})}><option value="customer">Customer</option><option value="manager">Manager</option></select><select value={approvalForm.decision} onChange={e=>setApprovalForm({...approvalForm,decision:e.target.value})}><option value="approved">Approved</option><option value="revision_required">Revision required</option></select><input placeholder="Approval comments" value={approvalForm.comments} onChange={e=>setApprovalForm({...approvalForm,comments:e.target.value})}/><button className="secondary" onClick={()=>approveRevision(rev)}>Record decision</button></>}</div></div>)}
+      {(selected.revisions||[]).map(rev=><div className="revision-row" key={rev.id}><div><strong>Revision {rev.revision_number}</strong><span className={`status status-${rev.status}`}>{statusLabel(rev.status)}</span><small className="muted block">{rev.change_summary||"No change summary"}</small></div><div className="inline-actions">{rev.status!=="submitted"&&rev.status!=="approved"&&<button className="secondary" onClick={()=>submitRevision(rev)}>Submit</button>}{!rev.locked_at&&(user.is_founder||(user.permissions||[]).includes("design.manage"))&&<><select value={approvalForm.reviewer_type} onChange={e=>setApprovalForm({...approvalForm,reviewer_type:e.target.value})}><option value="customer">Customer</option><option value="manager">Manager</option></select><select value={approvalForm.decision} onChange={e=>setApprovalForm({...approvalForm,decision:e.target.value})}><option value="approved">Approved</option><option value="revision_required">Revision required</option></select><input placeholder="Approval comments" value={approvalForm.comments} onChange={e=>setApprovalForm({...approvalForm,comments:e.target.value})}/><button className="secondary" onClick={()=>approveRevision(rev)}>Record decision</button></>}</div></div>)}
     </div>}
   </div>;
 }
