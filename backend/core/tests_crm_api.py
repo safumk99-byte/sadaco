@@ -102,15 +102,15 @@ class CRMActionAPITests(TestCase):
 
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(
-            [row["id"] for row in response.data["divisions"]],
+            [row["id"] for row in response.json()["divisions"]],
             [str(self.division.pk)],
         )
         self.assertEqual(
-            [row["id"] for row in response.data["staff"]],
+            [row["id"] for row in response.json()["staff"]],
             [str(staff.pk)],
         )
         self.assertEqual(
-            [row["division_id"] for row in response.data["departments"]],
+            [row["division_id"] for row in response.json()["departments"]],
             [str(self.division.pk)],
         )
 
