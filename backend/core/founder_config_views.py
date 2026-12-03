@@ -1,4 +1,5 @@
-from django.db import transaction
+from django.db import transaction, IntegrityError
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -86,8 +87,7 @@ class FounderConfigurationView(APIView):
                 if logo.uploaded_by_id != actor.pk or not logo.mime_type.startswith("image/"):
                     raise ValidationError({"logo_file_id": "Select an image uploaded by your account."})
                 obj.logo_file = logo
-            obj.full_clean()
-            obj.save()
+            self._save(obj)
             self._audit(actor, obj, "updated" if before else "created", before,
                         {"code": obj.code, "name": obj.name, "is_active": obj.is_active})
         elif action == "save_department":
@@ -96,7 +96,7 @@ class FounderConfigurationView(APIView):
             for field in ("division_id", "name", "description", "is_active"):
                 if field in data:
                     setattr(obj, field, data[field])
-            obj.save()
+            self._save(obj)
             self._audit(actor, obj, "updated" if before else "created", before,
                         {"name": obj.name, "division_id": str(obj.division_id), "is_active": obj.is_active})
         elif action == "save_role":
@@ -105,8 +105,7 @@ class FounderConfigurationView(APIView):
             for field in ("code", "name", "description"):
                 if field in data:
                     setattr(obj, field, data[field])
-            obj.full_clean()
-            obj.save()
+            self._save(obj)
             self._audit(actor, obj, "updated" if before else "created", before,
                         {"code": obj.code, "name": obj.name})
         elif action == "set_role_permissions":
@@ -135,7 +134,12 @@ class FounderConfigurationView(APIView):
             assignment = StaffRole(
                 staff=staff, role=role, division=division, department=department, granted_by=actor
             )
-            assignment.save()
+            if StaffRole.objects.filter(
+                staff=staff, role=role, division=division, department=department,
+                valid_until__isnull=True,
+            ).exists():
+                raise ValidationError({"role_id": "This active role is already assigned in the selected scope."})
+            self._save(assignment)
             self._audit(actor, assignment, "role_assigned", None, {
                 "staff_id": str(staff.pk), "role": role.code,
                 "division_id": str(division.pk) if division else None,
@@ -194,6 +198,15 @@ class FounderConfigurationView(APIView):
         else:
             raise ValidationError({"action": "Unsupported configuration action."})
         return Response({"saved": True}, status=status.HTTP_200_OK)
+
+    @staticmethod
+    def _save(obj):
+        try:
+            obj.save()
+        except DjangoValidationError as exc:
+            raise ValidationError(getattr(exc, "message_dict", exc.messages)) from exc
+        except IntegrityError as exc:
+            raise ValidationError("This configuration conflicts with an existing record.") from exc
 
     @staticmethod
     def _audit(actor, obj, action, before, after):
