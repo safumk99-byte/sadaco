@@ -503,6 +503,40 @@ class ProductionAPITests(TestCase):
         stored = StoredFile.objects.get(pk=file_id)
         default_storage.delete(stored.storage_key)
 
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_private_upload_rejects_empty_and_mismatched_file_content(self):
+        task_response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-UPLOAD-VALIDATE-001",
+                "division": str(self.division.pk),
+                "assigned_to": str(self.staff.pk),
+                "title": "Validate uploaded content",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(task_response.status_code, 201, task_response.data)
+        self.client.force_authenticate(self.staff.user)
+        task_id = task_response.data["id"]
+
+        empty = self.client.post(
+            "/api/files/upload/",
+            {"file": SimpleUploadedFile("empty.pdf", b"", content_type="application/pdf"),
+             "context_type": "task", "context_id": task_id},
+            format="multipart",
+        )
+        self.assertEqual(empty.status_code, 400)
+
+        mismatched = self.client.post(
+            "/api/files/upload/",
+            {"file": SimpleUploadedFile("fake.png", b"%PDF-1.7 not a PNG", content_type="image/png"),
+             "context_type": "task", "context_id": task_id},
+            format="multipart",
+        )
+        self.assertEqual(mismatched.status_code, 400)
+        self.assertFalse(StoredFile.objects.filter(original_name__in=["empty.pdf", "fake.png"]).exists())
+
     def test_employee_cannot_create_task_or_report_on_another_employee_task(self):
         response = self.client.post(
             "/api/staff-tasks/",
