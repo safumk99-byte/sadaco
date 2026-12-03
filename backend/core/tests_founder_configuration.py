@@ -60,6 +60,19 @@ class FounderConfigurationAPITests(TestCase):
         self.assertEqual(configured_role["permissions"][0]["code"], "config.design.read")
         self.assertTrue(AuditEvent.objects.filter(entity_type="StaffRole", action="role_assigned").exists())
 
+        division_assignment = self.client.post("/api/founder-configuration/", {
+            "action": "assign_division", "staff_id": str(self.staff.pk),
+            "division_id": str(division.pk),
+        }, format="json")
+        self.assertEqual(division_assignment.status_code, 200, division_assignment.data)
+        department_assignment = self.client.post("/api/founder-configuration/", {
+            "action": "assign_department", "staff_id": str(self.staff.pk),
+            "department_id": str(department.pk), "is_primary": True,
+        }, format="json")
+        self.assertEqual(department_assignment.status_code, 200, department_assignment.data)
+        self.assertTrue(self.staff.divisions.filter(pk=division.pk).exists())
+        self.assertTrue(self.staff.departments.filter(pk=department.pk, staffdepartment__is_primary=True).exists())
+
         revoke = self.client.post("/api/founder-configuration/", {
             "action": "revoke_role", "assignment_id": str(assignment.pk),
         }, format="json")
