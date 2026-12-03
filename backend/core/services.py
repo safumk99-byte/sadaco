@@ -100,8 +100,10 @@ def record_design_approval(*, revision_id, reviewer_type, decision, actor, comme
     division_id = revision.design_record.sales_order.division_id
     if not actor or actor.employment_status != "active":
         raise ValidationError("An active staff member is required to record design approval.")
-    if not (is_founder(actor) or has_active_role(actor, "manager", division_id=division_id)):
-        raise ValidationError("Only the Manager or Founder can record design approval.")
+    if not (is_founder(actor) or has_permission(
+        actor, "design.manage", division_id=division_id
+    )):
+        raise ValidationError("Design approval requires the configured design management permission.")
     if revision.locked_at is not None:
         raise ValidationError("This design revision is already approved and locked.")
     if revision.status != "submitted":
