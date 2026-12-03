@@ -28,6 +28,7 @@ async function request(path, options = {}) {
 export const api = {
   get: (path) => request(path),
   post: (path, body) => request(path, { method: "POST", body: JSON.stringify(body) }),
+  upload: (path, formData) => request(path, { method: "POST", body: formData }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
   download: async (path, filename) => {
     const headers = new Headers({ Accept: "application/pdf" });
