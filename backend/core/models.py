@@ -547,6 +547,21 @@ class SalesOrder(UUIDModel, TimeStampedModel):
         super().save(*args, **kwargs)
 
 
+class PaymentRecordQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Payment records are immutable.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Payment records are immutable.")
+
+    def delete(self):
+        raise ValidationError("Payment records cannot be deleted.")
+
+
+class PaymentRecordManager(models.Manager.from_queryset(PaymentRecordQuerySet)):
+    pass
+
+
 class PaymentRecord(UUIDModel):
     class PaymentType(models.TextChoices):
         ADVANCE = "advance", "Advance"
@@ -558,6 +573,8 @@ class PaymentRecord(UUIDModel):
     recorded_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT)
     recorded_at = models.DateTimeField(default=timezone.now)
     notes = models.TextField(blank=True)
+
+    objects = PaymentRecordManager()
 
     class Meta:
         ordering = ["-recorded_at", "-id"]
@@ -572,8 +589,13 @@ class PaymentRecord(UUIDModel):
             raise ValidationError({"recorded_by": "Payment recorder must belong to the order division or hold a global Founder/Super Admin role."})
 
     def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Payment records are immutable.")
         self.full_clean()
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Payment records cannot be deleted.")
 
 
 class OrderItem(UUIDModel):
