@@ -18,7 +18,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError as APIVa
 from rest_framework.response import Response
 
 from .models import (
-    AuditEvent, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate,
+    AuditEvent, Division, QuotationItem, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate,
     DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
@@ -563,11 +563,15 @@ class PrivateFileUploadView(APIView):
         if extension not in self.allowed_extensions:
             raise APIValidationError({"file": "This file type is not supported for SADACO attachments."})
         self._validate_file_content(uploaded, extension)
-        if not context_id or context_type not in {"task", "production_stage", "design_revision"}:
-            raise APIValidationError({"context": "Select a task, production stage or design revision."})
+        if not context_id or context_type not in {"task", "production_stage", "design_revision", "division_logo", "quotation_item_image"}:
+            raise APIValidationError({"context": "Select a valid attachment destination."})
+        if context_type in {"division_logo", "quotation_item_image"} and extension not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp"}:
+            raise APIValidationError({"file": "Only supported image formats can be used for logos and quotation product images."})
 
         division_id = None
         design_revision = None
+        division = None
+        quotation_item = None
         if context_type == "task":
             task = get_object_or_404(StaffTask.objects.select_related("division"), pk=context_id)
             division_id = task.division_id
@@ -584,7 +588,7 @@ class PrivateFileUploadView(APIView):
                 profile, "production.stage.manage", division_id=division_id
             ):
                 raise PermissionDenied("Only the assigned employee or an authorized production manager may upload stage evidence.")
-        else:
+        elif context_type == "design_revision":
             design_revision = get_object_or_404(
                 DesignRevision.objects.select_related("design_record__sales_order"),
                 pk=context_id,
@@ -596,6 +600,16 @@ class PrivateFileUploadView(APIView):
                 profile, "design.manage", division_id=division_id
             ):
                 raise PermissionDenied("Only the assigned designer or an authorized design manager may upload revision files.")
+        elif context_type == "division_logo":
+            division = get_object_or_404(Division, pk=context_id)
+            division_id = division.pk
+            if not is_founder(profile):
+                raise PermissionDenied("Only a Founder may upload division branding.")
+        else:
+            quotation_item = get_object_or_404(QuotationItem.objects.select_related("quotation"), pk=context_id)
+            division_id = quotation_item.quotation.division_id
+            if not has_permission(profile, "quotation.manage", division_id=division_id):
+                raise PermissionDenied("Quotation management permission is required to upload product images.")
 
         safe_name = get_valid_filename(Path(uploaded.name).name)[:240] or "attachment"
         digest = hashlib.sha256()
@@ -618,6 +632,12 @@ class PrivateFileUploadView(APIView):
                 DesignRevisionFile.objects.create(
                     design_revision=design_revision, stored_file=stored
                 )
+            elif division is not None:
+                division.logo_file = stored
+                division.save(update_fields=["logo_file", "updated_at"])
+            elif quotation_item is not None:
+                quotation_item.image_file = stored
+                quotation_item.save(update_fields=["image_file"])
         except Exception:
             default_storage.delete(saved_key)
             raise
