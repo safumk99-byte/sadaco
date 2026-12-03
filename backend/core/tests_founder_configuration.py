@@ -88,3 +88,24 @@ class FounderConfigurationAPITests(TestCase):
             "action": "save_role", "code": "unauthorized-role", "name": "Unauthorized",
         }, format="json")
         self.assertEqual(response.status_code, 403)
+
+    def test_founder_can_activate_and_deactivate_staff_with_audit_history(self):
+        response = self.client.post("/api/founder-configuration/", {
+            "action": "set_staff_status", "staff_id": str(self.staff.pk),
+            "employment_status": "inactive",
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.staff.refresh_from_db()
+        self.assertEqual(self.staff.employment_status, "inactive")
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="StaffProfile", entity_id=self.staff.pk,
+            action="employment_status_updated",
+        ).exists())
+
+        response = self.client.post("/api/founder-configuration/", {
+            "action": "set_staff_status", "staff_id": str(self.staff.pk),
+            "employment_status": "active",
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.staff.refresh_from_db()
+        self.assertEqual(self.staff.employment_status, "active")
