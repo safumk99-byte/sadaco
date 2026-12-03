@@ -124,6 +124,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
 
 
     @action(detail=True, methods=["get", "post"], url_path="materials")
+    @transaction.atomic
     def materials(self, request, pk=None):
         job = self.get_object()
         profile = active_staff_profile(request.user)
@@ -155,6 +156,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
         return Response(JobCardMaterialLineSerializer(line).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["patch"], url_path=r"materials/(?P<material_id>[^/.]+)")
+    @transaction.atomic
     def update_material(self, request, pk=None, material_id=None):
         job = self.get_object()
         profile = active_staff_profile(request.user)
@@ -216,6 +218,7 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
         ).distinct()
 
     @action(detail=True, methods=["post"], url_path="assign")
+    @transaction.atomic
     def assign(self, request, pk=None):
         stage = self.get_object()
         profile = active_staff_profile(request.user)
