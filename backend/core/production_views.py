@@ -560,6 +560,7 @@ class PrivateFileUploadView(APIView):
             finally:
                 uploaded.seek(0)
 
+    @transaction.atomic
     def post(self, request):
         profile = active_staff_profile(request.user)
         uploaded = request.FILES.get("file")
@@ -646,15 +647,15 @@ class PrivateFileUploadView(APIView):
             elif quotation_item is not None:
                 quotation_item.image_file = stored
                 quotation_item.save(update_fields=["image_file"])
+            AuditEvent.objects.create(
+                actor=profile, entity_type="StoredFile", entity_id=stored.pk,
+                action="uploaded",
+                after_data={"original_name": stored.original_name, "byte_size": stored.byte_size,
+                            "context_type": context_type, "context_id": str(context_id)},
+            )
         except Exception:
             default_storage.delete(saved_key)
             raise
-        AuditEvent.objects.create(
-            actor=profile, entity_type="StoredFile", entity_id=stored.pk,
-            action="uploaded",
-            after_data={"original_name": stored.original_name, "byte_size": stored.byte_size,
-                        "context_type": context_type, "context_id": str(context_id)},
-        )
         return Response({
             "id": str(stored.pk), "original_name": stored.original_name,
             "mime_type": stored.mime_type, "byte_size": stored.byte_size,
