@@ -826,7 +826,7 @@ class CRMActionAPITests(TestCase):
         self.client.force_authenticate(founder_user)
         response = self.client.get("/api/audit-events/")
         self.assertEqual(response.status_code, 200, response.content)
-        rows = response.data.get("results", response.data)
+        rows = response.data if isinstance(response.data, list) else response.data.get("results", [])
         self.assertTrue(any(row["id"] == str(event.pk) for row in rows))
         self.assertEqual(
             next(row for row in rows if row["id"] == str(event.pk))["after_data"]["display_name"],
