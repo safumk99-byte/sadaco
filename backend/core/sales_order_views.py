@@ -8,7 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.response import Response
 
-from .models import AuditEvent, JobCard, OrderAssignment, OrderItem, OrderStatusEvent, ProductionStage, Quotation, SalesOrder, StaffProfile
+from .models import AuditEvent, JobCard, OrderAssignment, OrderItem, OrderStatusEvent, PaymentRecord, ProductionStage, Quotation, SalesOrder, StaffProfile
 from .permissions import (
     IsActiveStaff, active_staff_profile, has_permission, is_founder,
     permission_scope_division_ids,
@@ -182,6 +182,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             raise APIValidationError({"amount": "Total advance cannot exceed the order value."})
         before = {"advance_received": str(order.advance_received), "balance_due": str(order.balance_due)}
         order.advance_received += amount
+        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.ADVANCE, amount=amount, recorded_by=profile)
         order.balance_due = max(Decimal("0.00"), order.grand_total - order.advance_received)
         if order.advance_required is not None and order.advance_received >= order.advance_required:
             order.status = SalesOrder.Status.DESIGN
@@ -219,6 +220,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             raise APIValidationError({"amount": "Payment cannot exceed the outstanding balance."})
         before = {"balance_due": str(order.balance_due)}
         order.balance_due -= amount
+        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.PAYMENT, amount=amount, recorded_by=profile)
         order.save(update_fields=["balance_due", "updated_at"])
         AuditEvent.objects.create(
             actor=profile, entity_type="SalesOrder", entity_id=order.pk,
