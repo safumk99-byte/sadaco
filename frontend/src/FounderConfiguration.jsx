@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
 
-const blankDivision = { code:"", name:"", legal_name:"", address:"", phone:"", email:"", website:"", gst_number:"", advance_percentage:"", is_active:true };
+const blankDivision = { code:"", name:"", legal_name:"", address:"", phone:"", email:"", website:"", gst_number:"", advance_percentage:"", manager_discount_limit_percentage:"", is_active:true };
 const blankDepartment = { division_id:"", name:"", description:"", is_active:true };
 const blankRole = { code:"", name:"", description:"" };
 
@@ -60,7 +60,7 @@ export default function FounderConfiguration({ onError }) {
   }
   function editDivision(item) {
     setEditingDivision(item.id);
-    setDivision({code:item.code,name:item.name,legal_name:item.legal_name||"",address:item.address||"",phone:item.phone||"",email:item.email||"",website:item.website||"",gst_number:item.gst_number||"",advance_percentage:item.advance_percentage??"",is_active:item.is_active});
+    setDivision({code:item.code,name:item.name,legal_name:item.legal_name||"",address:item.address||"",phone:item.phone||"",email:item.email||"",website:item.website||"",gst_number:item.gst_number||"",advance_percentage:item.advance_percentage??"",manager_discount_limit_percentage:item.manager_discount_limit_percentage??"",is_active:item.is_active});
     setLogoFile(null);
   }
   async function saveDepartment(event) {
@@ -94,6 +94,7 @@ export default function FounderConfiguration({ onError }) {
           <label>Website<input type="url" value={division.website} onChange={e=>setDivision({...division,website:e.target.value})}/></label>
           <label>GST number<input value={division.gst_number} onChange={e=>setDivision({...division,gst_number:e.target.value})}/></label>
           <label>Advance percentage (%)<input type="number" min="0" max="100" step="0.01" value={division.advance_percentage} onChange={e=>setDivision({...division,advance_percentage:e.target.value})} placeholder="Required before creating orders"/></label>
+          <label>Manager discount limit (%)<input type="number" min="0" max="100" step="0.01" value={division.manager_discount_limit_percentage} onChange={e=>setDivision({...division,manager_discount_limit_percentage:e.target.value})} placeholder="Leave blank to require Founder approval for any discount"/></label>
           <label>Company logo<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/tiff,image/bmp" onChange={e=>setLogoFile(e.target.files?.[0]||null)}/></label>
         </div>
         <label>Business address<textarea value={division.address} onChange={e=>setDivision({...division,address:e.target.value})}/></label>
