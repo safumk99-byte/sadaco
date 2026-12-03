@@ -71,13 +71,38 @@ class FounderDashboardView(APIView):
         ).exclude(status=StaffTask.Status.COMPLETED)
 
         order_value = orders.aggregate(value=Sum("grand_total"))["value"] or Decimal("0.00")
+        month_start = today.replace(day=1)
+        year_start = today.replace(month=1, day=1)
+
+        def sales_value(queryset):
+            return str(queryset.aggregate(value=Sum("grand_total"))["value"] or Decimal("0.00"))
+
+        sales_today = SalesOrder.objects.filter(
+            division_id__in=division_ids, order_date=today
+        )
+        sales_month = SalesOrder.objects.filter(
+            division_id__in=division_ids, order_date__range=(month_start, today)
+        )
+        sales_year = SalesOrder.objects.filter(
+            division_id__in=division_ids, order_date__range=(year_start, today)
+        )
+        delivery_due_orders = active_orders.filter(
+            delivery_due_date__range=(start_date, end_date)
+        )
+
         overview = {
+            "sales_today": sales_value(sales_today),
+            "sales_month": sales_value(sales_month),
+            "sales_year": sales_value(sales_year),
             "enquiries": enquiries.count(),
             "quotations_created": quotations.count(),
             "quotations_pending_approval": quotations.filter(
                 status=Quotation.Status.PENDING
             ).count(),
             "orders_created": orders.count(),
+            "orders_confirmed": orders.filter(status=SalesOrder.Status.CONFIRMED).count(),
+            "orders_completed": orders.filter(status=SalesOrder.Status.CLOSED).count(),
+            "orders_delivery_due": delivery_due_orders.count(),
             "orders_open": active_orders.count(),
             "orders_delayed": overdue_orders.count(),
             "orders_due_today": active_orders.filter(delivery_due_date=today).count(),
