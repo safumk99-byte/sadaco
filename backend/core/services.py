@@ -104,6 +104,8 @@ def record_design_approval(*, revision_id, reviewer_type, decision, actor, comme
         raise ValidationError("Only the Manager or Founder can record design approval.")
     if revision.locked_at is not None:
         raise ValidationError("This design revision is already approved and locked.")
+    if revision.status != "submitted":
+        raise ValidationError("Only a submitted design revision can receive an approval decision.")
     if reviewer_type not in {"customer", "manager"}:
         raise ValidationError({"reviewer_type": "Reviewer type must be customer or manager."})
     if decision not in {"approved", "revision_required"}:
