@@ -547,6 +547,35 @@ class SalesOrder(UUIDModel, TimeStampedModel):
         super().save(*args, **kwargs)
 
 
+class PaymentRecord(UUIDModel):
+    class PaymentType(models.TextChoices):
+        ADVANCE = "advance", "Advance"
+        PAYMENT = "payment", "Payment"
+
+    sales_order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, related_name="payment_records")
+    payment_type = models.CharField(max_length=20, choices=PaymentType.choices)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    recorded_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-recorded_at", "-id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="ck_payment_record_amount_positive"),
+        ]
+
+    def clean(self):
+        if self.sales_order_id and self.recorded_by_id and not staff_has_division_access(
+            self.recorded_by_id, self.sales_order.division_id
+        ):
+            raise ValidationError({"recorded_by": "Payment recorder must belong to the order division or hold a global Founder/Super Admin role."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
 class OrderItem(UUIDModel):
     sales_order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, related_name="items")
     line_number = models.PositiveIntegerField()
