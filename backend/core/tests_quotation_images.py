@@ -110,7 +110,7 @@ class QuotationImageAccessTests(TestCase):
         viewer_user = User.objects.create_user(username="image-access-viewer", password="test-password-123")
         viewer = StaffProfile.objects.create(user=viewer_user, display_name="Quotation Viewer")
         role = Role.objects.create(code="image-access-viewer", name="Quotation Viewer")
-        permission = Permission.objects.create(code="quotation.view", description="View quotations")
+        permission, _ = Permission.objects.get_or_create(code="quotation.view", defaults={"description": "View quotations"})
         role.permissions.add(permission)
         StaffRole.objects.create(staff=viewer, role=role, division=self.division)
 
