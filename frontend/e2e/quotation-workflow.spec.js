@@ -51,12 +51,12 @@ test("authorized staff can create a quotation draft with a priced item", async (
   await expect(page.locator("h1")).toHaveText("Quotations");
   await page.getByRole("button", { name: /Create quotation/ }).click();
 
-  await page.getByLabel("Quotation number").locator("input").fill("QT-E2E-001");
+  await page.getByLabel("Quotation number").fill("QT-E2E-001");
   await page.getByLabel("Customer").selectOption("customer-1");
   await page.getByLabel("Division").selectOption("division-1");
-  await page.getByLabel("Description").locator("input").fill("Reception signage");
-  await page.getByLabel("Quantity").locator("input").fill("2");
-  await page.getByLabel("Unit price").locator("input").fill("1250");
+  await page.getByLabel("Description").fill("Reception signage");
+  await page.getByLabel("Quantity").fill("2");
+  await page.getByLabel("Unit price").fill("1250");
   await page.getByRole("button", { name: "Save draft quotation" }).click();
 
   await expect(page.getByText("QT-E2E-001")).toBeVisible();
