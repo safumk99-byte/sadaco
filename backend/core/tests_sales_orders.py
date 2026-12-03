@@ -90,6 +90,53 @@ class SalesOrderAPITests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data["advance_required"], "350.00")
 
+    def test_sales_order_can_resume_only_to_the_state_before_hold(self):
+        create = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-RESUME-001", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        order_id = create.data["id"]
+        self.client.post(
+            f"/api/sales-orders/{order_id}/record-advance/",
+            {"amount": "500.00"}, format="json",
+        )
+
+        hold = self.client.post(
+            f"/api/sales-orders/{order_id}/transition/",
+            {"status": SalesOrder.Status.ON_HOLD, "reason": "Awaiting customer input"},
+            format="json",
+        )
+        self.assertEqual(hold.status_code, 200, hold.data)
+        self.assertEqual(hold.data["status"], SalesOrder.Status.ON_HOLD)
+
+        invalid_resume = self.client.post(
+            f"/api/sales-orders/{order_id}/transition/",
+            {"status": SalesOrder.Status.PRODUCTION},
+            format="json",
+        )
+        self.assertEqual(invalid_resume.status_code, 400)
+
+        resume = self.client.post(
+            f"/api/sales-orders/{order_id}/transition/",
+            {"status": SalesOrder.Status.DESIGN, "reason": "Customer input received"},
+            format="json",
+        )
+        self.assertEqual(resume.status_code, 200, resume.data)
+        self.assertEqual(resume.data["status"], SalesOrder.Status.DESIGN)
+        self.assertTrue(OrderStatusEvent.objects.filter(
+            sales_order_id=order_id,
+            from_status=SalesOrder.Status.ON_HOLD,
+            to_status=SalesOrder.Status.DESIGN,
+        ).exists())
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="SalesOrder", entity_id=order_id,
+            action="status_changed",
+            before_data__status=SalesOrder.Status.ON_HOLD,
+            after_data__status=SalesOrder.Status.DESIGN,
+        ).exists())
+
     def test_unaccepted_quotation_cannot_be_converted(self):
         self.quotation.status = Quotation.Status.SENT
         self.quotation.save()
