@@ -100,8 +100,14 @@ class FounderDashboardView(APIView):
                 status=Quotation.Status.PENDING
             ).count(),
             "orders_created": orders.count(),
-            "orders_confirmed": orders.filter(status=SalesOrder.Status.CONFIRMED).count(),
-            "orders_completed": orders.filter(status=SalesOrder.Status.CLOSED).count(),
+            "orders_confirmed": SalesOrder.objects.filter(
+                division_id__in=division_ids,
+                confirmed_at__date__range=(start_date, end_date),
+            ).count(),
+            "orders_completed": SalesOrder.objects.filter(
+                division_id__in=division_ids,
+                closed_at__date__range=(start_date, end_date),
+            ).count(),
             "orders_delivery_due": delivery_due_orders.count(),
             "orders_open": active_orders.count(),
             "orders_delayed": overdue_orders.count(),
