@@ -6,7 +6,9 @@ const NAV = [
   ["customers", "Customers", "◎"],
   ["enquiries", "Enquiries", "▤"],
   ["follow-ups", "Follow-ups", "◷"],
-  ["communications", "Communication history", "↗"]
+  ["communications", "Communication history", "↗"],
+  ["quotations", "Quotations", "▧"],
+  ["sales-orders", "Sales orders", "▣"]
 ];
 const STATUS_LABELS = {
   new: "New", contacted: "Contacted", quotation_sent: "Quotation sent",
@@ -14,6 +16,7 @@ const STATUS_LABELS = {
   open: "Open", completed: "Completed", cancelled: "Cancelled"
 };
 const dateText = (value) => value ? new Date(value).toLocaleDateString() : "—";
+import CommercialWorkspace from "./CommercialWorkspace.jsx";
 
 function Login({ onLogin }) {
   const [username, setUsername] = useState("");
@@ -135,7 +138,7 @@ function App() {
   if (user === null) return <Login onLogin={refreshUser} />;
   const permissions = new Set(user.permissions || []);
   const can = (code) => user.is_founder || permissions.has(code);
-  const pagePermission = { customers: "crm.customer.view", enquiries: "crm.enquiry.view", "follow-ups": "crm.followup.view", communications: "crm.communication.view" };
+  const pagePermission = { quotations: "quotation.view", "sales-orders": "sales_order.view", customers: "crm.customer.view", enquiries: "crm.enquiry.view", "follow-ups": "crm.followup.view", communications: "crm.communication.view" };
   const visibleNav = NAV.filter(([id]) => id === "overview" || can(pagePermission[id]));
   const canCreate = { customers: can("crm.customer.create"), enquiries: can("crm.enquiry.create"), "follow-ups": can("crm.followup.create"), communications: can("crm.communication.create") };
   const heading = NAV.find(item=>item[0]===page)?.[1] || "Overview";
@@ -155,7 +158,7 @@ function App() {
     </aside>
     <main className="main-area"><header className="topbar"><div><p className="eyebrow">SADACO ERP / CRM</p><h1>{heading}</h1></div><div className="top-actions"><span className="live-dot">● Connected</span><button className="avatar">{(user.display_name || user.username || "U").slice(0,1).toUpperCase()}</button></div></header>
       <section className="content">
-        {page==="overview" ? <><div className="welcome-panel"><div><p className="eyebrow light">OPERATIONS OVERVIEW</p><h2>Good to have you here.</h2><p>Manage customer relationships and keep every enquiry moving.</p></div><div className="welcome-symbol">S</div></div><div className="metric-grid"><Metric label="Customers" value="—" note="Across permitted divisions" /><Metric label="Open enquiries" value="—" note="Awaiting next action" /><Metric label="Follow-ups due" value="—" note="Scheduled reminders" /><Metric label="Overdue follow-ups" value="—" note="Requires attention" /></div><div className="panel"><div className="panel-head"><div><h3>CRM workspace</h3><p className="muted">Choose a section to view its records.</p></div></div><div className="quick-links">{visibleNav.filter(([id])=>id!=="overview").map(([id,label,icon])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{label}</strong><span>→</span></button>)}</div></div></> :
+        {page==="overview" ? <><div className="welcome-panel"><div><p className="eyebrow light">OPERATIONS OVERVIEW</p><h2>Good to have you here.</h2><p>Manage customer relationships and keep every enquiry moving.</p></div><div className="welcome-symbol">S</div></div><div className="metric-grid"><Metric label="Customers" value="—" note="Across permitted divisions" /><Metric label="Open enquiries" value="—" note="Awaiting next action" /><Metric label="Follow-ups due" value="—" note="Scheduled reminders" /><Metric label="Overdue follow-ups" value="—" note="Requires attention" /></div><div className="panel"><div className="panel-head"><div><h3>CRM workspace</h3><p className="muted">Choose a section to view its records.</p></div></div><div className="quick-links">{visibleNav.filter(([id])=>id!=="overview").map(([id,label,icon])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{label}</strong><span>→</span></button>)}</div></div></> : ["quotations","sales-orders"].includes(page) ? <CommercialWorkspace page={page} user={user} options={options} can={can} onError={setError} /> :
         <><div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder={page==="customers"?"Search name, mobile or customer ID":page==="enquiries"?"Search enquiry, customer or requirement":"Search is available for customer and enquiry records"} value={search} onChange={e=>setSearch(e.target.value)} disabled={!["customers","enquiries"].includes(page)} /></div>{["enquiries","follow-ups"].includes(page) && <select className="filter-select" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{(page==="enquiries"?[["new","New"],["contacted","Contacted"],["quotation_sent","Quotation sent"],["follow_up","Follow-up"],["confirmed","Confirmed"],["lost","Lost"]]:[["open","Open"],["completed","Completed"],["cancelled","Cancelled"]]).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>}{page==="follow-ups" && <select className="filter-select" value={dueFilter} onChange={e=>setDueFilter(e.target.value)}><option value="">All due dates</option><option value="due_today">Due today</option><option value="overdue">Overdue</option></select>}{["customers","enquiries","follow-ups","communications"].includes(page) && canCreate[page] && <button className="primary" onClick={()=>{setShowCreate(v=>!v);setError("");}}>＋ {page==="customers"?"Add customer":page==="enquiries"?"Create enquiry":page==="follow-ups"?"Create follow-up":"Record communication"}</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
           {showCreate && page==="customers" && <form className="panel create-form" onSubmit={createCustomer}><div className="panel-head"><div><h3>New customer</h3><p className="muted">Enter the customer's contact details.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div><div className="form-grid"><Field label="Customer ID" required value={form.customer_code} onChange={v=>setForm({...form,customer_code:v})}/><Field label="Customer name" required value={form.display_name} onChange={v=>setForm({...form,display_name:v})}/><Field label="Mobile" value={form.mobile} onChange={v=>setForm({...form,mobile:v})}/><Field label="WhatsApp" value={form.whatsapp_mobile} onChange={v=>setForm({...form,whatsapp_mobile:v})}/><Field label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Location" value={form.location} onChange={v=>setForm({...form,location:v})}/><Field label="Customer type" value={form.customer_type} onChange={v=>setForm({...form,customer_type:v})}/></div><label>Address<textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></label><div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save customer"}</button></div></form>}
           {showCreate && page==="enquiries" && <form className="panel create-form" onSubmit={createEnquiry}>
