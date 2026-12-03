@@ -14,7 +14,8 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
   const [actionRow, setActionRow] = useState(null);
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
-  const [form, setForm] = useState({ quotation_number: "", customer: "", division: "", enquiry: "", issue_date: new Date().toISOString().slice(0,10), valid_until: "", description: "", dimensions: "", quantity: "1", unit: "Nos", unit_price: "", discount_amount: "0", terms: "", notes: "" });
+  const [form, setForm] = useState({ quotation_number: "", customer: "", division: "", enquiry: "", issue_date: new Date().toISOString().slice(0,10), valid_until: "", tax_rate: "", discount_amount: "0", terms: "", notes: "" });
+  const [items, setItems] = useState([{line_number:1,description:"",dimensions:"",quantity:"1",unit:"Nos",unit_price:"",material_cost:"",labour_cost:"",machine_cost:"",finishing_cost:"",packing_cost:"",delivery_installation_cost:""}]);
   const [orderForm, setOrderForm] = useState({ order_number: "", quotation: "", order_date: new Date().toISOString().slice(0,10), delivery_due_date: "", installation_required: false, installation_address: "" });
   const [filter, setFilter] = useState("");
   const endpoint = page === "quotations" ? "/quotations/" : "/sales-orders/";
@@ -33,15 +34,25 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
   async function submitQuotation(event) {
     event.preventDefault(); setBusy(true); onError("");
     try {
-      const quantity = Number(form.quantity), unitPrice = Number(form.unit_price), discount = Number(form.discount_amount || 0);
-      const subtotal = Math.round(quantity * unitPrice * 100) / 100;
-      const total = Math.round((subtotal - discount) * 100) / 100;
-      if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitPrice) || unitPrice < 0 || discount < 0 || discount > subtotal) throw new Error("Check quantity, unit price and discount values.");
+      const discount = Number(form.discount_amount || 0);
+      const payloadItems = items.map((item,index) => ({
+        ...item, line_number:index+1, quantity:Number(item.quantity), unit_price:Number(item.unit_price),
+        material_cost:item.material_cost===""?null:Number(item.material_cost),
+        labour_cost:item.labour_cost===""?null:Number(item.labour_cost),
+        machine_cost:item.machine_cost===""?null:Number(item.machine_cost),
+        finishing_cost:item.finishing_cost===""?null:Number(item.finishing_cost),
+        packing_cost:item.packing_cost===""?null:Number(item.packing_cost),
+        delivery_installation_cost:item.delivery_installation_cost===""?null:Number(item.delivery_installation_cost)
+      }));
+      if (!payloadItems.length || payloadItems.some(item=>!item.description.trim() || !Number.isFinite(item.quantity) || item.quantity<=0 || !Number.isFinite(item.unit_price) || item.unit_price<0)) throw new Error("Each quotation item needs a description, positive quantity and valid unit price.");
+      if (!Number.isFinite(discount) || discount<0) throw new Error("Discount must be zero or a positive amount.");
+      const taxRate = form.tax_rate===""?null:Number(form.tax_rate);
+      if (taxRate!==null && (!Number.isFinite(taxRate)||taxRate<0)) throw new Error("Tax rate must be zero or a positive number.");
       await api.post("/quotations/", {
         quotation_number: form.quotation_number, customer: form.customer, division: form.division,
         enquiry: form.enquiry || null, issue_date: form.issue_date, valid_until: form.valid_until || null,
-        subtotal, discount_amount: discount, total_amount: total, terms: form.terms, notes: form.notes,
-        items: [{ line_number: 1, description: form.description, dimensions: form.dimensions, quantity, unit: form.unit, unit_price: unitPrice, line_total: subtotal }]
+        discount_amount: discount, tax_rate: taxRate, terms: form.terms, notes: form.notes,
+        items: payloadItems
       });
       setShow(false); await load();
     } catch (e) { onError(e.message); }
@@ -90,16 +101,29 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
         <label>Issue date<Field type="date" required value={form.issue_date} onChange={v=>setForm({...form,issue_date:v})}/></label>
         <label>Valid until<Field type="date" value={form.valid_until} onChange={v=>setForm({...form,valid_until:v})}/></label>
       </div>
-      <h4>Quotation item</h4><div className="form-grid">
-        <label>Description<Field required value={form.description} onChange={v=>setForm({...form,description:v})}/></label>
-        <label>Dimensions<Field value={form.dimensions} onChange={v=>setForm({...form,dimensions:v})}/></label>
-        <label>Quantity<Field type="number" required value={form.quantity} onChange={v=>setForm({...form,quantity:v})}/></label>
-        <label>Unit<Field value={form.unit} onChange={v=>setForm({...form,unit:v})}/></label>
-        <label>Unit price<Field type="number" required value={form.unit_price} onChange={v=>setForm({...form,unit_price:v})}/></label>
+      <div className="panel-head"><h4>Quotation items</h4><button type="button" className="secondary" onClick={()=>setItems(current=>[...current,{line_number:current.length+1,description:"",dimensions:"",quantity:"1",unit:"Nos",unit_price:"",material_cost:"",labour_cost:"",machine_cost:"",finishing_cost:"",packing_cost:"",delivery_installation_cost:""}])}>＋ Add item</button></div>
+      {items.map((item,index)=><div className="panel create-form" key={index}>
+        <div className="panel-head"><h4>Item {index+1}</h4>{items.length>1&&<button type="button" className="secondary" onClick={()=>setItems(current=>current.filter((_,i)=>i!==index))}>Remove</button>}</div>
+        <div className="form-grid">
+          <label>Description<Field required value={item.description} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,description:v}:x))}/></label>
+          <label>Dimensions<Field value={item.dimensions} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,dimensions:v}:x))}/></label>
+          <label>Quantity<Field type="number" required value={item.quantity} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,quantity:v}:x))}/></label>
+          <label>Unit<Field value={item.unit} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,unit:v}:x))}/></label>
+          <label>Unit price<Field type="number" required value={item.unit_price} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,unit_price:v}:x))}/></label>
+          <label>Material cost<Field type="number" value={item.material_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,material_cost:v}:x))}/></label>
+          <label>Labour cost<Field type="number" value={item.labour_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,labour_cost:v}:x))}/></label>
+          <label>Machine cost<Field type="number" value={item.machine_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,machine_cost:v}:x))}/></label>
+          <label>Finishing cost<Field type="number" value={item.finishing_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,finishing_cost:v}:x))}/></label>
+          <label>Packing cost<Field type="number" value={item.packing_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,packing_cost:v}:x))}/></label>
+          <label>Delivery / installation cost<Field type="number" value={item.delivery_installation_cost} onChange={v=>setItems(current=>current.map((x,i)=>i===index?{...x,delivery_installation_cost:v}:x))}/></label>
+        </div>
+      </div>)}
+      <div className="form-grid">
         <label>Discount amount<Field type="number" value={form.discount_amount} onChange={v=>setForm({...form,discount_amount:v})}/></label>
+        <label>Tax rate (%)<Field type="number" value={form.tax_rate} onChange={v=>setForm({...form,tax_rate:v})}/></label>
       </div>
       <label>Terms<textarea value={form.terms} onChange={e=>setForm({...form,terms:e.target.value})}/></label><label>Notes<textarea value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/></label>
-      <p className="muted">Subtotal: {money(Number(form.quantity||0)*Number(form.unit_price||0))} · Total after discount: {money(Number(form.quantity||0)*Number(form.unit_price||0)-Number(form.discount_amount||0))}. Tax is not added unless explicitly configured in the quotation data.</p>
+      <p className="muted">Quotation totals are calculated and validated by the server from the saved line items, discount and tax rate.</p>
       <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShow(false)}>Cancel</button><button className="primary" disabled={busy}>{busy?"Saving…":"Save draft quotation"}</button></div>
     </form>}
     {show && page === "sales-orders" && <form className="panel create-form" onSubmit={submitOrder}>
