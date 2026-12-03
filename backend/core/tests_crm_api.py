@@ -720,6 +720,9 @@ class CRMActionAPITests(TestCase):
 
 
     def test_session_me_returns_only_active_role_permissions(self):
+        # force_authenticate does not create a Django session; this endpoint
+        # intentionally verifies the browser session authentication contract.
+        self.client.force_login(self.user)
         response = self.client.get("/api/auth/me/")
         self.assertEqual(response.status_code, 200, response.content)
         payload = response.json()
