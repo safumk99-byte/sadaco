@@ -176,6 +176,21 @@ class QuotationItemViewSet(viewsets.ModelViewSet):
             context["quotation"] = Quotation.objects.filter(pk=quotation_id).first()
         return context
 
+    @staticmethod
+    def _item_audit_data(item):
+        return {
+            "quotation_id": str(item.quotation_id),
+            "line_number": item.line_number,
+            "description": item.description,
+            "dimensions": item.dimensions,
+            "quantity": str(item.quantity),
+            "unit": item.unit,
+            "unit_price": str(item.unit_price),
+            "line_total": str(item.line_total),
+            "image_file_id": str(item.image_file_id) if item.image_file_id else None,
+        }
+
+    @transaction.atomic
     def perform_create(self, serializer):
         profile = active_staff_profile(self.request.user)
         quotation = serializer.validated_data["quotation"]
@@ -183,16 +198,40 @@ class QuotationItemViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Your role cannot manage quotations in this division.")
         if quotation.status != Quotation.Status.DRAFT:
             raise serializers.ValidationError("Items can only be added to Draft quotations.")
-        serializer.save()
+        item = serializer.save()
+        AuditEvent.objects.create(
+            actor=profile, entity_type="QuotationItem", entity_id=item.pk,
+            action="created", after_data=self._item_audit_data(item),
+        )
 
+    @transaction.atomic
     def perform_update(self, serializer):
-        quotation = self.get_object().quotation
+        item = self.get_object()
+        quotation = item.quotation
         profile = active_staff_profile(self.request.user)
         if not has_permission(profile, "quotation.manage", division_id=quotation.division_id):
             raise PermissionDenied("Your role cannot manage quotations in this division.")
-        serializer.save()
+        if quotation.status != Quotation.Status.DRAFT:
+            raise serializers.ValidationError("Items can only be changed while the quotation is Draft.")
+        before = self._item_audit_data(item)
+        item = serializer.save()
+        AuditEvent.objects.create(
+            actor=profile, entity_type="QuotationItem", entity_id=item.pk,
+            action="updated", before_data=before,
+            after_data=self._item_audit_data(item),
+        )
 
+    @transaction.atomic
     def perform_destroy(self, instance):
+        profile = active_staff_profile(self.request.user)
+        if not has_permission(profile, "quotation.manage", division_id=instance.quotation.division_id):
+            raise PermissionDenied("Your role cannot manage quotations in this division.")
         if instance.quotation.status != Quotation.Status.DRAFT:
             raise serializers.ValidationError("Items can only be removed from Draft quotations.")
+        before = self._item_audit_data(instance)
+        item_id = instance.pk
         instance.delete()
+        AuditEvent.objects.create(
+            actor=profile, entity_type="QuotationItem", entity_id=item_id,
+            action="deleted", before_data=before,
+        )
