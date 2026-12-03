@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import PermissionDenied
 
 from .models import AuditEvent, Customer, CustomerCommunication, Department, DesignRecord, DesignRevision, Enquiry, FollowUp, StaffProfile
-from .permissions import (HasConfiguredRolePermission, IsActiveStaff, IsFounderOrScopedDivisionMember, active_role_division_ids, active_staff_profile, is_founder, permission_scope_division_ids, has_permission, has_active_role)
+from .permissions import (HasConfiguredRolePermission, IsActiveStaff, IsFounderOrScopedDivisionMember, active_staff_profile, is_founder, permission_scope_division_ids, has_permission)
 from .serializers import (
     CustomerSerializer, CustomerCommunicationSerializer, DesignApprovalReadSerializer, DesignApprovalSubmissionSerializer,
     DesignRevisionSerializer, DesignRecordSerializer, DesignRevisionCreateSerializer, EnquirySerializer, FollowUpSerializer,
