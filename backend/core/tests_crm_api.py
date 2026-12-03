@@ -719,6 +719,22 @@ class CRMActionAPITests(TestCase):
         self.assertEqual(second_customer.mobile_normalized, "9123456780")
 
 
+    def test_session_me_returns_only_active_role_permissions(self):
+        response = self.client.get("/api/auth/me/")
+        self.assertEqual(response.status_code, 200, response.content)
+        payload = response.json()
+        self.assertIn("crm.communication.create", payload["permissions"])
+        self.assertIn("crm.enquiry.create", payload["permissions"])
+        self.assertFalse(payload["is_founder"])
+
+        StaffRole.objects.filter(staff=self.staff).update(
+            valid_from=timezone.now() + timezone.timedelta(days=1)
+        )
+        expired = self.client.get("/api/auth/me/")
+        self.assertEqual(expired.status_code, 200)
+        self.assertEqual(expired.json()["permissions"], [])
+        self.assertEqual(expired.json()["roles"], [])
+
     def test_crm_form_options_are_authenticated_and_scoped(self):
         anonymous = APIClient().get("/api/crm-form-options/")
         self.assertEqual(anonymous.status_code, 401)
