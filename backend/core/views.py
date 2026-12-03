@@ -137,6 +137,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
         "partial_update": "crm.customer.update", "destroy": "crm.customer.delete",
     }
 
+    @transaction.atomic
     def perform_create(self, serializer):
         customer = serializer.save()
         AuditEvent.objects.create(
@@ -145,6 +146,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
             after_data={"customer_code": customer.customer_code, "display_name": customer.display_name},
         )
 
+    @transaction.atomic
     def perform_update(self, serializer):
         instance = self.get_object()
         tracked_fields = [
@@ -160,6 +162,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
             after_data=after,
         )
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         if not instance.is_active:
             raise serializers.ValidationError({"detail": "Customer is already inactive."})
@@ -254,6 +257,7 @@ class CustomerCommunicationViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(occurred_at__date__lte=date_to)
         return queryset.order_by("-occurred_at", "-id")
 
+    @transaction.atomic
     def perform_create(self, serializer):
         profile = active_staff_profile(self.request.user)
         division = serializer.validated_data["division"]
@@ -314,6 +318,7 @@ class EnquiryViewSet(viewsets.ModelViewSet):
             )
         return qs
 
+    @transaction.atomic
     def perform_create(self, serializer):
         profile = active_staff_profile(self.request.user)
         division_id = serializer.validated_data["division"].pk
@@ -332,6 +337,7 @@ class EnquiryViewSet(viewsets.ModelViewSet):
             },
         )
 
+    @transaction.atomic
     def perform_update(self, serializer):
         instance = self.get_object()
         before = {
@@ -354,6 +360,7 @@ class EnquiryViewSet(viewsets.ModelViewSet):
             },
         )
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         from django.db.models import ProtectedError
 
@@ -431,6 +438,7 @@ class FollowUpViewSet(viewsets.ModelViewSet):
             qs = qs.filter(status=FollowUp.Status.OPEN, due_at__date=timezone.localdate())
         return qs
 
+    @transaction.atomic
     def perform_create(self, serializer):
         profile = active_staff_profile(self.request.user)
         enquiry = serializer.validated_data["enquiry"]
@@ -448,6 +456,7 @@ class FollowUpViewSet(viewsets.ModelViewSet):
             },
         )
 
+    @transaction.atomic
     def perform_update(self, serializer):
         instance = self.get_object()
         before = {
@@ -466,6 +475,7 @@ class FollowUpViewSet(viewsets.ModelViewSet):
             },
         )
 
+    @transaction.atomic
     def perform_destroy(self, instance):
         if instance.status != FollowUp.Status.OPEN:
             raise serializers.ValidationError({
@@ -523,6 +533,7 @@ class DesignRecordViewSet(viewsets.ModelViewSet):
             scoped |= Q(sales_order__division_id__in=manager_divisions)
         return queryset.filter(scoped).distinct()
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -541,6 +552,7 @@ class DesignRecordViewSet(viewsets.ModelViewSet):
         )
         return Response(self.get_serializer(record).data, status=status.HTTP_201_CREATED)
 
+    @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
         record = self.get_object()
         profile = active_staff_profile(request.user)
@@ -569,6 +581,7 @@ class DesignRecordViewSet(viewsets.ModelViewSet):
         raise serializers.ValidationError({"detail": "Design records cannot be deleted; preserve revision and approval history."})
 
     @action(detail=True, methods=["post"], url_path="status")
+    @transaction.atomic
     def update_status(self, request, pk=None):
         record = self.get_object()
         profile = active_staff_profile(request.user)
@@ -627,6 +640,7 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
             return DesignRevisionCreateSerializer
         return DesignRevisionSerializer
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -673,6 +687,7 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
     def update(self, request, *args, **kwargs):
         raise serializers.ValidationError({"detail": "Design revisions are immutable submissions; create a new revision for changes."})
 
+    @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
         return self.update(request, *args, **kwargs)
 
@@ -680,6 +695,7 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
         raise serializers.ValidationError({"detail": "Design revisions and their history cannot be deleted."})
 
     @action(detail=True, methods=["post"], url_path="submit")
+    @transaction.atomic
     def submit(self, request, pk=None):
         revision = self.get_object()
         profile = active_staff_profile(request.user)
@@ -706,6 +722,7 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
         return Response(DesignRevisionSerializer(revision).data)
 
     @action(detail=True, methods=["post"], url_path="approval")
+    @transaction.atomic
     def approval(self, request, pk=None):
         revision = self.get_object()
         if revision.status != "submitted":
