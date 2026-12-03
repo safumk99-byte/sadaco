@@ -6,6 +6,7 @@ from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskV
 from .quotation_views import QuotationItemViewSet, QuotationViewSet
 from .sales_order_views import SalesOrderViewSet
 from .dashboard_views import FounderDashboardView
+from .founder_config_views import FounderConfigurationView
 from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
 
@@ -32,6 +33,7 @@ urlpatterns = [
     path("auth/logout/", session_logout, name="auth-logout"),
     path("auth/me/", session_me, name="auth-me"),
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
+    path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
     path("health/", health, name="api-health"),
     path("files/upload/", PrivateFileUploadView.as_view(), name="private-file-upload"),
     path("files/<uuid:file_id>/", PrivateFileDownloadView.as_view(), name="private-file-download"),
