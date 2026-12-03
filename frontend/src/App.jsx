@@ -3,6 +3,7 @@ import { api } from "./api.js";
 
 const NAV = [
   ["overview", "Overview", "◫"],
+  ["audit-history", "Audit history", "⌁"],
   ["customers", "Customers", "◎"],
   ["enquiries", "Enquiries", "▤"],
   ["follow-ups", "Follow-ups", "◷"],
@@ -148,6 +149,7 @@ function App() {
   const roles = new Set(user.roles || []);
   const visibleNav = NAV.filter(([id]) =>
     id === "overview" ||
+    (id === "audit-history" ? user.is_founder : false) ||
     (id === "tasks") ||
     (id === "designs" ? can("design.manage") || roles.has("designer") : false) ||
     (id === "production" ? ["production.jobcard.view","production.stage.view","production.stage.assign","production.stage.manage","production.jobcard.create"].some(can) || roles.has("production_staff") : can(pagePermission[id]))
@@ -170,7 +172,7 @@ function App() {
     </aside>
     <main className="main-area"><header className="topbar"><div><p className="eyebrow">SADACO ERP / CRM</p><h1>{heading}</h1></div><div className="top-actions"><span className="live-dot">● Connected</span><button className="avatar">{(user.display_name || user.username || "U").slice(0,1).toUpperCase()}</button></div></header>
       <section className="content">
-        {page==="overview" && user.is_founder ? <FounderDashboard divisions={options.divisions} onError={setError}/> : page==="overview" ? <><div className="welcome-panel"><div><p className="eyebrow light">OPERATIONS OVERVIEW</p><h2>Good to have you here.</h2><p>Manage customer relationships and keep every enquiry moving.</p></div><div className="welcome-symbol">S</div></div><div className="metric-grid"><Metric label="Customers" value="—" note="Across permitted divisions" /><Metric label="Open enquiries" value="—" note="Awaiting next action" /><Metric label="Follow-ups due" value="—" note="Scheduled reminders" /><Metric label="Overdue follow-ups" value="—" note="Requires attention" /></div><div className="panel"><div className="panel-head"><div><h3>CRM workspace</h3><p className="muted">Choose a section to view its records.</p></div></div><div className="quick-links">{visibleNav.filter(([id])=>id!=="overview").map(([id,label,icon])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{label}</strong><span>→</span></button>)}</div></div></> : ["quotations","sales-orders"].includes(page) ? <CommercialWorkspace page={page} user={user} options={options} can={can} onError={setError} /> : ["designs","tasks"].includes(page) ? <OperationsWorkspace page={page} user={user} options={options} onError={setError} /> : page==="production" ? <ProductionWorkspace user={user} options={options} onError={setError} /> :
+        {page==="audit-history" && user.is_founder ? <FounderAuditHistory onError={setError}/> : page==="overview" && user.is_founder ? <FounderDashboard divisions={options.divisions} onError={setError}/> : page==="overview" ? <><div className="welcome-panel"><div><p className="eyebrow light">OPERATIONS OVERVIEW</p><h2>Good to have you here.</h2><p>Manage customer relationships and keep every enquiry moving.</p></div><div className="welcome-symbol">S</div></div><div className="metric-grid"><Metric label="Customers" value="—" note="Across permitted divisions" /><Metric label="Open enquiries" value="—" note="Awaiting next action" /><Metric label="Follow-ups due" value="—" note="Scheduled reminders" /><Metric label="Overdue follow-ups" value="—" note="Requires attention" /></div><div className="panel"><div className="panel-head"><div><h3>CRM workspace</h3><p className="muted">Choose a section to view its records.</p></div></div><div className="quick-links">{visibleNav.filter(([id])=>id!=="overview").map(([id,label,icon])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{label}</strong><span>→</span></button>)}</div></div></> : ["quotations","sales-orders"].includes(page) ? <CommercialWorkspace page={page} user={user} options={options} can={can} onError={setError} /> : ["designs","tasks"].includes(page) ? <OperationsWorkspace page={page} user={user} options={options} onError={setError} /> : page==="production" ? <ProductionWorkspace user={user} options={options} onError={setError} /> :
         <><div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder={page==="customers"?"Search name, mobile or customer ID":page==="enquiries"?"Search enquiry, customer or requirement":"Search is available for customer and enquiry records"} value={search} onChange={e=>setSearch(e.target.value)} disabled={!["customers","enquiries"].includes(page)} /></div>{["enquiries","follow-ups"].includes(page) && <select className="filter-select" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{(page==="enquiries"?[["new","New"],["contacted","Contacted"],["quotation_sent","Quotation sent"],["follow_up","Follow-up"],["confirmed","Confirmed"],["lost","Lost"]]:[["open","Open"],["completed","Completed"],["cancelled","Cancelled"]]).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>}{page==="follow-ups" && <select className="filter-select" value={dueFilter} onChange={e=>setDueFilter(e.target.value)}><option value="">All due dates</option><option value="due_today">Due today</option><option value="overdue">Overdue</option></select>}{["customers","enquiries","follow-ups","communications"].includes(page) && canCreate[page] && <button className="primary" onClick={()=>{setShowCreate(v=>!v);setError("");}}>＋ {page==="customers"?"Add customer":page==="enquiries"?"Create enquiry":page==="follow-ups"?"Create follow-up":"Record communication"}</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
           {showCreate && page==="customers" && <form className="panel create-form" onSubmit={createCustomer}><div className="panel-head"><div><h3>New customer</h3><p className="muted">Enter the customer's contact details.</p></div><button type="button" className="icon-button" onClick={()=>setShowCreate(false)}>×</button></div><div className="form-grid"><Field label="Customer ID" required value={form.customer_code} onChange={v=>setForm({...form,customer_code:v})}/><Field label="Customer name" required value={form.display_name} onChange={v=>setForm({...form,display_name:v})}/><Field label="Mobile" value={form.mobile} onChange={v=>setForm({...form,mobile:v})}/><Field label="WhatsApp" value={form.whatsapp_mobile} onChange={v=>setForm({...form,whatsapp_mobile:v})}/><Field label="Email" type="email" value={form.email} onChange={v=>setForm({...form,email:v})}/><Field label="Location" value={form.location} onChange={v=>setForm({...form,location:v})}/><Field label="Customer type" value={form.customer_type} onChange={v=>setForm({...form,customer_type:v})}/></div><label>Address<textarea value={form.address} onChange={e=>setForm({...form,address:e.target.value})}/></label><div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save customer"}</button></div></form>}
           {showCreate && page==="enquiries" && <form className="panel create-form" onSubmit={createEnquiry}>
@@ -223,3 +225,30 @@ function Metric({label,value,note}) { return <div className="metric-card"><span>
 function Field({label,value,onChange,type="text",required=false}) { return <label>{label}<input type={type} value={value} onChange={e=>onChange(e.target.value)} required={required}/></label>; }
 
 export default App;
+
+function FounderAuditHistory({ onError }) {
+  const [rows, setRows] = useState([]);
+  const [filters, setFilters] = useState({ entity_type: "", action: "" });
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    setBusy(true); onError("");
+    try {
+      const params = new URLSearchParams();
+      Object.entries(filters).forEach(([key,value]) => { if(value) params.set(key,value); });
+      const result = await api.get("/audit-events/" + (params.size ? "?" + params.toString() : ""));
+      setRows(Array.isArray(result) ? result : result.results || []);
+    } catch (e) { onError(e.message); setRows([]); }
+    finally { setBusy(false); }
+  }, [filters, onError]);
+  useEffect(() => { load(); }, [load]);
+  return <div className="workspace">
+    <div className="toolbar">
+      <label>Entity type<input value={filters.entity_type} onChange={e=>setFilters({...filters,entity_type:e.target.value})} placeholder="e.g. SalesOrder"/></label>
+      <label>Action<input value={filters.action} onChange={e=>setFilters({...filters,action:e.target.value})} placeholder="e.g. created"/></label>
+      <button className="secondary" onClick={load} disabled={busy}>Refresh</button>
+    </div>
+    <div className="panel table-panel"><div className="panel-head"><div><h3>Immutable audit history</h3><p className="muted">Founder-only record of business changes and actions.</p></div><span className="refresh-label">{rows.length} events</span></div>
+      {!rows.length ? <div className="empty"><strong>No audit events found</strong></div> : <div className="table-scroll"><table><thead><tr><th>Date</th><th>Actor</th><th>Entity</th><th>Action</th><th>Reason</th><th>Before / After</th></tr></thead><tbody>{rows.map(item=><tr key={item.id}><td>{new Date(item.occurred_at).toLocaleString()}</td><td>{item.actor_name}</td><td>{item.entity_type}<small className="muted block">{item.entity_id}</small></td><td>{item.action}</td><td>{item.reason||"—"}</td><td><details><summary>View data</summary><pre>{JSON.stringify({before:item.before_data,after:item.after_data},null,2)}</pre></details></td></tr>)}</tbody></table></div>}
+    </div>
+  </div>;
+}
