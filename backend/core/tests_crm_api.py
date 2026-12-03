@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from .models import (
     AuditEvent,
+    Department,
     Customer,
     Division,
     Enquiry,
@@ -73,6 +74,45 @@ class CRMActionAPITests(TestCase):
             due_at=timezone.now() + timezone.timedelta(days=1),
         )
         self.client.force_authenticate(self.user)
+
+    def test_module_form_options_include_design_task_and_production_only_roles(self):
+        user = get_user_model().objects.create_user(
+            username="crm-options-operations-user", password="test-password-123"
+        )
+        staff = StaffProfile.objects.create(
+            user=user, display_name="Operations Options User"
+        )
+        StaffDivision.objects.create(staff=staff, division=self.division)
+        role = Role.objects.create(
+            code="crm-options-operations-manager", name="Operations Options Manager"
+        )
+        StaffRole.objects.create(staff=staff, role=role, division=self.division)
+        for code in (
+            "design.manage", "task.manage", "production.jobcard.create",
+            "production.stage.assign",
+        ):
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": f"Options test grant: {code}"}
+            )
+            RolePermission.objects.create(role=role, permission=permission)
+
+        Department.objects.create(division=self.division, name="Operations Options Department")
+        self.client.force_authenticate(user)
+        response = self.client.get("/api/crm-form-options/")
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(
+            [row["id"] for row in response.data["divisions"]],
+            [str(self.division.pk)],
+        )
+        self.assertEqual(
+            [row["id"] for row in response.data["staff"]],
+            [str(staff.pk)],
+        )
+        self.assertEqual(
+            [row["division_id"] for row in response.data["departments"]],
+            [str(self.division.pk)],
+        )
 
     def test_customer_update_audit_captures_all_business_contact_fields(self):
         response = self.client.patch(
