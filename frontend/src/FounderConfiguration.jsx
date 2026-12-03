@@ -18,6 +18,7 @@ export default function FounderConfiguration({ onError }) {
   const [permissionRole, setPermissionRole] = useState("");
   const [permissionIds, setPermissionIds] = useState([]);
   const [assignment, setAssignment] = useState({ staff_id:"", role_id:"", division_id:"", department_id:"" });
+  const [membership, setMembership] = useState({ staff_id:"", division_id:"", department_id:"" });
   const [logoFile, setLogoFile] = useState(null);
 
   const load = useCallback(async () => {
@@ -126,6 +127,14 @@ export default function FounderConfiguration({ onError }) {
           <label>Department scope<select value={assignment.department_id} onChange={e=>setAssignment({...assignment,department_id:e.target.value})}><option value="">No department scope</option>{data.departments.filter(x=>!assignment.division_id||x.division_id===assignment.division_id).map(x=><option key={x.id} value={x.id}>{x.division__name} / {x.name}</option>)}</select></label>
         </div><div className="form-actions"><button className="primary" disabled={busy}>Assign role</button></div>
       </form>
+      <div className="panel create-form"><div className="panel-head"><div><h3>Assign organizational access</h3><p className="muted">Add a staff member to a division and, where applicable, a department.</p></div></div>
+        <div className="form-grid">
+          <label>Staff member<select value={membership.staff_id} onChange={e=>setMembership({...membership,staff_id:e.target.value})}><option value="">Select staff</option>{data.staff.filter(x=>x.employment_status==="active").map(x=><option key={x.id} value={x.id}>{x.display_name}</option>)}</select></label>
+          <label>Division<select value={membership.division_id} onChange={e=>setMembership({...membership,division_id:e.target.value,department_id:""})}><option value="">Select division</option>{data.divisions.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+          <label>Department<select value={membership.department_id} onChange={e=>setMembership({...membership,department_id:e.target.value})}><option value="">Select department</option>{data.departments.filter(x=>x.division_id===membership.division_id).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        </div>
+        <div className="form-actions"><button className="secondary" disabled={busy||!membership.staff_id||!membership.division_id} onClick={()=>saveAction({action:"assign_division",staff_id:membership.staff_id,division_id:membership.division_id})}>Assign division</button><button className="primary" disabled={busy||!membership.staff_id||!membership.department_id} onClick={()=>saveAction({action:"assign_department",staff_id:membership.staff_id,department_id:membership.department_id})}>Assign department</button></div>
+      </div>
       <div className="panel table-panel"><div className="panel-head"><h3>Staff and access ({data.staff.length})</h3></div><div className="table-scroll"><table><thead><tr><th>Staff</th><th>Username</th><th>Divisions</th><th>Departments</th><th>Role assignments</th><th>Status</th></tr></thead><tbody>{data.staff.map(x=><tr key={x.id}><td>{x.display_name}</td><td>{x.username}</td><td>{x.division_ids.map(id=>data.divisions.find(d=>d.id===id)?.name).filter(Boolean).join(", ")||"—"}</td><td>{x.department_ids.map(id=>data.departments.find(d=>d.id===id)?.name).filter(Boolean).join(", ")||"—"}</td><td>{x.roles.map(a=><div key={a.id}>{a.role_name} · {a.department_id?(data.departments.find(d=>d.id===a.department_id)?.name||"Department"):a.division_id?(data.divisions.find(d=>d.id===a.division_id)?.name||"Division"):"Global"}{!a.valid_until&&<button className="text-button" onClick={()=>saveAction({action:"revoke_role",assignment_id:a.id})}>Revoke</button>}</div>)}</td><td>{x.employment_status}</td></tr>)}</tbody></table></div></div>
     </>}
   </div>;
