@@ -286,7 +286,18 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             SalesOrder.Status.DELIVERY: {SalesOrder.Status.FINAL_PAYMENT},
             SalesOrder.Status.FINAL_PAYMENT: {SalesOrder.Status.CLOSED},
         }
-        if target in {SalesOrder.Status.ON_HOLD, SalesOrder.Status.CANCELLED}:
+        if order.status == SalesOrder.Status.ON_HOLD:
+            # Resume only to the exact state the order was in before it was put on hold.
+            previous_event = order.status_events.order_by("-created_at", "-pk").first()
+            resume_status = previous_event.from_status if previous_event else ""
+            allowed = (
+                target == resume_status
+                and target not in {
+                    "", SalesOrder.Status.ON_HOLD,
+                    SalesOrder.Status.CANCELLED, SalesOrder.Status.CLOSED,
+                }
+            )
+        elif target in {SalesOrder.Status.ON_HOLD, SalesOrder.Status.CANCELLED}:
             allowed = order.status not in {SalesOrder.Status.CLOSED, SalesOrder.Status.CANCELLED}
         else:
             allowed = target in normal.get(order.status, set())
