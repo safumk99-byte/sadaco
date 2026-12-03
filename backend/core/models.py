@@ -33,6 +33,8 @@ class Division(UUIDModel, TimeStampedModel):
     gst_number = models.CharField(max_length=30, blank=True)
     # No advance policy is assumed; Founder configures the division-specific rate.
     advance_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    # Founder-configured maximum discount a non-Founder may apply without special approval.
+    manager_discount_limit_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     logo_url = models.URLField(blank=True)
     logo_file = models.ForeignKey("StoredFile", on_delete=models.SET_NULL, null=True, blank=True, related_name="division_logos")
     is_active = models.BooleanField(default=True)
@@ -43,6 +45,8 @@ class Division(UUIDModel, TimeStampedModel):
     def clean(self):
         if self.advance_percentage is not None and not (0 <= self.advance_percentage <= 100):
             raise ValidationError({"advance_percentage": "Advance percentage must be between 0 and 100."})
+        if self.manager_discount_limit_percentage is not None and not (0 <= self.manager_discount_limit_percentage <= 100):
+            raise ValidationError({"manager_discount_limit_percentage": "Manager discount limit must be between 0 and 100."})
 
     def __str__(self):
         return self.name
