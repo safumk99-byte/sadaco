@@ -31,17 +31,25 @@ def crm_form_options(request):
 
     enquiry_divisions = permission_scope_division_ids(profile, "crm.enquiry.create")
     followup_divisions = permission_scope_division_ids(profile, "crm.followup.create")
+    communication_divisions = permission_scope_division_ids(profile, "crm.communication.create")
     customer_divisions = permission_scope_division_ids(profile, "crm.customer.view")
 
     from .models import Division
 
     divisions = Division.objects.filter(is_active=True)
-    if enquiry_divisions is not None:
-        divisions = divisions.filter(pk__in=enquiry_divisions)
+    allowed_division_ids = set()
+    for scoped_ids in (enquiry_divisions, communication_divisions):
+        if scoped_ids is None:
+            allowed_division_ids = None
+            break
+        allowed_division_ids.update(scoped_ids)
+    if allowed_division_ids is not None:
+        divisions = divisions.filter(pk__in=allowed_division_ids)
     divisions = [
         {"id": str(item.pk), "name": item.name, "code": item.code}
         for item in divisions.order_by("name")
         if has_permission(profile, "crm.enquiry.create", division_id=item.pk)
+        or has_permission(profile, "crm.communication.create", division_id=item.pk)
     ]
 
     staff_allowed_division_ids = set(
@@ -86,6 +94,7 @@ def crm_form_options(request):
         }
         for item in enquiries.order_by("-enquiry_date", "-created_at")[:500]
         if has_permission(profile, "crm.followup.create", division_id=item.division_id)
+        or has_permission(profile, "crm.communication.create", division_id=item.division_id)
     ]
     return JsonResponse({
         "divisions": divisions,
