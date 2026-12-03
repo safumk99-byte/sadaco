@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.db import IntegrityError, transaction
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.files.storage import default_storage
 import tempfile
@@ -708,6 +709,24 @@ class ProductionDataModelTests(TestCase):
         )
         with self.assertRaises(ValidationError):
             overlapping.full_clean()
+
+    def test_database_constraint_allows_only_one_open_timer_per_employee(self):
+        start = timezone.now()
+        WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card, production_stage=self.stage,
+            started_at=start,
+        )
+        # bulk_create bypasses model validation and proves the database constraint
+        # remains the final guard if concurrent requests race past application checks.
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                WorkTimeEntry.objects.bulk_create([
+                    WorkTimeEntry(
+                        staff=self.staff, job_card=self.job_card,
+                        production_stage=self.stage,
+                        started_at=start + timezone.timedelta(seconds=1),
+                    )
+                ])
 
     def test_employee_cannot_log_time_against_another_division_job(self):
         from django.core.exceptions import ValidationError
