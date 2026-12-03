@@ -147,9 +147,16 @@ class DesignApprovalSubmissionSerializer(serializers.Serializer):
     comments = serializers.CharField(required=False, allow_blank=True, max_length=10000)
 
 
+class StoredFileReadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StoredFile
+        fields = ["id", "original_name", "mime_type", "byte_size", "checksum_sha256"]
+        read_only_fields = fields
+
+
 class DesignRevisionSerializer(serializers.ModelSerializer):
     approvals = DesignApprovalReadSerializer(many=True, read_only=True)
-    files = serializers.PrimaryKeyRelatedField(many=True, read_only=True)
+    files = StoredFileReadSerializer(many=True, read_only=True)
 
     class Meta:
         model = DesignRevision
