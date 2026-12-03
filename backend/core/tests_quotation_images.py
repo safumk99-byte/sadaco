@@ -98,7 +98,8 @@ class QuotationImageAccessTests(TestCase):
         }, format="multipart")
         self.assertEqual(upload.status_code, 201, upload.data)
         self.file_id = upload.data["id"]
-        self.storage_key = self.item.image_file.storage_key if self.item.image_file_id else None
+        self.item.refresh_from_db()
+        self.storage_key = self.item.image_file.storage_key
 
     def tearDown(self):
         if self.storage_key:
