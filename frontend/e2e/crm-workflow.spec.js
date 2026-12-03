@@ -72,7 +72,7 @@ test("staff can sign in and create a customer through the CRM workspace", async 
 
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await page.getByRole("button", { name: /Customers/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Customers" })).toBeVisible();
+  await expect(page.locator("h1")).toHaveText("Customers");
   await page.getByRole("button", { name: /Add customer/ }).click();
 
   await page.getByLabel("Customer ID").fill("E2E-C-001");
