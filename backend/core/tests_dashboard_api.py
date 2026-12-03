@@ -76,7 +76,13 @@ class FounderDashboardAPITests(TestCase):
         self.assertEqual(response.data["overview"]["quotations_created"], 1)
         self.assertEqual(response.data["overview"]["quotations_pending_approval"], 1)
         self.assertEqual(response.data["overview"]["orders_created"], 1)
+        self.assertEqual(response.data["overview"]["orders_confirmed"], 1)
+        self.assertEqual(response.data["overview"]["orders_completed"], 0)
+        self.assertEqual(response.data["overview"]["orders_delivery_due"], 0)
         self.assertEqual(Decimal(response.data["overview"]["order_value"]), Decimal("1250.00"))
+        self.assertEqual(Decimal(response.data["overview"]["sales_today"]), Decimal("1250.00"))
+        self.assertEqual(Decimal(response.data["overview"]["sales_month"]), Decimal("1250.00"))
+        self.assertEqual(Decimal(response.data["overview"]["sales_year"]), Decimal("1250.00"))
         self.assertEqual(len(response.data["divisions"]), 1)
         self.assertEqual(response.data["divisions"][0]["name"], self.division.name)
 
