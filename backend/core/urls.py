@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from .views import crm_form_options, CustomerViewSet, CustomerCommunicationViewSet, DesignRecordViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
-from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet
+from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet, PrivateFileUploadView, PrivateFileDownloadView
 from .quotation_views import QuotationItemViewSet, QuotationViewSet
 from .sales_order_views import SalesOrderViewSet
 from .dashboard_views import FounderDashboardView
@@ -33,5 +33,7 @@ urlpatterns = [
     path("auth/me/", session_me, name="auth-me"),
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
     path("health/", health, name="api-health"),
+    path("files/upload/", PrivateFileUploadView.as_view(), name="private-file-upload"),
+    path("files/<uuid:file_id>/", PrivateFileDownloadView.as_view(), name="private-file-download"),
     path("", include(router.urls)),
 ]
