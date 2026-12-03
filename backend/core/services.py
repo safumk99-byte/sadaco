@@ -6,7 +6,7 @@ from .models import (
     AuditEvent, DesignApproval, DesignRevision, Enquiry, FollowUp,
     staff_has_division_access,
 )
-from .permissions import has_active_role, is_founder
+from .permissions import has_permission, is_founder
 
 
 ENQUIRY_TRANSITIONS = {
