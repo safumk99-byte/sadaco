@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 
 from .models import (
     AuditEvent, Customer, Division, Permission, Role, RolePermission,
-    StaffDivision, StaffProfile, StaffRole, Quotation,
+    StaffDivision, StaffProfile, StaffRole, Quotation, QuotationItem,
 )
 
 
@@ -222,3 +222,60 @@ class QuotationAPITests(TestCase):
         )
         response = self.client.get(f"/api/quotations/{other_quote.pk}/")
         self.assertEqual(response.status_code, 404)
+
+    def test_quotation_item_create_update_delete_are_audited(self):
+        create = self.client.post(
+            "/api/quotations/", self.create_payload("QT-ITEM-AUDIT-001"), format="json"
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        item_id = create.data["items"][0]["id"]
+
+        created_event = AuditEvent.objects.filter(
+            entity_type="QuotationItem", entity_id=item_id, action="created"
+        ).latest("created_at")
+        self.assertEqual(created_event.after_data["description"], "Custom sign board")
+        self.assertEqual(created_event.after_data["quotation_id"], str(create.data["id"]))
+
+        updated = self.client.patch(
+            f"/api/quotation-items/{item_id}/",
+            {"description": "Updated sign board", "quantity": "2.000"},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.data)
+        update_event = AuditEvent.objects.filter(
+            entity_type="QuotationItem", entity_id=item_id, action="updated"
+        ).latest("created_at")
+        self.assertEqual(update_event.before_data["description"], "Custom sign board")
+        self.assertEqual(update_event.after_data["description"], "Updated sign board")
+        self.assertEqual(update_event.before_data["quantity"], "1.000")
+        self.assertEqual(update_event.after_data["quantity"], "2.000")
+
+        deleted = self.client.delete(f"/api/quotation-items/{item_id}/")
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(QuotationItem.objects.filter(pk=item_id).exists())
+        delete_event = AuditEvent.objects.filter(
+            entity_type="QuotationItem", entity_id=item_id, action="deleted"
+        ).latest("created_at")
+        self.assertEqual(delete_event.before_data["description"], "Updated sign board")
+        self.assertEqual(delete_event.before_data["quantity"], "2.000")
+
+    def test_quotation_item_changes_are_blocked_after_submission(self):
+        create = self.client.post(
+            "/api/quotations/", self.create_payload("QT-ITEM-LOCK-001"), format="json"
+        )
+        self.assertEqual(create.status_code, 201, create.data)
+        quotation_id = create.data["id"]
+        item_id = create.data["items"][0]["id"]
+        pending = self.client.post(
+            f"/api/quotations/{quotation_id}/transition/",
+            {"status": Quotation.Status.PENDING},
+            format="json",
+        )
+        self.assertEqual(pending.status_code, 200, pending.data)
+        update = self.client.patch(
+            f"/api/quotation-items/{item_id}/",
+            {"description": "Should not change"},
+            format="json",
+        )
+        self.assertEqual(update.status_code, 400, update.data)
+        self.assertEqual(QuotationItem.objects.get(pk=item_id).description, "Custom sign board")
