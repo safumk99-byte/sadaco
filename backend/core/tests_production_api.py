@@ -490,6 +490,11 @@ class ProductionAPITests(TestCase):
         )
         self.assertEqual(upload.status_code, 201, upload.data)
         file_id = upload.data["id"]
+        upload_audit = AuditEvent.objects.get(
+            entity_type="StoredFile", entity_id=file_id, action="uploaded"
+        )
+        self.assertEqual(upload_audit.after_data["context_type"], "task")
+        self.assertEqual(upload_audit.after_data["context_id"], task_id)
         update = self.client.post(
             f"/api/staff-tasks/{task_id}/updates/",
             {"update_type": TaskUpdate.UpdateType.COMPLETION,
