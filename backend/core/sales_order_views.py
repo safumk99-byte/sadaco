@@ -26,7 +26,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             return SalesOrder.objects.none()
         queryset = SalesOrder.objects.select_related(
             "customer", "division", "quotation", "created_by"
-        ).prefetch_related("items", "status_events", "design_records__revisions__approvals")
+        ).prefetch_related("items", "assignments__staff", "assignments__assigned_by", "status_events", "design_records__revisions__approvals")
         division_ids = permission_scope_division_ids(profile, "sales_order.view")
         if division_ids is not None:
             queryset = queryset.filter(division_id__in=division_ids)
