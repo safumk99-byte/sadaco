@@ -232,7 +232,7 @@ class QuotationAPITests(TestCase):
 
         created_event = AuditEvent.objects.filter(
             entity_type="QuotationItem", entity_id=item_id, action="created"
-        ).latest("created_at")
+        ).latest("occurred_at")
         self.assertEqual(created_event.after_data["description"], "Custom sign board")
         self.assertEqual(created_event.after_data["quotation_id"], str(create.data["id"]))
 
@@ -277,5 +277,5 @@ class QuotationAPITests(TestCase):
             {"description": "Should not change"},
             format="json",
         )
-        self.assertEqual(update.status_code, 400, update.data)
+        self.assertEqual(update.status_code, 403, update.data)
         self.assertEqual(QuotationItem.objects.get(pk=item_id).description, "Custom sign board")
