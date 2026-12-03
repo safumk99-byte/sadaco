@@ -277,7 +277,8 @@ class QuotationAPITests(TestCase):
             {"description": "Should not change"},
             format="json",
         )
-        self.assertEqual(update.status_code, 403, update.data)
+        self.assertEqual(update.status_code, 400, update.data)
+        self.assertIn("Items can only be changed while the quotation is Draft.", str(update.data))
         self.assertEqual(QuotationItem.objects.get(pk=item_id).description, "Custom sign board")
 
     def test_nested_quotation_item_replacement_is_fully_audited(self):
