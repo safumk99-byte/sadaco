@@ -144,7 +144,7 @@ function App() {
   const permissions = new Set(user.permissions || []);
   const can = (code) => user.is_founder || permissions.has(code);
   const pagePermission = { quotations: "quotation.view", "sales-orders": "sales_order.view", designs: "design.manage", tasks: "task.manage", production: "production.jobcard.view", customers: "crm.customer.view", enquiries: "crm.enquiry.view", "follow-ups": "crm.followup.view", communications: "crm.communication.view" };
-  const visibleNav = NAV.filter(([id]) => id === "overview" || can(pagePermission[id]));
+  const visibleNav = NAV.filter(([id]) => id === "overview" || (id === "production" ? ["production.jobcard.view","production.stage.view","production.stage.assign","production.stage.manage","production.jobcard.create"].some(can) : can(pagePermission[id])));
   const canCreate = { customers: can("crm.customer.create"), enquiries: can("crm.enquiry.create"), "follow-ups": can("crm.followup.create"), communications: can("crm.communication.create") };
   const heading = NAV.find(item=>item[0]===page)?.[1] || "Overview";
   const columns = page === "customers"
