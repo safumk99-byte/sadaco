@@ -55,8 +55,8 @@ test("manager can assign a staff task with division and deadline", async ({ page
   await page.getByLabel("Division").selectOption("division-1");
   await page.getByLabel("Assigned employee").selectOption("staff-e2e");
   await page.getByLabel("Task title").fill("Prepare reception signage");
-  await page.getByLabel("Description").fill("Prepare the approved signage artwork.");
-  await page.getByRole("button", { name: "Assign task" }).click();
+  await page.getByLabel("Instructions").fill("Prepare the approved signage artwork.");
+  await page.getByRole("button", { name: "Assign task", exact: true }).click();
 
   await expect(page.getByText("TASK-E2E-001")).toBeVisible();
   expect(createdTask).toMatchObject({
