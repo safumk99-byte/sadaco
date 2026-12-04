@@ -1,0 +1,740 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from django.db import IntegrityError, transaction
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.storage import default_storage
+import tempfile
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from .models import (
+    AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
+    Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry,
+)
+from .services import record_design_approval
+
+
+class ProductionAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.division = Division.objects.create(
+            code="production-api", name="Production API Division"
+        )
+        self.other_division = Division.objects.create(
+            code="production-api-other", name="Production API Other Division"
+        )
+        self.department = Department.objects.create(
+            division=self.division, name="Production"
+        )
+        self.other_department = Department.objects.create(
+            division=self.other_division, name="Other Production"
+        )
+        User = get_user_model()
+        manager_user = User.objects.create_user(
+            username="production-api-manager", password="test-password-123"
+        )
+        staff_user = User.objects.create_user(
+            username="production-api-staff", password="test-password-123"
+        )
+        outsider_user = User.objects.create_user(
+            username="production-api-outsider", password="test-password-123"
+        )
+        self.manager = StaffProfile.objects.create(
+            user=manager_user, display_name="Production API Manager"
+        )
+        self.staff = StaffProfile.objects.create(
+            user=staff_user, display_name="Production API Staff"
+        )
+        self.outsider = StaffProfile.objects.create(
+            user=outsider_user, display_name="Production API Outsider"
+        )
+        StaffDivision.objects.create(staff=self.manager, division=self.division)
+        StaffDivision.objects.create(staff=self.staff, division=self.division)
+        StaffDivision.objects.create(staff=self.outsider, division=self.other_division)
+
+        manager_role = Role.objects.create(
+            code="manager", name="Production API Manager"
+        )
+        StaffRole.objects.create(
+            staff=self.manager, role=manager_role, division=self.division
+        )
+        for code in (
+            "production.jobcard.create", "production.jobcard.view",
+            "production.stage.view", "production.stage.assign",
+            "production.stage.manage", "task.manage", "design.manage",
+        ):
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": f"Production API test grant: {code}"}
+            )
+            RolePermission.objects.create(role=manager_role, permission=permission)
+
+        customer = Customer.objects.create(
+            customer_code="PRODUCTION-API-CUSTOMER",
+            display_name="Production API Customer",
+        )
+        order = SalesOrder.objects.create(
+            order_number="PRODUCTION-API-ORDER",
+            customer=customer,
+            division=self.division,
+            created_by=self.manager,
+            subtotal=Decimal("100"),
+            grand_total=Decimal("100"),
+            balance_due=Decimal("100"),
+        )
+        design = DesignRecord.objects.create(
+            sales_order=order, title="Production API Design"
+        )
+        self.revision = DesignRevision.objects.create(
+            design_record=design, revision_number=1,
+            status="submitted", created_by=self.manager,
+        )
+        record_design_approval(
+            revision_id=self.revision.pk,
+            reviewer_type="customer",
+            decision="approved",
+            actor=self.manager,
+        )
+        record_design_approval(
+            revision_id=self.revision.pk,
+            reviewer_type="manager",
+            decision="approved",
+            actor=self.manager,
+        )
+        self.order = order
+        self.client.force_authenticate(manager_user)
+
+    def create_job_card(self, job_number="PRODUCTION-API-JOB-001"):
+        return self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": job_number,
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(self.revision.pk),
+                "division": str(self.division.pk),
+                "department": str(self.department.pk),
+                "requirements": "Production API test requirements",
+            },
+            format="json",
+        )
+
+    def test_job_card_creation_requires_locked_approved_design_and_creates_standard_stages(self):
+        response = self.create_job_card()
+
+        self.assertEqual(response.status_code, 201, response.data)
+        job_card = JobCard.objects.get(pk=response.data["id"])
+        self.assertEqual(job_card.approved_design_revision_id, self.revision.pk)
+        self.assertEqual(job_card.stages.count(), 8)
+        self.assertEqual(
+            list(job_card.stages.order_by("sequence_number").values_list("stage_code", flat=True)),
+            [
+                "design", "acrylic-laser-cutting", "wood-cnc-cutting",
+                "assembly-sticking", "polishing-painting", "electrical-led",
+                "final-assembly-qc", "packing-installation",
+            ],
+        )
+        event = AuditEvent.objects.get(entity_type="JobCard", entity_id=job_card.pk)
+        self.assertEqual(event.action, "created")
+
+    def test_job_card_requires_department(self):
+        response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "PRODUCTION-API-JOB-NO-DEPT",
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(self.revision.pk),
+                "division": str(self.division.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("department", response.data)
+
+    def test_job_card_rejects_department_from_another_division(self):
+        response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "PRODUCTION-API-JOB-WRONG-DEPT",
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(self.revision.pk),
+                "division": str(self.division.pk),
+                "department": str(self.other_department.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            JobCard.objects.filter(job_number="PRODUCTION-API-JOB-WRONG-DEPT").exists()
+        )
+
+    def test_job_card_creation_rejects_unapproved_revision(self):
+        unapproved = DesignRevision.objects.create(
+            design_record=self.revision.design_record,
+            revision_number=2,
+            status="submitted",
+            created_by=self.manager,
+        )
+        response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "PRODUCTION-API-JOB-BAD",
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(unapproved.pk),
+                "division": str(self.division.pk),
+                "department": str(self.department.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(JobCard.objects.filter(job_number="PRODUCTION-API-JOB-BAD").exists())
+
+    def test_manager_can_assign_stage_and_assignee_can_report_progress(self):
+        create_response = self.create_job_card()
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=2
+        )
+
+        assign_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {
+                "assigned_to": str(self.staff.pk),
+                "expected_completion": (timezone.now() + timezone.timedelta(days=1)).isoformat(),
+                "remarks": "Assigned for execution",
+            },
+            format="json",
+        )
+        self.assertEqual(assign_response.status_code, 200, assign_response.data)
+        stage.refresh_from_db()
+        self.assertEqual(stage.assigned_to_id, self.staff.pk)
+        self.assertEqual(stage.status, ProductionStage.Status.ASSIGNED)
+
+        self.client.force_authenticate(self.staff.user)
+        progress_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.IN_PROGRESS, "note": "Work started"},
+            format="json",
+        )
+        self.assertEqual(progress_response.status_code, 200, progress_response.data)
+        stage.refresh_from_db()
+        self.assertEqual(stage.status, ProductionStage.Status.IN_PROGRESS)
+        self.assertIsNotNone(stage.actual_start)
+        update = ProductionUpdate.objects.get(production_stage=stage)
+        self.assertEqual(update.staff, self.staff)
+        self.assertEqual(update.note, "Work started")
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                entity_type="ProductionStage",
+                entity_id=stage.pk,
+                action="progress_updated",
+            ).exists()
+        )
+
+    def test_unassigned_staff_cannot_update_stage(self):
+        create_response = self.create_job_card()
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=1
+        )
+        self.client.force_authenticate(self.outsider.user)
+        response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.COMPLETED},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(ProductionUpdate.objects.filter(production_stage=stage).exists())
+
+    def test_assignee_cannot_assign_stage_or_set_manager_only_status(self):
+        create_response = self.create_job_card()
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=1
+        )
+        self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.ASSIGNED},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(ProductionUpdate.objects.filter(production_stage=stage).exists())
+
+    def test_stage_assignment_rejects_staff_from_another_division(self):
+        create_response = self.create_job_card()
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=1
+        )
+        response = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.outsider.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        stage.refresh_from_db()
+        self.assertIsNone(stage.assigned_to_id)
+
+    def test_production_endpoints_require_authenticated_active_staff(self):
+        self.client.force_authenticate(user=None)
+
+        job_cards_response = self.client.get("/api/job-cards/")
+        stages_response = self.client.get("/api/production-stages/")
+
+        self.assertIn(job_cards_response.status_code, (401, 403))
+        self.assertIn(stages_response.status_code, (401, 403))
+
+    def test_assigned_staff_can_only_list_their_assigned_production_stages(self):
+        create_response = self.create_job_card()
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        job_card_id = create_response.data["id"]
+        assigned_stage = ProductionStage.objects.get(
+            job_card_id=job_card_id, sequence_number=2
+        )
+        unassigned_stage = ProductionStage.objects.get(
+            job_card_id=job_card_id, sequence_number=3
+        )
+        self.client.post(
+            f"/api/production-stages/{assigned_stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.get("/api/production-stages/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        returned_ids = {item["id"] for item in response.data}
+        self.assertIn(str(assigned_stage.pk), returned_ids)
+        self.assertNotIn(str(unassigned_stage.pk), returned_ids)
+
+    def test_completed_stage_cannot_receive_further_progress_updates(self):
+        create_response = self.create_job_card()
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        stage = ProductionStage.objects.get(
+            job_card_id=create_response.data["id"], sequence_number=2
+        )
+        assign_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.assertEqual(assign_response.status_code, 200, assign_response.data)
+
+        self.client.force_authenticate(self.staff.user)
+        complete_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.COMPLETED, "note": "Completed"},
+            format="json",
+        )
+        self.assertEqual(complete_response.status_code, 200, complete_response.data)
+        update_count = ProductionUpdate.objects.filter(production_stage=stage).count()
+
+        repeated_response = self.client.post(
+            f"/api/production-stages/{stage.pk}/progress/",
+            {"status": ProductionStage.Status.REWORK, "note": "Late change"},
+            format="json",
+        )
+
+        self.assertEqual(repeated_response.status_code, 400, repeated_response.data)
+        self.assertEqual(
+            ProductionUpdate.objects.filter(production_stage=stage).count(),
+            update_count,
+        )
+
+
+
+
+    def test_manager_can_create_job_material_and_assignee_can_update_actual_usage(self):
+        created = self.create_job_card("PRODUCTION-MATERIAL-API-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job_id = created.data["id"]
+        stage = ProductionStage.objects.get(job_card_id=job_id, sequence_number=1)
+        assigned = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+        material_response = self.client.post(
+            f"/api/job-cards/{job_id}/materials/",
+            {"line_number": 1, "material_name": "Acrylic", "unit": "sheet",
+             "planned_quantity": "2.000"},
+            format="json",
+        )
+        self.assertEqual(material_response.status_code, 201, material_response.data)
+        material_id = material_response.data["id"]
+
+        self.client.force_authenticate(self.staff.user)
+        update = self.client.patch(
+            f"/api/job-cards/{job_id}/materials/{material_id}/",
+            {"actual_quantity": "1.500", "notes": "Used on assigned job"},
+            format="json",
+        )
+        self.assertEqual(update.status_code, 200, update.data)
+        self.assertEqual(update.data["actual_quantity"], "1.500")
+        self.assertEqual(update.data["planned_quantity"], "2.000")
+
+    def test_assigned_employee_can_start_and_stop_own_work_timer(self):
+        created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job_id = created.data["id"]
+        stage = ProductionStage.objects.get(job_card_id=job_id, sequence_number=1)
+        assigned = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+
+        self.client.force_authenticate(self.staff.user)
+        started = self.client.post(
+            "/api/work-time/start/",
+            {"job_card": job_id, "production_stage": str(stage.pk),
+             "work_description": "Assembly preparation"},
+            format="json",
+        )
+        self.assertEqual(started.status_code, 201, started.data)
+        entry_id = started.data["id"]
+        self.assertEqual(str(started.data["staff"]), str(self.staff.pk))
+        stopped = self.client.post(f"/api/work-time/{entry_id}/stop/", {}, format="json")
+        self.assertEqual(stopped.status_code, 200, stopped.data)
+        self.assertIsNotNone(stopped.data["ended_at"])
+        self.assertIsNotNone(stopped.data["duration_seconds"])
+
+
+    def test_employee_cannot_start_timer_for_another_staff_members_stage(self):
+        created = self.create_job_card("PRODUCTION-WORKTIME-SCOPE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job_id = created.data["id"]
+        stages = list(ProductionStage.objects.filter(job_card_id=job_id).order_by("sequence_number")[:2])
+        assigned = self.client.post(
+            f"/api/production-stages/{stages[0].pk}/assign/",
+            {"assigned_to": str(self.staff.pk)}, format="json",
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+        self.client.post(
+            f"/api/production-stages/{stages[1].pk}/assign/",
+            {"assigned_to": str(self.outsider.pk)}, format="json",
+        )
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.post(
+            "/api/work-time/start/",
+            {"job_card": job_id, "production_stage": str(stages[1].pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertFalse(WorkTimeEntry.objects.filter(staff=self.staff, job_card_id=job_id).exists())
+
+
+    def test_manager_assigns_task_and_employee_reports_completion(self):
+        task_response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-API-001",
+                "division": str(self.division.pk),
+                "sales_order": str(self.order.pk),
+                "assigned_to": str(self.staff.pk),
+                "title": "Prepare production materials",
+                "description": "Prepare the approved job materials.",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(task_response.status_code, 201, task_response.data)
+        task_id = task_response.data["id"]
+        self.assertEqual(str(task_response.data["assigned_by"]), str(self.manager.pk))
+        self.assertEqual(StaffTask.objects.get(pk=task_id).assigned_to_id, self.staff.pk)
+
+        self.client.force_authenticate(self.staff.user)
+        own_tasks = self.client.get("/api/staff-tasks/")
+        self.assertEqual(own_tasks.status_code, 200, own_tasks.data)
+        self.assertEqual([row["id"] for row in own_tasks.data], [task_id])
+        update = self.client.post(
+            f"/api/staff-tasks/{task_id}/updates/",
+            {"update_type": TaskUpdate.UpdateType.COMPLETION, "note": "Prepared and checked."},
+            format="json",
+        )
+        self.assertEqual(update.status_code, 201, update.data)
+        task = StaffTask.objects.get(pk=task_id)
+        self.assertEqual(task.status, StaffTask.Status.COMPLETED)
+        self.assertIsNotNone(task.completed_at)
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="StaffTask", entity_id=task.pk, action="update_reported"
+        ).exists())
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_assigned_employee_uploads_private_task_evidence(self):
+        task_response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-UPLOAD-001", "division": str(self.division.pk),
+                "assigned_to": str(self.staff.pk), "title": "Upload evidence",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(task_response.status_code, 201, task_response.data)
+        task_id = task_response.data["id"]
+        self.client.force_authenticate(self.staff.user)
+        upload = self.client.post(
+            "/api/files/upload/",
+            {
+                "file": SimpleUploadedFile("proof.pdf", b"%PDF-1.4 sample evidence", content_type="application/pdf"),
+                "context_type": "task", "context_id": task_id,
+            },
+            format="multipart",
+        )
+        self.assertEqual(upload.status_code, 201, upload.data)
+        file_id = upload.data["id"]
+        upload_audit = AuditEvent.objects.get(
+            entity_type="StoredFile", entity_id=file_id, action="uploaded"
+        )
+        self.assertEqual(upload_audit.after_data["context_type"], "task")
+        self.assertEqual(upload_audit.after_data["context_id"], task_id)
+        update = self.client.post(
+            f"/api/staff-tasks/{task_id}/updates/",
+            {"update_type": TaskUpdate.UpdateType.COMPLETION,
+             "note": "Evidence attached.", "evidence_file": file_id},
+            format="json",
+        )
+        self.assertEqual(update.status_code, 201, update.data)
+        downloaded = self.client.get(f"/api/files/{file_id}/")
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertIn("attachment", downloaded["Content-Disposition"])
+        stored = StoredFile.objects.get(pk=file_id)
+        default_storage.delete(stored.storage_key)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_private_division_logo_download_is_shared_only_with_same_division_quotation_staff(self):
+        permission, _ = Permission.objects.get_or_create(
+            code="quotation.view",
+            defaults={"description": "View quotations in the assigned division"},
+        )
+        manager_role = StaffRole.objects.get(staff=self.manager).role
+        RolePermission.objects.get_or_create(role=manager_role, permission=permission)
+
+        key = default_storage.save(
+            "private_uploads/test-division-logo.png",
+            SimpleUploadedFile("division-logo.png", b"\x89PNG\r\n\x1a\nlogo", content_type="image/png"),
+        )
+        stored = StoredFile.objects.create(
+            storage_key=key,
+            original_name="division-logo.png",
+            mime_type="image/png",
+            byte_size=12,
+            checksum_sha256="b" * 64,
+            uploaded_by=self.staff,
+            is_private=True,
+        )
+        self.division.logo_file = stored
+        self.division.save(update_fields=["logo_file", "updated_at"])
+        try:
+            self.client.force_authenticate(self.manager.user)
+            allowed = self.client.get(f"/api/files/{stored.pk}/")
+            self.assertEqual(allowed.status_code, 200)
+
+            self.client.force_authenticate(self.outsider.user)
+            denied = self.client.get(f"/api/files/{stored.pk}/")
+            self.assertEqual(denied.status_code, 403)
+        finally:
+            default_storage.delete(key)
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_private_upload_rejects_empty_and_mismatched_file_content(self):
+        task_response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-UPLOAD-VALIDATE-001",
+                "division": str(self.division.pk),
+                "assigned_to": str(self.staff.pk),
+                "title": "Validate uploaded content",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(task_response.status_code, 201, task_response.data)
+        self.client.force_authenticate(self.staff.user)
+        task_id = task_response.data["id"]
+
+        empty = self.client.post(
+            "/api/files/upload/",
+            {"file": SimpleUploadedFile("empty.pdf", b"", content_type="application/pdf"),
+             "context_type": "task", "context_id": task_id},
+            format="multipart",
+        )
+        self.assertEqual(empty.status_code, 400)
+
+        mismatched = self.client.post(
+            "/api/files/upload/",
+            {"file": SimpleUploadedFile("fake.png", b"%PDF-1.7 not a PNG", content_type="image/png"),
+             "context_type": "task", "context_id": task_id},
+            format="multipart",
+        )
+        self.assertEqual(mismatched.status_code, 400)
+        self.assertFalse(StoredFile.objects.filter(original_name__in=["empty.pdf", "fake.png"]).exists())
+
+    def test_employee_cannot_create_task_or_report_on_another_employee_task(self):
+        response = self.client.post(
+            "/api/staff-tasks/",
+            {
+                "task_number": "TASK-API-002",
+                "division": str(self.division.pk),
+                "assigned_to": str(self.staff.pk),
+                "title": "Restricted task",
+                "priority": "normal",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        task_id = response.data["id"]
+        self.client.force_authenticate(self.outsider.user)
+        denied = self.client.post(
+            f"/api/staff-tasks/{task_id}/updates/",
+            {"update_type": TaskUpdate.UpdateType.ISSUE, "note": "Not assigned"},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 404, denied.data)
+
+
+    def test_manager_creates_design_and_assigned_designer_submits_revision(self):
+        designer_role = Role.objects.create(code="designer", name="Production API Designer")
+        StaffRole.objects.create(staff=self.staff, role=designer_role, division=self.division)
+        create_record = self.client.post(
+            "/api/design-records/",
+            {
+                "sales_order": str(self.order.pk),
+                "title": "Reception signage",
+                "instructions": "Use approved dimensions and supplied reference.",
+                "assigned_to": str(self.staff.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(create_record.status_code, 201, create_record.data)
+        record_id = create_record.data["id"]
+        self.assertEqual(str(create_record.data["assigned_to"]), str(self.staff.pk))
+
+        stored = StoredFile.objects.create(
+            storage_key="design-api/reference.pdf",
+            original_name="reference.pdf",
+            mime_type="application/pdf",
+            byte_size=100,
+            checksum_sha256="a" * 64,
+            uploaded_by=self.staff,
+        )
+        self.client.force_authenticate(self.staff.user)
+        create_revision = self.client.post(
+            "/api/design-revisions/",
+            {
+                "design_record": record_id,
+                "dimensions": {"width": 1200, "height": 800},
+                "change_summary": "Initial design draft",
+                "files": [str(stored.pk)],
+            },
+            format="json",
+        )
+        self.assertEqual(create_revision.status_code, 201, create_revision.data)
+        revision_id = create_revision.data["id"]
+        revision = DesignRevision.objects.get(pk=revision_id)
+        self.assertEqual(revision.revision_number, 1)
+        self.assertEqual(revision.files.count(), 1)
+        submitted = self.client.post(
+            f"/api/design-revisions/{revision_id}/submit/", {}, format="json"
+        )
+        self.assertEqual(submitted.status_code, 200, submitted.data)
+        revision.refresh_from_db()
+        self.assertEqual(revision.status, "submitted")
+        self.assertIsNotNone(revision.submitted_at)
+        self.assertEqual(DesignRecord.objects.get(pk=record_id).status, "submitted")
+
+    def test_employee_cannot_create_design_record_without_management_permission(self):
+        self.client.force_authenticate(self.staff.user)
+        response = self.client.post(
+            "/api/design-records/",
+            {"sales_order": str(self.order.pk), "title": "Unauthorized design"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403, response.data)
+
+
+class ProductionDataModelTests(TestCase):
+    def setUp(self):
+        ProductionAPITests.setUp(self)
+        response = ProductionAPITests.create_job_card(self, "PRODUCTION-DATA-JOB-001")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.job_card = JobCard.objects.get(pk=response.data["id"])
+        self.stage = self.job_card.stages.order_by("sequence_number").first()
+
+    def test_job_card_material_line_stores_planned_and_actual_quantities(self):
+        line = JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            specification="3 mm", colour_or_variant="Clear", unit="sheet",
+            planned_quantity=Decimal("2.000"), actual_quantity=Decimal("1.500"),
+        )
+        self.assertEqual(line.actual_quantity, Decimal("1.500"))
+        self.assertEqual(self.job_card.material_lines.count(), 1)
+
+    def test_job_card_material_line_rejects_zero_planned_quantity(self):
+        from django.core.exceptions import ValidationError
+        line = JobCardMaterialLine(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            unit="sheet", planned_quantity=Decimal("0"),
+        )
+        with self.assertRaises(ValidationError):
+            line.full_clean()
+
+    def test_work_time_entry_calculates_elapsed_seconds(self):
+        start = timezone.now() - timezone.timedelta(hours=2)
+        entry = WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card, production_stage=self.stage,
+            started_at=start, ended_at=start + timezone.timedelta(hours=2),
+        )
+        self.assertEqual(entry.duration_seconds, 7200)
+
+    def test_work_time_entry_rejects_overlapping_employee_time(self):
+        from django.core.exceptions import ValidationError
+        start = timezone.now() - timezone.timedelta(hours=3)
+        WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card, started_at=start,
+            ended_at=start + timezone.timedelta(hours=2),
+        )
+        overlapping = WorkTimeEntry(
+            staff=self.staff, job_card=self.job_card,
+            started_at=start + timezone.timedelta(hours=1),
+            ended_at=start + timezone.timedelta(hours=3),
+        )
+        with self.assertRaises(ValidationError):
+            overlapping.full_clean()
+
+    def test_database_constraint_allows_only_one_open_timer_per_employee(self):
+        start = timezone.now()
+        WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card, production_stage=self.stage,
+            started_at=start,
+        )
+        # bulk_create bypasses model validation and proves the database constraint
+        # remains the final guard if concurrent requests race past application checks.
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                WorkTimeEntry.objects.bulk_create([
+                    WorkTimeEntry(
+                        staff=self.staff, job_card=self.job_card,
+                        production_stage=self.stage,
+                        started_at=start + timezone.timedelta(seconds=1),
+                    )
+                ])
+
+    def test_employee_cannot_log_time_against_another_division_job(self):
+        from django.core.exceptions import ValidationError
+
+        entry = WorkTimeEntry(
+            staff=self.outsider,
+            job_card=self.job_card,
+            started_at=timezone.now() - timezone.timedelta(hours=1),
+        )
+        with self.assertRaises(ValidationError):
+            entry.full_clean()

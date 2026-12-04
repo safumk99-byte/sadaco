@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "./api.js";
+
+const rows = (v) => Array.isArray(v) ? v : v?.results || [];
+const label = (v) => ({pending:"Pending",assigned:"Assigned",in_progress:"In progress",on_hold:"On hold",completed:"Completed",rework_required:"Rework required"}[v]||v||"—");
+const when = (v) => v ? new Date(v).toLocaleString() : "—";
+
+export default function ProductionWorkspace({user,options,onError}) {
+ const [jobs,setJobs]=useState([]),[orders,setOrders]=useState([]),[revisions,setRevisions]=useState([]),[designRecords,setDesignRecords]=useState([]),[timers,setTimers]=useState([]);
+ const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[showCreate,setShowCreate]=useState(false),[search,setSearch]=useState("");
+ const [selected,setSelected]=useState(null),[stageForm,setStageForm]=useState({assigned_to:"",expected_completion:"",remarks:""});
+ const [progress,setProgress]=useState({status:"in_progress",note:"",evidence_file:""}),[progressFile,setProgressFile]=useState(null);
+ const [materialForm,setMaterialForm]=useState({line_number:"1",material_name:"",specification:"",colour_or_variant:"",unit:"pcs",planned_quantity:"",notes:""});
+ const [jobForm,setJobForm]=useState({job_number:"",sales_order:"",approved_design_revision:"",division:"",department:"",planned_start:"",planned_completion:"",requirements:"",notes:""});
+ const [timerForm,setTimerForm]=useState({production_stage:"",work_description:""});
+ const [materials,setMaterials]=useState([]);
+ const load=useCallback(async()=>{
+  setLoading(true);onError("");
+  try{
+   const canCreate = user.is_founder || (user.permissions||[]).includes("production.jobcard.create");
+   const requests = [api.get("/job-cards/"),api.get("/work-time/")];
+   if(canCreate) requests.push(api.get("/sales-orders/"),api.get("/design-revisions/"),api.get("/design-records/"));
+   const result = await Promise.allSettled(requests);
+   if(result[0].status!=="fulfilled") throw result[0].reason;
+   if(result[1].status!=="fulfilled") throw result[1].reason;
+   setJobs(rows(result[0].value));setTimers(rows(result[1].value));
+   setOrders(canCreate&&result[2]?.status==="fulfilled"?rows(result[2].value):[]);
+   setRevisions(canCreate&&result[3]?.status==="fulfilled"?rows(result[3].value):[]);
+   setDesignRecords(canCreate&&result[4]?.status==="fulfilled"?rows(result[4].value):[]);
+  }catch(e){onError(e.message);setJobs([]);setOrders([]);setRevisions([]);setTimers([]);}
+  finally{setLoading(false);}
+ },[onError,user]);
+ useEffect(()=>{load();},[load]);
+ const visible=useMemo(()=>jobs.filter(j=>!search||[j.job_number,j.status,j.department_name].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase()))),[jobs,search]);
+ const approvedRevisions=revisions.filter(r=>r.status==="approved"&&r.locked_at);
+ const staff=(division)=> (options.staff||[]).filter(s=>(s.division_ids||[]).includes(division));
+ const canAssignStages=user.is_founder||(user.permissions||[]).includes("production.stage.assign");
+ const canManageProduction=user.is_founder||(user.permissions||[]).includes("production.stage.manage");
+ const canReportStage=stage=>canManageProduction||String(stage.assigned_to)===String(user.id);
+ const canWorkOnJob=job=>(job.stages||[]).some(stage=>String(stage.assigned_to)===String(user.id))||canManageProduction;
+ async function createJob(e){
+  e.preventDefault();setSaving(true);
+  try{
+   await api.post("/job-cards/",{...jobForm,planned_start:jobForm.planned_start||null,planned_completion:jobForm.planned_completion||null});
+   setShowCreate(false);setJobForm({job_number:"",sales_order:"",approved_design_revision:"",division:"",department:"",planned_start:"",planned_completion:"",requirements:"",notes:""});await load();
+  }catch(err){onError(err.message);}finally{setSaving(false);}
+ }
+ async function openJob(job){
+  setSelected(job);setMaterials([]);
+  try{setMaterials(rows(await api.get(`/job-cards/${job.id}/materials/`)));}catch(e){onError(e.message);}
+ }
+ async function assign(stage){
+  try{await api.post(`/production-stages/${stage.id}/assign/`,{assigned_to:stageForm.assigned_to,expected_completion:stageForm.expected_completion?new Date(stageForm.expected_completion).toISOString():null,remarks:stageForm.remarks});await load();const refreshed=rows(await api.get("/job-cards/"));setJobs(refreshed);const j=refreshed.find(x=>x.id===selected.id);if(j)setSelected(j);}
+  catch(e){onError(e.message);}
+ }
+ async function updateStage(stage){
+  try{
+   let evidenceId=progress.evidence_file||null;
+   if(progressFile){
+    const body=new FormData();body.append("file",progressFile);
+    body.append("context_type","production_stage");body.append("context_id",stage.id);
+    const uploaded=await api.upload("/files/upload/",body);evidenceId=uploaded.id;
+   }
+   await api.post(`/production-stages/${stage.id}/progress/`,{status:progress.status,note:progress.note,evidence_file:evidenceId});
+   setProgress({status:"in_progress",note:"",evidence_file:""});setProgressFile(null);
+   await load();const refreshed=rows(await api.get("/job-cards/"));setJobs(refreshed);const j=refreshed.find(x=>x.id===selected.id);if(j)setSelected(j);
+  }catch(e){onError(e.message);}
+ }
+ async function addMaterial(e){
+  e.preventDefault();
+  try{await api.post(`/job-cards/${selected.id}/materials/`,{...materialForm,line_number:Number(materialForm.line_number),planned_quantity:materialForm.planned_quantity});setMaterialForm({...materialForm,line_number:String(Number(materialForm.line_number)+1),material_name:"",specification:"",colour_or_variant:"",planned_quantity:"",notes:""});setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));}
+  catch(e){onError(e.message);}
+ }
+ async function updateUsage(item){
+  const actual=window.prompt("Enter actual quantity used",item.actual_quantity??"");
+  if(actual===null)return;
+  try{await api.patch(`/job-cards/${selected.id}/materials/${item.id}/`,{actual_quantity:actual});setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));}
+  catch(e){onError(e.message);}
+ }
+ async function startTimer(){
+  try{await api.post("/work-time/start/",{job_card:selected.id,production_stage:timerForm.production_stage||null,work_description:timerForm.work_description});await load();}
+  catch(e){onError(e.message);}
+ }
+ async function stopTimer(entry){
+  try{await api.post(`/work-time/${entry.id}/stop/`,{});await load();}
+  catch(e){onError(e.message);}
+ }
+ const activeTimer=timers.find(t=>!t.ended_at);
+ return <div className="operations-workspace">
+  <div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder="Search job cards" value={search} onChange={e=>setSearch(e.target.value)}/></div>{(user.is_founder||(user.permissions||[]).includes("production.jobcard.create"))&&<button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Create job card</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+  {showCreate&&<form className="panel create-form" onSubmit={createJob}><div className="panel-head"><div><h3>Create production job card</h3><p className="muted">Only a locked, approved design revision can be used. Eight standard production stages are generated by the backend.</p></div></div>
+   <div className="form-grid">
+    <label>Job number<input required value={jobForm.job_number} onChange={e=>setJobForm({...jobForm,job_number:e.target.value})}/></label>
+    <label>Sales order<select required value={jobForm.sales_order} onChange={e=>{const o=orders.find(x=>x.id===e.target.value);setJobForm({...jobForm,sales_order:e.target.value,division:o?.division||"",approved_design_revision:""});}}><option value="">Select order</option>{orders.map(o=><option key={o.id} value={o.id}>{o.order_number}</option>)}</select></label>
+    <label>Approved design revision<select required value={jobForm.approved_design_revision} onChange={e=>setJobForm({...jobForm,approved_design_revision:e.target.value})}><option value="">Select approved revision</option>{approvedRevisions.filter(r=>{const d=designRecords.find(x=>x.id===r.design_record);return d&&String(d.sales_order)===String(jobForm.sales_order);}).map(r=><option key={r.id} value={r.id}>Revision {r.revision_number} · {r.id.slice(0,8)}</option>)}</select></label>
+    <label>Division<select required value={jobForm.division} onChange={e=>setJobForm({...jobForm,division:e.target.value})}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    <label>Department<select required value={jobForm.department} onChange={e=>setJobForm({...jobForm,department:e.target.value})}><option value="">Select department</option>{(options.departments||[]).filter(d=>d.division_id===jobForm.division).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    <label>Planned start<input type="date" value={jobForm.planned_start} onChange={e=>setJobForm({...jobForm,planned_start:e.target.value})}/></label>
+    <label>Planned completion<input type="date" value={jobForm.planned_completion} onChange={e=>setJobForm({...jobForm,planned_completion:e.target.value})}/></label>
+   </div><label>Requirements<textarea value={jobForm.requirements} onChange={e=>setJobForm({...jobForm,requirements:e.target.value})}/></label><label>Notes<textarea value={jobForm.notes} onChange={e=>setJobForm({...jobForm,notes:e.target.value})}/></label>
+   <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Create job card"}</button></div>
+  </form>}
+  <div className="panel table-panel"><div className="panel-head"><div><h3>Production job cards</h3><p className="muted">{visible.length} records in your permitted scope</p></div><span className="refresh-label">{loading?"Loading…":"Live API data"}</span></div>
+   {loading?<div className="empty">Loading job cards…</div>:visible.length===0?<div className="empty"><strong>No production job cards</strong><p>Approved design revisions become available for production handover.</p></div>:
+   <div className="table-scroll"><table><thead><tr><th>Job</th><th>Order</th><th>Department</th><th>Stages</th><th>Completed</th><th>Planned completion</th><th>Actual completion</th><th>Action</th></tr></thead><tbody>{visible.map(j=><tr key={j.id}><td><strong>{j.job_number}</strong><small className="muted block">{j.status}</small></td><td>{orders.find(o=>o.id===j.sales_order)?.order_number||j.sales_order}</td><td>{j.department_name||j.department}</td><td>{(j.stages||[]).length}</td><td>{(j.stages||[]).filter(s=>s.status==="completed").length}/{(j.stages||[]).length}</td><td>{j.planned_completion||"—"}</td><td>{when(j.actual_completion)}</td><td><button className="secondary" onClick={()=>openJob(j)}>Manage production</button></td></tr>)}</tbody></table></div>}
+  </div>
+  {selected&&<div className="panel create-form"><div className="panel-head"><div><h3>{selected.job_number} — Production workflow</h3><p className="muted">Assign each stage and report controlled progress.</p></div><button className="icon-button" onClick={()=>setSelected(null)}>×</button></div>
+   <div className="stage-list">{(selected.stages||[]).map(s=><div className="revision-row" key={s.id}><div className="stage-summary"><strong>{s.sequence_number}. {s.stage_name}</strong><span className={"status status-"+s.status}>{label(s.status)}</span><small className="muted block">Assigned: {s.assigned_to_name||"Unassigned"} · Due: {when(s.expected_completion)}</small><small className="muted block">Started: {when(s.actual_start)} · Completed: {when(s.actual_completion)}</small>{s.remarks&&<small className="muted block">Remarks: {s.remarks}</small>}{(s.updates||[]).map(u=><small className="muted block" key={u.id}>{when(u.recorded_at)} · {u.staff_name}: {u.note||label(u.status)} {u.evidence_file&&<button className="text-button" onClick={()=>downloadPrivateFile(u.evidence_file)}>Download evidence</button>}</small>)}</div>
+    <div className="stage-controls">{canAssignStages&&<><select value={stageForm.assigned_to} onChange={e=>setStageForm({...stageForm,assigned_to:e.target.value})}><option value="">Select assignee</option>{staff(selected.division).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select><input type="datetime-local" value={stageForm.expected_completion} onChange={e=>setStageForm({...stageForm,expected_completion:e.target.value})}/><input placeholder="Assignment remarks" value={stageForm.remarks} onChange={e=>setStageForm({...stageForm,remarks:e.target.value})}/><button className="secondary" disabled={!stageForm.assigned_to} onClick={()=>assign(s)}>Assign</button></>}
+    {canReportStage(s)&&<><select value={progress.status} onChange={e=>setProgress({...progress,status:e.target.value})}><option value="in_progress">In progress</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="rework_required">Rework required</option></select><input placeholder="Progress note" value={progress.note} onChange={e=>setProgress({...progress,note:e.target.value})}/><input type="file" aria-label="Attach production evidence" onChange={e=>setProgressFile(e.target.files?.[0]||null)}/><button className="secondary" onClick={()=>updateStage(s)}>Report progress</button></>}</div>
+   </div>)}</div>
+   <div className="panel-head"><div><h3>Materials used</h3><p className="muted">Record planned requirements and actual usage. Stock ledger is outside this phase.</p></div></div>
+   <div className="table-scroll"><table><thead><tr><th>Material</th><th>Specification</th><th>Planned</th><th>Actual</th><th>Notes</th><th></th></tr></thead><tbody>{materials.map(m=><tr key={m.id}><td>{m.material_name}</td><td>{m.specification||"—"}</td><td>{m.planned_quantity} {m.unit}</td><td>{m.actual_quantity??"—"}</td><td>{m.notes}</td><td>{(canManageProduction||canWorkOnJob(selected))&&<button className="secondary" onClick={()=>updateUsage(m)}>Update usage</button>}</td></tr>)}</tbody></table></div>
+   {(user.is_founder||(user.permissions||[]).includes("production.stage.manage"))&&<form className="form-grid" onSubmit={addMaterial}><label>Material<input required value={materialForm.material_name} onChange={e=>setMaterialForm({...materialForm,material_name:e.target.value})}/></label><label>Specification<input value={materialForm.specification} onChange={e=>setMaterialForm({...materialForm,specification:e.target.value})}/></label><label>Variant<input value={materialForm.colour_or_variant} onChange={e=>setMaterialForm({...materialForm,colour_or_variant:e.target.value})}/></label><label>Unit<input required value={materialForm.unit} onChange={e=>setMaterialForm({...materialForm,unit:e.target.value})}/></label><label>Planned quantity<input required type="number" min="0.001" step="0.001" value={materialForm.planned_quantity} onChange={e=>setMaterialForm({...materialForm,planned_quantity:e.target.value})}/></label><label>Notes<input value={materialForm.notes} onChange={e=>setMaterialForm({...materialForm,notes:e.target.value})}/></label><button className="primary">Add material line</button></form>}
+   <div className="panel-head"><div><h3>Work timer</h3><p className="muted">Track staff time against this job or stage.</p></div></div>
+    {activeTimer&&activeTimer.job_card===selected.id?<div className="revision-row"><div><strong>Timer running</strong><small className="muted block">{activeTimer.work_description||"Work in progress"} · Started {when(activeTimer.started_at)}</small></div><button className="secondary" onClick={()=>stopTimer(activeTimer)}>Stop timer</button></div>:canWorkOnJob(selected)?<div className="form-grid"><label>Stage<select value={timerForm.production_stage} onChange={e=>setTimerForm({...timerForm,production_stage:e.target.value})}><option value="">Whole job</option>{(selected.stages||[]).map(s=><option key={s.id} value={s.id}>{s.stage_name}</option>)}</select></label><label>Work description<input value={timerForm.work_description} onChange={e=>setTimerForm({...timerForm,work_description:e.target.value})}/></label><button className="primary" onClick={startTimer}>Start timer</button></div>:<p className="muted">Timer controls are available to assigned production staff and authorized managers.</p>}
+   <div className="panel-head"><div><h3>Work time history</h3></div></div>{timers.filter(t=>t.job_card===selected.id).map(t=><div className="revision-row" key={t.id}><span>{t.staff_name} · {t.work_description||"Work"}</span><span>{when(t.started_at)} — {t.ended_at?when(t.ended_at):"Running"} · {t.duration_seconds??"—"} sec</span></div>)}
+  </div>}
+ </div>;
+}
