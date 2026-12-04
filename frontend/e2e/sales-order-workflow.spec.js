@@ -61,7 +61,7 @@ test("authorized staff can convert an accepted quotation into a sales order", as
 
   await page.getByLabel("Order number").fill("SO-E2E-001");
   await page.getByLabel("Accepted quotation").selectOption("quotation-accepted-1");
-  await page.getByRole("button", { name: "Create sales order" }).click();
+  await page.getByRole("button", { name: "Create sales order", exact: true }).click();
 
   await expect(page.getByText("SO-E2E-001")).toBeVisible();
   expect(createdOrder).toMatchObject({ order_number: "SO-E2E-001", quotation: "quotation-accepted-1" });
