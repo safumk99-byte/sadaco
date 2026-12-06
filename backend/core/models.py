@@ -1343,3 +1343,7 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
+
+
+# Import Phase 2 models after the core domain models to avoid circular imports.
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement  # noqa: E402,F401
