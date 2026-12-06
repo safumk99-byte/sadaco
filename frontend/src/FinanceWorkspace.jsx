@@ -7,6 +7,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 
 export default function FinanceWorkspace({options,can,onError}){
   const [cashbook,setCashbook]=useState(null);
+  const [report,setReport]=useState(null);
   const [expenses,setExpenses]=useState([]);
   const [suppliers,setSuppliers]=useState([]);
   const [orders,setOrders]=useState([]);
@@ -20,12 +21,13 @@ export default function FinanceWorkspace({options,can,onError}){
   const load=useCallback(async()=>{
     setLoading(true);
     try{
-      const [book,expenseData,supplierData,orderData]=await Promise.all([
+      const [book,reportData,expenseData,supplierData,orderData]=await Promise.all([
         api.get("/finance/cashbook/"+(query?"?"+query:"")),
+        api.get("/finance/reports/"+(query?"?"+query:"")),
         api.get("/finance/expenses/"+(query?"?"+query:"")),
         api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[])
       ]);
-      setCashbook(book);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));
+      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));
     }catch(error){onError(error.message);}
     finally{setLoading(false);}
   },[query,onError]);
@@ -71,7 +73,13 @@ export default function FinanceWorkspace({options,can,onError}){
       <label>Notes<textarea value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label>
       <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowForm(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save expense"}</button></div>
     </form>}
-    {cashbook&&<>
+    {cashbook&&report&&<>
+      <div className="grid-cards">
+        <div className="panel metric-card"><span>Sales total</span><strong>{money(report.sales_total)}</strong><small>Order value in selected period</small></div>
+        <div className="panel metric-card"><span>Customer receivables</span><strong>{money(report.customer_receivables)}</strong><small>Outstanding customer balances</small></div>
+        <div className="panel metric-card"><span>Supplier payables</span><strong>{money(report.supplier_payables)}</strong><small>Outstanding supplier invoices</small></div>
+      </div>
+      <div className="panel"><div className="panel-head"><div><h3>Profit reporting status</h3><p className="muted">{report.profit_note}</p></div></div><span className="status status-pending">Job costing integration pending</span></div>
       <div className="grid-cards">
         <div className="panel metric-card"><span>Customer receipts</span><strong>{money(cashbook.receipts_total)}</strong><small>{cashbook.receipt_count} records</small></div>
         <div className="panel metric-card"><span>Operating expenses</span><strong>{money(cashbook.expenses_total)}</strong><small>{cashbook.expense_count} records</small></div>
@@ -83,6 +91,9 @@ export default function FinanceWorkspace({options,can,onError}){
         <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Description</th><th>Reference</th><th>Method</th><th>Recorded by</th><th>Amount</th></tr></thead><tbody>
           {cashbook.entries.map(item=><tr key={item.entry_type+"-"+item.id}><td>{new Date(item.date).toLocaleDateString()}</td><td>{item.division_name}</td><td>{item.entry_type}</td><td>{item.description}</td><td>{item.reference||"—"}</td><td>{item.payment_method.replaceAll("_"," ")}</td><td>{item.recorded_by}</td><td>{item.entry_type==="receipt"?"+ ":"− "}{money(item.amount)}</td></tr>)}
         </tbody></table>{!cashbook.entries.length&&<div className="empty">No cashbook entries for the selected filters.</div>}</div>
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Division finance summary</h3><p className="muted">Sales, receivables and recorded cash outflows by division.</p></div></div>
+        <div className="table-scroll"><table><thead><tr><th>Division</th><th>Sales</th><th>Receivables</th><th>Expenses</th><th>Supplier payments</th></tr></thead><tbody>{report.division_summary.map(item=><tr key={item.division_id}><td>{item.division_name}</td><td>{money(item.sales_total)}</td><td>{money(item.customer_receivables)}</td><td>{money(item.expenses)}</td><td>{money(item.supplier_payments)}</td></tr>)}</tbody></table></div>
       </div>
       <div className="panel table-panel"><div className="panel-head"><div><h3>Expense register</h3><p className="muted">Immutable division-scoped expense history.</p></div></div>
         <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Category</th><th>Description</th><th>Supplier</th><th>Payment method</th><th>Amount</th></tr></thead><tbody>{expenses.map(item=><tr key={item.id}><td>{item.expense_date}</td><td>{item.division_name}</td><td>{item.category}</td><td>{item.description}</td><td>{item.supplier_name||"—"}</td><td>{item.payment_method}</td><td>{money(item.amount)}</td></tr>)}</tbody></table>{!expenses.length&&<div className="empty">No expenses recorded.</div>}</div>
