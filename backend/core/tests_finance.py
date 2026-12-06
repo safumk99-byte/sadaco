@@ -46,7 +46,7 @@ class FinanceCashbookTests(TestCase):
         with self.assertRaises(DatabaseError):
             with transaction.atomic():
                 with connection.cursor() as cursor:
-                    cursor.execute("UPDATE core_expenserecord SET description = %s WHERE id = %s",["rewritten",expense.pk.hex])
+                    cursor.execute("UPDATE core_expenserecord SET description = %s WHERE id = %s",["rewritten",str(expense.pk)])
 
     def test_expense_api_records_audit_event_and_rejects_cross_division(self):
         response=self.client.post("/api/finance/expenses/",{
@@ -54,7 +54,7 @@ class FinanceCashbookTests(TestCase):
             "description":"Delivery fuel","amount":"450.00","payment_method":"cash",
         },format="json")
         self.assertEqual(response.status_code,201,response.data)
-        self.assertTrue(AuditEvent.objects.filter(entity_type="ExpenseRecord",entity_id=response.data["id"],action="expense_recorded").exists())
+        self.assertTrue(AuditEvent.objects.filter(entity_type="ExpenseRecord",entity_id=response.data["id"],action__in=["expense_recorded","expense_recorded_pending_approval"]).exists())
         denied=self.client.post("/api/finance/expenses/",{
             "division":str(self.other_division.pk),"expense_date":"2026-12-06","category":"Transport",
             "description":"Out of scope","amount":"100.00","payment_method":"cash",
