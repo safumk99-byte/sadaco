@@ -16,6 +16,7 @@ from .qc_views import QCInspectionViewSet
 from .delivery_views import DeliveryJobViewSet
 from .finance_views import ExpenseRecordViewSet, CashbookView
 from .finance_report_views import FinanceReportsView
+from .job_costing_views import JobLabourRateView
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -57,6 +58,7 @@ urlpatterns = [
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
     path("finance/cashbook/", CashbookView.as_view(), name="finance-cashbook"),
     path("finance/reports/", FinanceReportsView.as_view(), name="finance-reports"),
+    path("finance/job-labour-rates/", JobLabourRateView.as_view(), name="finance-job-labour-rates"),
     path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
     path("health/", health, name="api-health"),
     path("files/upload/", PrivateFileUploadView.as_view(), name="private-file-upload"),
