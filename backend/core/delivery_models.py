@@ -84,7 +84,9 @@ class DeliveryJob(UUIDModel):
                 self.Status.INSTALLATION_PENDING: {self.Status.INSTALLATION_COMPLETED},
                 self.Status.INSTALLATION_COMPLETED: set(),
             }
-            if previous.status != self.status and self.status not in allowed[previous.status]:
+            if previous.status == self.status:
+                errors["status"] = "Delivery updates require a valid status transition."
+            elif self.status not in allowed[previous.status]:
                 errors["status"] = "Invalid delivery status transition."
             if previous.status != self.Status.READY and (
                 previous.sales_order_id != self.sales_order_id or previous.job_card_id != self.job_card_id
