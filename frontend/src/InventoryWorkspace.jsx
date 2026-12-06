@@ -78,7 +78,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
 
   const selectedMaterial = materials.find(item => item.id === movementForm.material);
   const needsJob = movementForm.movement_type === "job_issue";
-  const needsRate = ["purchase_receipt", "opening"].includes(movementForm.movement_type);
+  const needsRate = movementForm.movement_type === "opening";
 
   async function createMaterial(event) {
     event.preventDefault(); setSaving(true); onError("");
@@ -205,7 +205,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
       <div className="panel-head"><div><h3>Post stock movement</h3><p className="muted">Posted movements are immutable. Corrections require a reversal with a reason.</p></div></div>
       <div className="form-grid">
         <label>Material<select required value={movementForm.material} onChange={e => setMovementForm({ ...movementForm, material: e.target.value })}><option value="">Select material</option>{materials.filter(m => m.is_active).map(m => <option key={m.id} value={m.id}>{m.material_code} — {m.name}</option>)}</select></label>
-        <label>Movement type<select value={movementForm.movement_type} onChange={e => setMovementForm({ ...movementForm, movement_type: e.target.value, job_card: "", unit_rate: "" })}>{[["opening","Opening"],["purchase_receipt","Purchase receipt"],["job_issue","Job issue"],["return","Return"],["wastage","Wastage"],["adjustment_in","Adjustment in"],["adjustment_out","Adjustment out"],["closing_in","Closing in"],["closing_out","Closing out"]].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label>Movement type<select value={movementForm.movement_type} onChange={e => setMovementForm({ ...movementForm, movement_type: e.target.value, job_card: "", unit_rate: "" })}>{[["opening","Opening"],["job_issue","Job issue"],["return","Return"],["wastage","Wastage"],["adjustment_in","Adjustment in"],["adjustment_out","Adjustment out"],["closing_in","Closing in"],["closing_out","Closing out"]].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <Field label={`Quantity${selectedMaterial ? ` (${selectedMaterial.unit})` : ""}`} required type="number" value={movementForm.quantity} onChange={v => setMovementForm({ ...movementForm, quantity: v })} />
         <Field label="Movement date" type="date" required value={movementForm.movement_date} onChange={v => setMovementForm({ ...movementForm, movement_date: v })} />
         {needsJob && <label>Job card<select required value={movementForm.job_card} onChange={e => setMovementForm({ ...movementForm, job_card: e.target.value })}><option value="">Select job card</option>{jobs.filter(j => !selectedMaterial || j.division === selectedMaterial.division).map(j => <option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>}
