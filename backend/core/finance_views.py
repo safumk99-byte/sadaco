@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 from .finance_models import ExpenseRecord
 from .finance_serializers import ExpenseCreateSerializer, ExpenseReadSerializer, PaymentReadSerializer
 from .models import AuditEvent, PaymentRecord
+from .purchasing_models import SupplierPayment
 from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
 
 
@@ -88,30 +89,39 @@ class CashbookView(APIView):
             raise ValidationError({"permission":"Cashbook access is not configured for your role."})
         payments = PaymentRecord.objects.select_related("sales_order","sales_order__division","recorded_by")
         expenses = ExpenseRecord.objects.select_related("division","created_by","supplier")
+        supplier_payments = SupplierPayment.objects.select_related("supplier_invoice","supplier_invoice__purchase_order","supplier_invoice__supplier","recorded_by")
         if ids is not None:
             payments = payments.filter(sales_order__division_id__in=ids)
             expenses = expenses.filter(division_id__in=ids)
+            supplier_payments = supplier_payments.filter(supplier_invoice__purchase_order__division_id__in=ids)
         division = request.query_params.get("division")
         if division:
             payments = payments.filter(sales_order__division_id=division)
             expenses = expenses.filter(division_id=division)
+            supplier_payments = supplier_payments.filter(supplier_invoice__purchase_order__division_id=division)
         date_from = request.query_params.get("date_from")
         date_to = request.query_params.get("date_to")
         for qs_name, qs in (("payments",payments),("expenses",expenses)):
             if date_from:
                 if qs_name == "payments":
                     payments = qs.filter(recorded_at__date__gte=date_from)
-                else:
+                elif qs_name == "expenses":
                     expenses = qs.filter(expense_date__gte=date_from)
             if date_to:
                 if qs_name == "payments":
                     payments = payments.filter(recorded_at__date__lte=date_to)
-                else:
+                elif qs_name == "expenses":
                     expenses = expenses.filter(expense_date__lte=date_to)
+        if date_from:
+            supplier_payments = supplier_payments.filter(payment_date__gte=date_from)
+        if date_to:
+            supplier_payments = supplier_payments.filter(payment_date__lte=date_to)
         payment_total = payments.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
         expense_total = expenses.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        supplier_payment_total = supplier_payments.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
         payment_by_method = {row["payment_method"]:str(row["total"]) for row in payments.values("payment_method").annotate(total=Sum("amount"))}
         expense_by_method = {row["payment_method"]:str(row["total"]) for row in expenses.values("payment_method").annotate(total=Sum("amount"))}
+        supplier_payment_by_method = {row["method"]:str(row["total"]) for row in supplier_payments.values("method").annotate(total=Sum("amount"))}
         entries = []
         for item in payments[:500]:
             entries.append({
@@ -119,6 +129,16 @@ class CashbookView(APIView):
                 "division":str(item.sales_order.division_id),"division_name":item.sales_order.division.name,
                 "reference":item.sales_order.order_number,"description":item.get_payment_type_display()+" received",
                 "amount":str(item.amount),"payment_method":item.payment_method,
+                "recorded_by":item.recorded_by.display_name,
+            })
+        for item in supplier_payments[:500]:
+            order = item.supplier_invoice.purchase_order
+            entries.append({
+                "id":str(item.pk),"entry_type":"supplier_payment","date":item.payment_date.isoformat(),
+                "division":str(order.division_id),"division_name":order.division.name,
+                "reference":item.reference or item.supplier_invoice.invoice_number,
+                "description":"Supplier payment — "+item.supplier_invoice.supplier.name,
+                "amount":str(item.amount),"payment_method":item.method,
                 "recorded_by":item.recorded_by.display_name,
             })
         for item in expenses[:500]:
@@ -132,9 +152,13 @@ class CashbookView(APIView):
         entries.sort(key=lambda row:row["date"],reverse=True)
         return Response({
             "receipts_total":str(payment_total),"expenses_total":str(expense_total),
-            "net_cash_movement":str(payment_total-expense_total),
+            "supplier_payments_total":str(supplier_payment_total),
+            "outflows_total":str(expense_total+supplier_payment_total),
+            "net_cash_movement":str(payment_total-expense_total-supplier_payment_total),
             "receipts_by_method":payment_by_method,"expenses_by_method":expense_by_method,
+            "supplier_payments_by_method":supplier_payment_by_method,
             "receipt_count":payments.count(),"expense_count":expenses.count(),
+            "supplier_payment_count":supplier_payments.count(),
             "entries":entries[:500],
-            "note":"This is a cashbook view of recorded customer receipts and operating expenses, not a complete double-entry general ledger."
+            "note":"This cashbook summarizes customer receipts, supplier payments and recorded operating expenses. It is not yet a complete double-entry general ledger."
         })
