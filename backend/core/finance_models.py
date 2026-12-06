@@ -53,8 +53,10 @@ class ExpenseRecord(UUIDModel):
 
     def clean(self):
         errors = {}
-        if self.created_by_id and self.division_id and not staff_has_division_access(self.created_by_id, self.division_id):
-            errors["created_by"] = "Expense recorder must belong to the division or hold a global Founder role."
+        if self.created_by_id and self.division_id:
+            from .permissions import has_permission
+            if not has_permission(self.created_by, "finance.expense.record", division_id=self.division_id):
+                errors["created_by"] = "Expense recorder must have finance expense permission in this division."
         if self.supplier_id and self.supplier.division_id != self.division_id:
             errors["supplier"] = "Supplier must belong to the expense division."
         if self.sales_order_id and self.sales_order.division_id != self.division_id:
