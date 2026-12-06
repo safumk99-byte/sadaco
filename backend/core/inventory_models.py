@@ -242,6 +242,9 @@ class StockMovement(UUIDModel):
     movement_date = models.DateField(default=timezone.localdate)
     job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
     sales_order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
+    purchase_order_line = models.ForeignKey("core.PurchaseOrderLine", on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
+    supplier_invoice = models.ForeignKey("core.SupplierInvoice", on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
+    goods_receipt_note = models.ForeignKey("core.GoodsReceiptNote", on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
     employee = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
     offcut = models.ForeignKey(OffcutRecord, on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
     reference = models.CharField(max_length=180, blank=True)
@@ -272,6 +275,25 @@ class StockMovement(UUIDModel):
             errors["job_card"] = "Job card must belong to the stock movement division."
         if self.sales_order_id and self.division_id != self.sales_order.division_id:
             errors["sales_order"] = "Sales order must belong to the stock movement division."
+        if self.purchase_order_line_id:
+            po_line = self.purchase_order_line
+            if po_line.purchase_order.division_id != self.division_id or po_line.material_id != self.material_id:
+                errors["purchase_order_line"] = "Purchase order line must match the movement division and material."
+        if self.supplier_invoice_id:
+            invoice = self.supplier_invoice
+            if invoice.purchase_order.division_id != self.division_id:
+                errors["supplier_invoice"] = "Supplier invoice must belong to the movement division."
+        if self.goods_receipt_note_id:
+            grn = self.goods_receipt_note
+            if grn.division_id != self.division_id:
+                errors["goods_receipt_note"] = "Goods receipt note must belong to the movement division."
+            if self.supplier_invoice_id and grn.supplier_invoice_id != self.supplier_invoice_id:
+                errors["goods_receipt_note"] = "Goods receipt note and supplier invoice must match."
+        if self.movement_type == self.MovementType.PURCHASE_RECEIPT:
+            if self.direction != self.Direction.IN or not (self.purchase_order_line_id and self.supplier_invoice_id and self.goods_receipt_note_id):
+                errors["purchase_order_line"] = "Purchase receipts must be posted from a goods receipt note, invoice and purchase order line."
+        elif self.purchase_order_line_id or self.supplier_invoice_id or self.goods_receipt_note_id:
+            errors["purchase_order_line"] = "Purchase document references are only valid on purchase receipts."
         if self.job_card_id and self.sales_order_id and self.job_card.sales_order_id != self.sales_order_id:
             errors["sales_order"] = "Sales order must match the selected job card."
         if self.employee_id and self.division_id and not staff_has_division_access(self.employee_id, self.division_id):
