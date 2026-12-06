@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "./api.js";
+
+const rows=value=>Array.isArray(value)?value:value?.results||[];
+const money=value=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(value||0));
+const today=()=>new Date().toISOString().slice(0,10);
+
+export default function FinanceWorkspace({options,can,onError}){
+  const [cashbook,setCashbook]=useState(null);
+  const [expenses,setExpenses]=useState([]);
+  const [loading,setLoading]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [showForm,setShowForm]=useState(false);
+  const [filters,setFilters]=useState({division:"",date_from:"",date_to:""});
+  const [form,setForm]=useState({division:"",expense_date:today(),category:"",description:"",amount:"",payment_method:"",reference:"",supplier:"",sales_order:"",notes:""});
+
+  const query=Object.entries(filters).filter(([,v])=>v).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(v)).join("&");
+  const load=useCallback(async()=>{
+    setLoading(true);
+    try{
+      const [book,expenseData]=await Promise.all([
+        api.get("/finance/cashbook/"+(query?"?"+query:"")),
+        api.get("/finance/expenses/"+(query?"?"+query:""))
+      ]);
+      setCashbook(book);setExpenses(rows(expenseData));
+    }catch(error){onError(error.message);}
+    finally{setLoading(false);}
+  },[query,onError]);
+  useEffect(()=>{load();},[load]);
+
+  async function submit(event){
+    event.preventDefault();setSaving(true);onError("");
+    try{
+      await api.post("/finance/expenses/",{
+        ...form,amount:Number(form.amount),supplier:form.supplier||null,sales_order:form.sales_order||null
+      });
+      setForm({division:"",expense_date:today(),category:"",description:"",amount:"",payment_method:"",reference:"",supplier:"",sales_order:"",notes:""});
+      setShowForm(false);await load();
+    }catch(error){onError(error.message);}
+    finally{setSaving(false);}
+  }
+
+  return <div className="operations-workspace">
+    <div className="toolbar">
+      <span className="muted">{loading?"Loading finance records…":"Division-scoped cashbook and expense register"}</span>
+      <span className="spacer"/>
+      {can("finance.expense.manage")&&<button className="primary" onClick={()=>setShowForm(v=>!v)}>{showForm?"Close":"＋ Record expense"}</button>}
+      <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
+    </div>
+    <div className="form-grid panel">
+      <label>Division<select value={filters.division} onChange={e=>setFilters(v=>({...v,division:e.target.value}))}><option value="">All permitted divisions</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+      <label>From date<input type="date" value={filters.date_from} onChange={e=>setFilters(v=>({...v,date_from:e.target.value}))}/></label>
+      <label>To date<input type="date" value={filters.date_to} onChange={e=>setFilters(v=>({...v,date_to:e.target.value}))}/></label>
+    </div>
+    {showForm&&<form className="panel create-form" onSubmit={submit}>
+      <div className="panel-head"><div><h3>Record operating expense</h3><p className="muted">Expense records are append-only. Use a new correcting entry if an earlier record is wrong.</p></div></div>
+      <div className="form-grid">
+        <label>Division<select required value={form.division} onChange={e=>setForm(v=>({...v,division:e.target.value}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <label>Expense date<input type="date" required value={form.expense_date} onChange={e=>setForm(v=>({...v,expense_date:e.target.value}))}/></label>
+        <label>Category<input required maxLength="120" value={form.category} onChange={e=>setForm(v=>({...v,category:e.target.value}))} placeholder="e.g. Utilities, transport"/></label>
+        <label>Amount (INR)<input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm(v=>({...v,amount:e.target.value}))}/></label>
+        <label>Payment method<select required value={form.payment_method} onChange={e=>setForm(v=>({...v,payment_method:e.target.value}))}><option value="">Select method</option><option value="cash">Cash</option><option value="bank">Bank</option><option value="upi">UPI</option><option value="other">Other</option></select></label>
+        <label>Reference<input value={form.reference} onChange={e=>setForm(v=>({...v,reference:e.target.value}))}/></label>
+        <label>Supplier (optional)<select value={form.supplier} onChange={e=>setForm(v=>({...v,supplier:e.target.value}))}><option value="">None</option>{(options.suppliers||[]).filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label>Sales order (optional)<select value={form.sales_order} onChange={e=>setForm(v=>({...v,sales_order:e.target.value}))}><option value="">None</option>{(options.sales_orders||[]).filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.order_number}</option>)}</select></label>
+      </div>
+      <label>Description<textarea required value={form.description} onChange={e=>setForm(v=>({...v,description:e.target.value}))}/></label>
+      <label>Notes<textarea value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label>
+      <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowForm(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save expense"}</button></div>
+    </form>}
+    {cashbook&&<>
+      <div className="grid-cards">
+        <div className="panel metric-card"><span>Customer receipts</span><strong>{money(cashbook.receipts_total)}</strong><small>{cashbook.receipt_count} records</small></div>
+        <div className="panel metric-card"><span>Operating expenses</span><strong>{money(cashbook.expenses_total)}</strong><small>{cashbook.expense_count} records</small></div>
+        <div className="panel metric-card"><span>Net cash movement</span><strong>{money(cashbook.net_cash_movement)}</strong><small>Receipts less recorded expenses</small></div>
+      </div>
+      <div className="panel table-panel">
+        <div className="panel-head"><div><h3>Cashbook</h3><p className="muted">Customer receipts and recorded operating expenses. This is not a complete double-entry general ledger.</p></div></div>
+        <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Description</th><th>Reference</th><th>Method</th><th>Recorded by</th><th>Amount</th></tr></thead><tbody>
+          {cashbook.entries.map(item=><tr key={item.entry_type+"-"+item.id}><td>{new Date(item.date).toLocaleDateString()}</td><td>{item.division_name}</td><td>{item.entry_type}</td><td>{item.description}</td><td>{item.reference||"—"}</td><td>{item.payment_method.replaceAll("_"," ")}</td><td>{item.recorded_by}</td><td>{item.entry_type==="expense"?"− ":"+ "}{money(item.amount)}</td></tr>)}
+        </tbody></table>{!cashbook.entries.length&&<div className="empty">No cashbook entries for the selected filters.</div>}</div>
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Expense register</h3><p className="muted">Immutable division-scoped expense history.</p></div></div>
+        <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Category</th><th>Description</th><th>Supplier</th><th>Payment method</th><th>Amount</th></tr></thead><tbody>{expenses.map(item=><tr key={item.id}><td>{item.expense_date}</td><td>{item.division_name}</td><td>{item.category}</td><td>{item.description}</td><td>{item.supplier_name||"—"}</td><td>{item.payment_method}</td><td>{money(item.amount)}</td></tr>)}</tbody></table>{!expenses.length&&<div className="empty">No expenses recorded.</div>}</div>
+      </div>
+    </>}
+  </div>;
+}
