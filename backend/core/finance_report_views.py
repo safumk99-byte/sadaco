@@ -110,6 +110,6 @@ class FinanceReportsView(APIView):
             "gross_profit":str(gross_profit) if gross_profit is not None else None,
             "net_profit":None,
             "profit_status":"gross_profit_ready_net_profit_pending" if gross_profit is not None else "pending_job_costing_integration",
-            "profit_note":"Gross profit is reported only when every in-period order has job cards and every job has complete material, labour, machine and additional cost capture. Net profit remains pending until all overhead and operating-cost allocations are verified; salary is not double-counted."
+            "profit_note":"Gross profit is reported only when every in-period order has job cards and every job has complete material, labour, machine and additional cost capture. Net profit remains pending until all overhead and operating-cost allocations are verified; salary is not double-counted.",
             "division_summary":division_rows,
         })
