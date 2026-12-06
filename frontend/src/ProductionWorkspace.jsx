@@ -73,7 +73,7 @@ export default function ProductionWorkspace({user,options,onError}) {
   ]);
   if(materialResult.status==="fulfilled")setMaterials(rows(materialResult.value));
   else onError(materialResult.reason.message);
-  if(costResult.status==="fulfilled"){
+  if(costResult.status==="fulfilled"&&costResult.value?.material){
    setCosting(costResult.value);
    setCostForm(v=>({...v,revision:costResult.value.estimate_revision||1}));
   }
