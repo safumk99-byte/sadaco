@@ -64,8 +64,13 @@ def standard_material_catalog():
     for thickness, variant, clear_rate, colour_rate in ASTARI:
         variants = [("CLEAR", "Clear", clear_rate)] if clear_rate is not None else []
         if colour_rate is not None:
-            label = f"Colour {variant}" if variant else "Colour"
-            variants.append((f"COLOUR-{variant or 'STANDARD'}", label, colour_rate))
+            if variant in {"402", "434", "441", "136", "502"}:
+                label = f"Code {variant}"
+                suffix = f"CODE-{variant}"
+            else:
+                label = f"Colour {variant}" if variant else "Colour"
+                suffix = f"COLOUR-{variant or 'STANDARD'}"
+            variants.append((suffix, label, colour_rate))
         if not variants:
             variants = [("UNPRICED", "Rate unavailable", None)]
         for suffix, label, rate in variants:
