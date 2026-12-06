@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from django.utils import timezone
 
@@ -63,6 +64,15 @@ class DeliveryWorkflowTests(TestCase):
         self.assertEqual(delivery.status,DeliveryJob.Status.INSTALLATION_COMPLETED)
         self.assertIsNotNone(delivery.installation_completed_at)
         self.assertEqual(delivery.events.count(),6)
+        with self.assertRaises(ValidationError):
+            delivery.save()
+        event = delivery.events.first()
+        with self.assertRaises(ValidationError):
+            delivery.events.filter(pk=event.pk).update(notes="rewritten")
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("UPDATE core_deliveryevent SET notes = %s WHERE id = %s", ["rewritten", event.pk.hex])
 
     def test_delivery_transition_cannot_skip_schedule_or_dispatch(self):
         self.clear_qc_and_packing()
