@@ -14,6 +14,9 @@ class InventoryMaterialSerializer(serializers.ModelSerializer):
     purchase_rate = serializers.SerializerMethodField()
     retail_rate = serializers.SerializerMethodField()
     stock_value = serializers.SerializerMethodField()
+    sheet_area_sq_ft = serializers.SerializerMethodField()
+    purchase_rate_per_sq_ft = serializers.SerializerMethodField()
+    retail_rate_per_sq_ft = serializers.SerializerMethodField()
     valuation_complete = serializers.SerializerMethodField()
     low_stock = serializers.SerializerMethodField()
 
@@ -24,7 +27,8 @@ class InventoryMaterialSerializer(serializers.ModelSerializer):
             "thickness_specification", "variant_colour", "unit",
             "sheet_width_mm", "sheet_height_mm", "minimum_stock",
             "storage_location", "is_active", "notes", "current_stock",
-            "purchase_rate", "retail_rate", "stock_value",
+            "purchase_rate", "retail_rate", "sheet_area_sq_ft", "purchase_rate_per_sq_ft",
+            "retail_rate_per_sq_ft", "stock_value",
             "valuation_complete", "low_stock", "created_at", "updated_at",
         ]
         read_only_fields = [
@@ -41,6 +45,24 @@ class InventoryMaterialSerializer(serializers.ModelSerializer):
 
     def get_retail_rate(self, obj):
         return getattr(obj, "effective_retail_rate", None)
+
+    def get_sheet_area_sq_ft(self, obj):
+        if not obj.sheet_width_mm or not obj.sheet_height_mm:
+            return None
+        area = (obj.sheet_width_mm * obj.sheet_height_mm) / Decimal("92903.04")
+        return str(area.quantize(Decimal("0.0001")))
+
+    def _rate_per_sq_ft(self, obj, rate):
+        area_text = self.get_sheet_area_sq_ft(obj)
+        if area_text is None or rate is None:
+            return None
+        return str((Decimal(str(rate)) / Decimal(area_text)).quantize(Decimal("0.0001")))
+
+    def get_purchase_rate_per_sq_ft(self, obj):
+        return self._rate_per_sq_ft(obj, self.get_purchase_rate(obj))
+
+    def get_retail_rate_per_sq_ft(self, obj):
+        return self._rate_per_sq_ft(obj, self.get_retail_rate(obj))
 
     def get_stock_value(self, obj):
         if not self.get_valuation_complete(obj):
