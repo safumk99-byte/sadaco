@@ -791,6 +791,7 @@ class ProductionDataModelTests(TestCase):
             description="Finishing cost", amount=Decimal("25.0000"),
             created_by=self.manager,
         )
+        JobCostClosure.objects.create(job_card=self.job_card, closed_by=self.manager, notes="Reviewed")
         response = self.client.get("/api/finance/reports/")
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(Decimal(response.data["job_cost_total"]), Decimal("25.0000"))
