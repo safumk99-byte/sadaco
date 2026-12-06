@@ -74,7 +74,8 @@ class MachineOperationViewSet(viewsets.ModelViewSet):
             operation = record_machine_operation(
                 job_card_id=data["job_card"], operation_type=data["operation_type"],
                 duration_minutes=data.get("duration_minutes"), area_sq_ft=data.get("area_sq_ft"),
-                quantity=data.get("quantity", 1), description=data.get("description", ""),
+                quantity=data.get("quantity", 1), material_name=data.get("material_name", ""),
+                thickness_specification=data.get("thickness_specification", ""), description=data.get("description", ""),
                 performed_by=profile, performed_at=data.get("performed_at"),
                 notes=data.get("notes", ""), actor=profile,
             )
