@@ -209,3 +209,29 @@ class PurchasingWorkflowTests(TestCase):
                 request_number="PR-X", required_by=None, notes="",
                 lines=[{"material_id": self.material.pk, "quantity": "1"}], actor=self.staff,
             )
+
+
+    def test_two_draft_receipts_cannot_over_receive_when_posted(self):
+        request = self.create_request()
+        order = self.approve_and_order(request)
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-DRAFTS",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff,
+        )
+        po_line = order.lines.get()
+        def draft(number):
+            return create_goods_receipt(
+                purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+                grn_number=number, received_date=None,
+                lines=[{"purchase_order_line_id": str(po_line.pk), "received_quantity": "1.5",
+                    "accepted_quantity": "1.5", "rejected_quantity": "0"}],
+                notes="", actor=self.staff,
+            )
+        first, second = draft("GRN-DRAFT-A"), draft("GRN-DRAFT-B")
+        post_goods_receipt(receipt_id=first.pk, actor=self.staff)
+        with self.assertRaises(ValidationError):
+            post_goods_receipt(receipt_id=second.pk, actor=self.staff)
+        second.refresh_from_db()
+        self.assertEqual(second.status, GoodsReceiptNote.Status.DRAFT)
+        self.assertEqual(StockMovement.objects.filter(material=self.material).count(), 1)
