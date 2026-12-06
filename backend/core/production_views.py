@@ -26,7 +26,7 @@ from .permissions import IsActiveStaff, active_staff_profile, has_permission, is
 from .qc_models import QCInspection
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
-from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate
+from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure
 from .job_costing_services import calculate_job_cost
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
@@ -146,6 +146,13 @@ class JobCardViewSet(viewsets.ModelViewSet):
             if not (is_founder(profile) or has_permission(profile, "finance.expense.record", division_id=job.division_id)):
                 raise PermissionDenied("You do not have permission to record job cost entries.")
             record_type = str(request.data.get("record_type", "actual")).strip()
+            if record_type == "close":
+                notes = str(request.data.get("notes", "")).strip()
+                closure = JobCostClosure.objects.create(job_card=job, closed_by=profile, notes=notes)
+                AuditEvent.objects.create(
+                    actor=profile, entity_type="JobCostClosure", entity_id=closure.pk,
+                    action="job_cost_closed", after_data={"job_card_id": str(job.pk), "notes": notes},
+                )
             cost_type = str(request.data.get("cost_type", "")).strip()
             description = str(request.data.get("description", "")).strip()
             reference = str(request.data.get("source_reference", "")).strip()
@@ -155,7 +162,9 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 raise APIValidationError({"amount": "Enter a valid cost amount."})
             if not description or amount <= 0:
                 raise APIValidationError({"detail": "A description and positive amount are required."})
-            if record_type == "estimate":
+            if record_type == "close":
+                pass
+            elif record_type == "estimate":
                 if cost_type not in JobCostEstimate.CostType.values:
                     raise APIValidationError({"cost_type": "Select a valid estimate category."})
                 latest = JobCostEstimate.objects.filter(job_card=job).order_by("-revision").values_list("revision", flat=True).first() or 0
@@ -213,6 +222,9 @@ class JobCardViewSet(viewsets.ModelViewSet):
             "actual_cost_by_type": {key: str(value) for key, value in summary["actual_cost_by_type"].items()} if summary["actual_cost_by_type"] is not None else None,
             "cost_variance": str(summary["cost_variance"]) if summary["cost_variance"] is not None else None,
             "cost_variance_status": summary["cost_variance_status"],
+            "closure": {"closed": summary["closure_current"], "closed_by": summary["closure"].closed_by.display_name if summary["closure"] else None,
+                "closed_at": summary["closure"].created_at.isoformat() if summary["closure"] else None,
+                "notes": summary["closure"].notes if summary["closure"] else ""},
             "estimates": [{"id": str(row.pk), "cost_type": row.cost_type, "description": row.description,
                 "amount": str(row.amount), "revision": row.revision, "source_reference": row.source_reference,
                 "created_by": row.created_by.display_name, "created_at": row.created_at.isoformat()}
@@ -220,6 +232,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
             "actual_cost": str(summary["actual_cost"]) if summary["actual_cost"] is not None else None,
             "cost_status": "complete" if summary["complete"] else "incomplete",
             "incomplete_reasons": [
+                *([ "Actual job costs have not been reviewed and closed by an authorized finance user." ] if not summary["closure_current"] else []),
                 *([ "Material movements are missing captured unit rates." ] if summary["missing_material_rate_count"] else []),
                 *([ "Work-time entries are missing configured labour-rate snapshots." ] if summary["missing_labour_rate_count"] else []),
                 *([ "One or more employee timers are still running." ] if summary["open_timers"] else []),
