@@ -92,7 +92,7 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
                 output_field=DecimalField(max_digits=24, decimal_places=4),
             ),
             has_unpriced_movements=Exists(
-                StockMovement.objects.filter(material_id=OuterRef("pk"), unit_rate__isnull=True)
+                StockMovement.objects.filter(material_id=OuterRef("pk"), unit_rate__isnull=True, reversal_of__isnull=True, reversed_by__isnull=True)
             ),
             effective_purchase_rate=Subquery(
                 MaterialRate.objects.filter(
