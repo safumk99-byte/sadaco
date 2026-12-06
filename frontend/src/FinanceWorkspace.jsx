@@ -75,12 +75,13 @@ export default function FinanceWorkspace({options,can,onError}){
       <div className="grid-cards">
         <div className="panel metric-card"><span>Customer receipts</span><strong>{money(cashbook.receipts_total)}</strong><small>{cashbook.receipt_count} records</small></div>
         <div className="panel metric-card"><span>Operating expenses</span><strong>{money(cashbook.expenses_total)}</strong><small>{cashbook.expense_count} records</small></div>
+        <div className="panel metric-card"><span>Supplier payments</span><strong>{money(cashbook.supplier_payments_total)}</strong><small>{cashbook.supplier_payment_count} records</small></div>
         <div className="panel metric-card"><span>Net cash movement</span><strong>{money(cashbook.net_cash_movement)}</strong><small>Receipts less recorded expenses</small></div>
       </div>
       <div className="panel table-panel">
-        <div className="panel-head"><div><h3>Cashbook</h3><p className="muted">Customer receipts and recorded operating expenses. This is not a complete double-entry general ledger.</p></div></div>
+        <div className="panel-head"><div><h3>Cashbook</h3><p className="muted">Customer receipts, supplier payments and operating expenses. This is not a complete double-entry general ledger.</p></div></div>
         <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Description</th><th>Reference</th><th>Method</th><th>Recorded by</th><th>Amount</th></tr></thead><tbody>
-          {cashbook.entries.map(item=><tr key={item.entry_type+"-"+item.id}><td>{new Date(item.date).toLocaleDateString()}</td><td>{item.division_name}</td><td>{item.entry_type}</td><td>{item.description}</td><td>{item.reference||"—"}</td><td>{item.payment_method.replaceAll("_"," ")}</td><td>{item.recorded_by}</td><td>{item.entry_type==="expense"?"− ":"+ "}{money(item.amount)}</td></tr>)}
+          {cashbook.entries.map(item=><tr key={item.entry_type+"-"+item.id}><td>{new Date(item.date).toLocaleDateString()}</td><td>{item.division_name}</td><td>{item.entry_type}</td><td>{item.description}</td><td>{item.reference||"—"}</td><td>{item.payment_method.replaceAll("_"," ")}</td><td>{item.recorded_by}</td><td>{item.entry_type==="receipt"?"+ ":"− "}{money(item.amount)}</td></tr>)}
         </tbody></table>{!cashbook.entries.length&&<div className="empty">No cashbook entries for the selected filters.</div>}</div>
       </div>
       <div className="panel table-panel"><div className="panel-head"><div><h3>Expense register</h3><p className="muted">Immutable division-scoped expense history.</p></div></div>
