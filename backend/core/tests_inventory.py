@@ -251,3 +251,34 @@ class InventoryFoundationTests(TestCase):
             offcut.delete()
         with self.assertRaises(ValidationError):
             OffcutRecord.objects.filter(pk=offcut.pk).update(status=OffcutRecord.Status.SCRAPPED)
+
+
+    def test_material_create_response_contains_safe_ledger_defaults(self):
+        response = self.client.post(
+            "/api/inventory/materials/",
+            {
+                "division": str(self.division.pk),
+                "material_code": "MDF-12MM",
+                "name": "MDF Board 12mm",
+                "category": "MDF",
+                "thickness_specification": "12mm",
+                "unit": "sheet",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Decimal(response.data["current_stock"]), Decimal("0"))
+        self.assertTrue(response.data["valuation_complete"])
+        self.assertEqual(response.data["stock_value"], "0")
+
+    def test_reversed_unpriced_movement_does_not_leave_false_valuation_gap(self):
+        movement = self.post(StockMovement.MovementType.OPENING, "2")
+        reverse_stock_movement(
+            movement_id=movement.pk,
+            actor=self.staff,
+            reason="Opening count fully reversed",
+        )
+        valuation = inventory_valuation(self.material)
+        self.assertEqual(valuation["quantity"], Decimal("0"))
+        self.assertTrue(valuation["valuation_complete"])
+        self.assertEqual(valuation["value"], Decimal("0"))
