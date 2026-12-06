@@ -80,7 +80,6 @@ class MaterialRate(UUIDModel):
     class Meta:
         ordering = ["-effective_from", "-created_at"]
         constraints = [
-            models.UniqueConstraint(fields=["material", "rate_type", "effective_from"], name="uq_material_rate_effective"),
             models.CheckConstraint(condition=Q(rate__gte=0), name="ck_material_rate_nonnegative"),
         ]
         indexes = [models.Index(fields=["material", "rate_type", "-effective_from"], name="ix_material_rate_lookup")]
