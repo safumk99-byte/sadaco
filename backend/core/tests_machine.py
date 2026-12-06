@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 
 from .machine_models import MachineOperation, MachineRate
@@ -76,6 +77,12 @@ class MachineOperationTests(TestCase):
             MachineOperation.objects.filter(pk=operation.pk).update(total_cost=Decimal("1"))
         with self.assertRaises(ValidationError):
             operation.delete()
+        with self.assertRaises(ValidationError):
+            operation.save()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("UPDATE core_machineoperation SET total_cost = %s WHERE id = %s", ["1", operation.pk.hex])
 
     def test_machine_operation_api_returns_cost_snapshot(self):
         seed_supplied_machine_rates(division_id=self.division.pk, actor=self.manager)
