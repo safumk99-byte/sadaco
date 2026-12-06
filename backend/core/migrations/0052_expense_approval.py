@@ -1,6 +1,7 @@
 import uuid
 
 import django.db.models.deletion
+import django.utils.timezone
 from django.db import migrations, models
 
 
@@ -21,7 +22,7 @@ class Migration(migrations.Migration):
                 ("id",models.UUIDField(default=uuid.uuid4,editable=False,primary_key=True,serialize=False)),
                 ("decision",models.CharField(choices=[("approved","Approved"),("rejected","Rejected")],max_length=12)),
                 ("reason",models.TextField()),
-                ("created_at",models.DateTimeField()),
+                ("created_at",models.DateTimeField(default=django.utils.timezone.now)),
                 ("actor",models.ForeignKey(on_delete=django.db.models.deletion.PROTECT,related_name="expense_approvals",to="core.staffprofile")),
                 ("expense",models.ForeignKey(on_delete=django.db.models.deletion.PROTECT,related_name="approvals",to="core.expenserecord")),
             ],
