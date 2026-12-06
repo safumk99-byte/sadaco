@@ -156,12 +156,14 @@ class JobCardViewSet(viewsets.ModelViewSet):
             cost_type = str(request.data.get("cost_type", "")).strip()
             description = str(request.data.get("description", "")).strip()
             reference = str(request.data.get("source_reference", "")).strip()
-            try:
-                amount = Decimal(str(request.data.get("amount", "")))
-            except Exception:
-                raise APIValidationError({"amount": "Enter a valid cost amount."})
-            if not description or amount <= 0:
-                raise APIValidationError({"detail": "A description and positive amount are required."})
+            amount = Decimal("0")
+            if record_type != "close":
+                try:
+                    amount = Decimal(str(request.data.get("amount", "")))
+                except Exception:
+                    raise APIValidationError({"amount": "Enter a valid cost amount."})
+                if not description or amount <= 0:
+                    raise APIValidationError({"detail": "A description and positive amount are required."})
             if record_type == "close":
                 pass
             elif record_type == "estimate":
