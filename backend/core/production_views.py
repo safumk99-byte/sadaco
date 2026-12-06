@@ -149,10 +149,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
             if record_type == "close":
                 notes = str(request.data.get("notes", "")).strip()
                 closure = JobCostClosure.objects.create(job_card=job, closed_by=profile, notes=notes)
-                AuditEvent.objects.create(
-                    actor=profile, entity_type="JobCostClosure", entity_id=closure.pk,
-                    action="job_cost_closed", after_data={"job_card_id": str(job.pk), "notes": notes},
-                )
+                entry = closure
+                entity_type, action = "JobCostClosure", "job_cost_closed"
             cost_type = str(request.data.get("cost_type", "")).strip()
             description = str(request.data.get("description", "")).strip()
             reference = str(request.data.get("source_reference", "")).strip()
