@@ -9,6 +9,21 @@ from .models import Division, StaffProfile, UUIDModel, TimeStampedModel, staff_h
 from .inventory_models import InventoryMaterial
 
 
+class ImmutablePurchasingQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Purchasing history is immutable; use a controlled workflow action.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Purchasing history is immutable; use a controlled workflow action.")
+
+    def delete(self):
+        raise ValidationError("Purchasing history cannot be deleted.")
+
+
+class ImmutablePurchasingManager(models.Manager.from_queryset(ImmutablePurchasingQuerySet)):
+    pass
+
+
 class Supplier(UUIDModel, TimeStampedModel):
     division = models.ForeignKey(Division, on_delete=models.PROTECT, related_name="suppliers")
     supplier_code = models.CharField(max_length=60)
@@ -77,6 +92,8 @@ class PurchaseRequest(UUIDModel, TimeStampedModel):
         if not lines or any(line.estimated_unit_rate is None for line in lines):
             return None
         return sum((line.quantity * line.estimated_unit_rate for line in lines), Decimal("0"))
+
+    objects = ImmutablePurchasingManager()
 
     def clean(self):
         if self.supplier_id and self.supplier.division_id != self.division_id:
@@ -162,6 +179,8 @@ class PurchaseOrder(UUIDModel, TimeStampedModel):
     def total_amount(self):
         return sum((line.quantity * line.unit_rate for line in self.lines.all()), Decimal("0"))
 
+    objects = ImmutablePurchasingManager()
+
     def clean(self):
         if self.purchase_request_id:
             if self.purchase_request.division_id != self.division_id or self.purchase_request.supplier_id != self.supplier_id:
@@ -207,6 +226,8 @@ class PurchaseOrderLine(UUIDModel):
     @property
     def total_amount(self):
         return self.quantity * self.unit_rate
+
+    objects = ImmutablePurchasingManager()
 
     def clean(self):
         if self.purchase_order_id and self.request_line_id:
@@ -264,6 +285,8 @@ class SupplierInvoice(UUIDModel):
             return "paid"
         return "partially_paid"
 
+    objects = ImmutablePurchasingManager()
+
     def clean(self):
         if self.purchase_order_id and (self.supplier_id != self.purchase_order.supplier_id):
             raise ValidationError({"supplier": "Invoice supplier must match the purchase order supplier."})
@@ -303,6 +326,8 @@ class GoodsReceiptNote(UUIDModel):
             models.UniqueConstraint(fields=["division", "grn_number"], name="uq_grn_div_number"),
         ]
         indexes = [models.Index(fields=["division", "status", "received_date"], name="ix_grn_div_status")]
+
+    objects = ImmutablePurchasingManager()
 
     def clean(self):
         if self.purchase_order_id:
@@ -347,6 +372,8 @@ class GoodsReceiptLine(UUIDModel):
             models.CheckConstraint(condition=Q(received_quantity__gt=0), name="ck_grn_received_positive"),
             models.CheckConstraint(condition=Q(accepted_quantity__gte=0) & Q(rejected_quantity__gte=0), name="ck_grn_accepted_rejected_nonnegative"),
         ]
+
+    objects = ImmutablePurchasingManager()
 
     def clean(self):
         if self.goods_receipt_id and self.purchase_order_line_id:
@@ -395,6 +422,8 @@ class SupplierPayment(UUIDModel):
             models.CheckConstraint(condition=Q(amount__gt=0), name="ck_supplier_payment_positive"),
         ]
         indexes = [models.Index(fields=["payment_date", "method"], name="ix_supplier_payment_date")]
+
+    objects = ImmutablePurchasingManager()
 
     def clean(self):
         if self.recorded_by_id and self.supplier_invoice_id and not staff_has_division_access(
