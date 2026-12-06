@@ -53,7 +53,7 @@ def seed_supplied_machine_rates(*, division_id, actor):
 
 @transaction.atomic
 def record_machine_operation(*, job_card_id, operation_type, duration_minutes=None,
-    area_sq_ft=None, quantity=Decimal("1"), description="", performed_by=None,
+    area_sq_ft=None, quantity=Decimal("1"), material_name="", thickness_specification="", description="", performed_by=None,
     performed_at=None, notes="", actor):
     from .models import JobCard
 
@@ -64,10 +64,16 @@ def record_machine_operation(*, job_card_id, operation_type, duration_minutes=No
         raise ValidationError({"permission": "You cannot record machine operations for this division."})
     occurred = performed_at or timezone.now()
     effective_date = timezone.localtime(occurred).date()
-    rate = MachineRate.objects.filter(
+    rate_query = MachineRate.objects.filter(
         division=job.division, machine_type=operation_type,
         effective_from__lte=effective_date,
-    ).order_by("-effective_from", "-created_at").first()
+    )
+    if operation_type == MachineOperation.OperationType.CNC:
+        if not material_name or not thickness_specification:
+            raise ValidationError({"material_name": "Select the CNC material and thickness before recording cost."})
+        rate_query = rate_query.filter(material_name__iexact=material_name.strip(),
+            thickness_specification__iexact=thickness_specification.strip())
+    rate = rate_query.order_by("-effective_from", "-created_at").first()
     if rate is None:
         raise ValidationError({"rate": "No configured effective machine rate exists for this operation and division."})
     if operation_type in {MachineOperation.OperationType.LASER_CUTTING, MachineOperation.OperationType.LASER_ENGRAVING}:
@@ -87,7 +93,8 @@ def record_machine_operation(*, job_card_id, operation_type, duration_minutes=No
     operation = MachineOperation.objects.create(
         division=job.division, job_card=job, rate=rate, operation_type=operation_type,
         description=description, duration_minutes=duration_minutes, area_sq_ft=area_sq_ft,
-        quantity=quantity, rate_snapshot=Decimal("0"), rate_unit_snapshot=rate.unit,
+        quantity=quantity, material_name_snapshot=rate.material_name, thickness_snapshot=rate.thickness_specification,
+        rate_snapshot=Decimal("0"), rate_unit_snapshot=rate.unit,
         total_cost=Decimal("0"), performed_by=performed_by, performed_at=occurred, notes=notes,
     )
     AuditEvent.objects.create(actor=actor, entity_type="MachineOperation", entity_id=operation.pk,
