@@ -63,7 +63,7 @@ class PurchaseRequestReadSerializer(serializers.ModelSerializer):
     approved_by_name = serializers.CharField(source="approved_by.display_name", read_only=True, allow_null=True)
     estimated_total = serializers.SerializerMethodField()
     lines = PurchaseRequestLineReadSerializer(many=True, read_only=True)
-    purchase_order_id = serializers.UUIDField(source="purchase_order.id", read_only=True)
+    purchase_order_id = serializers.SerializerMethodField()
 
     class Meta:
         model = PurchaseRequest
@@ -71,6 +71,10 @@ class PurchaseRequestReadSerializer(serializers.ModelSerializer):
             "requested_by", "requested_by_name", "required_by", "status", "submitted_at",
             "approved_by", "approved_by_name", "approved_at", "rejection_reason",
             "notes", "estimated_total", "lines", "purchase_order_id", "created_at", "updated_at"]
+
+    def get_purchase_order_id(self, obj):
+        order = getattr(obj, "purchase_order", None)
+        return str(order.pk) if order else None
 
     def get_estimated_total(self, obj):
         value = obj.estimated_total
@@ -106,12 +110,17 @@ class PurchaseOrderReadSerializer(serializers.ModelSerializer):
         return str(obj.total_amount)
 
 
+class PurchaseOrderLineRateSerializer(serializers.Serializer):
+    request_line_id = serializers.UUIDField()
+    unit_rate = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=Decimal("0"))
+
+
 class PurchaseOrderCreateSerializer(serializers.Serializer):
     purchase_order_number = serializers.CharField(max_length=60)
     order_date = serializers.DateField(required=False, allow_null=True)
     expected_date = serializers.DateField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True)
-    lines = serializers.ListField(child=serializers.DictField(), allow_empty=False)
+    lines = PurchaseOrderLineRateSerializer(many=True, allow_empty=False)
 
 
 class SupplierInvoiceCreateSerializer(serializers.Serializer):
