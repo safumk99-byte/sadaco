@@ -58,3 +58,17 @@ for inventory_model in (
     models.StockMovement,
 ):
     admin.site.register(inventory_model, InventoryReadOnlyAdmin)
+
+
+for purchasing_model in (
+    models.Supplier,
+    models.PurchaseRequest,
+    models.PurchaseRequestLine,
+    models.PurchaseOrder,
+    models.PurchaseOrderLine,
+    models.SupplierInvoice,
+    models.GoodsReceiptNote,
+    models.GoodsReceiptLine,
+    models.SupplierPayment,
+):
+    admin.site.register(purchasing_model, InventoryReadOnlyAdmin)
