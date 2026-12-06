@@ -21,8 +21,7 @@ def install_guards(apps, schema_editor):
                 (OLD.status = 'scheduled' AND NEW.status = 'out_for_delivery') OR
                 (OLD.status = 'out_for_delivery' AND NEW.status = 'delivered') OR
                 (OLD.status = 'delivered' AND NEW.status IN ('installation_pending','installation_completed')) OR
-                (OLD.status = 'installation_pending' AND NEW.status = 'installation_completed') OR
-                (OLD.status = NEW.status)
+                (OLD.status = 'installation_pending' AND NEW.status = 'installation_completed')
             )
             BEGIN SELECT RAISE(ABORT, 'Invalid delivery status transition'); END
         """)
