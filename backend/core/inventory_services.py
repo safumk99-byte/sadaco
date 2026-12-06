@@ -267,6 +267,8 @@ def record_offcut_return(
 
 @transaction.atomic
 def consume_offcut(*, offcut_id, actor, reason=""):
+    offcut_snapshot = OffcutRecord.objects.select_related("material").get(pk=offcut_id)
+    InventoryMaterial.objects.select_for_update().get(pk=offcut_snapshot.material_id)
     offcut = OffcutRecord.objects.select_for_update().select_related("material").get(pk=offcut_id)
     if offcut.status != OffcutRecord.Status.AVAILABLE:
         raise ValidationError({"offcut": "Only available offcuts can be issued."})
