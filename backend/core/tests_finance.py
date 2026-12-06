@@ -1,0 +1,81 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from .finance_models import ExpenseRecord
+from .models import AuditEvent, Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+
+
+class FinanceCashbookTests(TestCase):
+    def setUp(self):
+        self.division=Division.objects.create(code="finance-a",name="Finance Division")
+        self.other_division=Division.objects.create(code="finance-b",name="Other Division")
+        user=get_user_model().objects.create_user(username="finance-user",password="test-password-123")
+        self.staff=StaffProfile.objects.create(user=user,display_name="Finance User")
+        StaffDivision.objects.create(staff=self.staff,division=self.division)
+        role=Role.objects.create(code="finance-role",name="Finance User")
+        StaffRole.objects.create(staff=self.staff,role=role,division=self.division)
+        for code in ("finance.expense.record","finance.cashbook.view"):
+            permission,_=Permission.objects.get_or_create(code=code,defaults={"description":code})
+            RolePermission.objects.get_or_create(role=role,permission=permission)
+        self.client=APIClient()
+        self.client.force_authenticate(user=user)
+
+    def make_expense(self,**overrides):
+        values={
+            "division":self.division,"expense_date":"2026-12-06","category":"Utilities",
+            "description":"Workshop electricity bill","amount":Decimal("1250.00"),
+            "payment_method":ExpenseRecord.PaymentMethod.BANK,"created_by":self.staff,
+        }
+        values.update(overrides)
+        return ExpenseRecord.objects.create(**values)
+
+    def test_expense_record_is_division_scoped_and_immutable(self):
+        expense=self.make_expense()
+        self.assertEqual(expense.amount,Decimal("1250.00"))
+        with self.assertRaises(ValidationError):
+            ExpenseRecord.objects.filter(pk=expense.pk).update(description="changed")
+        with self.assertRaises(ValidationError):
+            expense.save()
+        with self.assertRaises(ValidationError):
+            expense.delete()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("UPDATE core_expenserecord SET description = %s WHERE id = %s",["rewritten",expense.pk.hex])
+
+    def test_expense_api_records_audit_event_and_rejects_cross_division(self):
+        response=self.client.post("/api/finance/expenses/",{
+            "division":str(self.division.pk),"expense_date":"2026-12-06","category":"Transport",
+            "description":"Delivery fuel","amount":"450.00","payment_method":"cash",
+        },format="json")
+        self.assertEqual(response.status_code,201,response.data)
+        self.assertTrue(AuditEvent.objects.filter(entity_type="ExpenseRecord",entity_id=response.data["id"],action="expense_recorded").exists())
+        denied=self.client.post("/api/finance/expenses/",{
+            "division":str(self.other_division.pk),"expense_date":"2026-12-06","category":"Transport",
+            "description":"Out of scope","amount":"100.00","payment_method":"cash",
+        },format="json")
+        self.assertEqual(denied.status_code,400,denied.data)
+
+    def test_cashbook_summary_includes_expenses_and_scope(self):
+        self.make_expense()
+        self.make_expense(category="Transport",description="Local delivery",amount=Decimal("250.00"),
+            payment_method=ExpenseRecord.PaymentMethod.CASH)
+        response=self.client.get("/api/finance/cashbook/")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(response.data["expenses_total"],"1500.00")
+        self.assertEqual(response.data["expense_count"],2)
+        self.assertEqual(len(response.data["entries"]),2)
+        self.assertEqual(response.data["receipts_total"],"0.00")
+
+    def test_cashbook_date_filter(self):
+        self.make_expense(expense_date="2026-12-05")
+        self.make_expense(expense_date="2026-12-06",amount=Decimal("300.00"))
+        response=self.client.get("/api/finance/cashbook/?date_from=2026-12-06&date_to=2026-12-06")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(response.data["expenses_total"],"300.00")
+        self.assertEqual(response.data["expense_count"],1)
