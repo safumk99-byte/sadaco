@@ -27,7 +27,7 @@ class PurchasingWorkflowTests(TestCase):
         StaffRole.objects.create(staff=self.staff, role=role, division=self.division)
         for code in [
             "purchasing.supplier.view", "purchasing.supplier.manage",
-            "purchasing.request.view", "purchasing.request.create",
+            "purchasing.request.view", "purchasing.order.view", "purchasing.receipt.view", "purchasing.request.create",
             "purchasing.request.submit", "purchasing.request.approve",
             "purchasing.order.create", "purchasing.invoice.create",
             "purchasing.receipt.create", "purchasing.receipt.post",
