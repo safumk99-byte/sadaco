@@ -16,7 +16,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [materials,setMaterials]=useState([]);
  const [machineRates,setMachineRates]=useState([]);
  const [machineOperations,setMachineOperations]=useState([]);
- const [machineForm,setMachineForm]=useState({job_card:"",operation_type:"laser_cutting",duration_minutes:"",area_sq_ft:"",description:""});
+ const [machineForm,setMachineForm]=useState({job_card:"",operation_type:"laser_cutting",duration_minutes:"",area_sq_ft:"",material_name:"",thickness_specification:"",description:""});
  const [machineDivision,setMachineDivision]=useState("");
  const canRecordMachine=user.is_founder||(user.permissions||[]).includes("production.machine.record");
  const load=useCallback(async()=>{
@@ -105,10 +105,10 @@ export default function ProductionWorkspace({user,options,onError}) {
   e.preventDefault();
   try{
    const payload={job_card:machineForm.job_card,operation_type:machineForm.operation_type,description:machineForm.description};
-   if(machineForm.operation_type==="cnc")payload.area_sq_ft=machineForm.area_sq_ft;
+   if(machineForm.operation_type==="cnc"){payload.area_sq_ft=machineForm.area_sq_ft;payload.material_name=machineForm.material_name;payload.thickness_specification=machineForm.thickness_specification;}
    else payload.duration_minutes=machineForm.duration_minutes;
    await api.post("/production/machine-operations/",payload);
-   setMachineForm(v=>({...v,duration_minutes:"",area_sq_ft:"",description:""}));
+   setMachineForm(v=>({...v,duration_minutes:"",area_sq_ft:"",material_name:"",thickness_specification:"",description:""}));
    await loadMachineData();
   }catch(e){onError(e.message);}
  }
@@ -125,7 +125,11 @@ export default function ProductionWorkspace({user,options,onError}) {
    <form className="form-grid" onSubmit={recordMachine}>
     <label>Job card<select required value={machineForm.job_card} onChange={e=>setMachineForm(v=>({...v,job_card:e.target.value}))}><option value="">Select job</option>{jobs.map(j=><option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>
     <label>Machine operation<select value={machineForm.operation_type} onChange={e=>setMachineForm(v=>({...v,operation_type:e.target.value,duration_minutes:"",area_sq_ft:""}))}><option value="laser_cutting">Laser cutting</option><option value="laser_engraving">Laser engraving</option><option value="cnc">CNC</option></select></label>
-    {machineForm.operation_type==="cnc"?<label>Processed area (sq ft)<input type="number" min="0.001" step="0.0001" required value={machineForm.area_sq_ft} onChange={e=>setMachineForm(v=>({...v,area_sq_ft:e.target.value}))}/></label>:<label>Actual minutes<input type="number" min="0.001" step="0.001" required value={machineForm.duration_minutes} onChange={e=>setMachineForm(v=>({...v,duration_minutes:e.target.value}))}/></label>}
+    {machineForm.operation_type==="cnc"?<>
+     <label>CNC material<select required value={machineForm.material_name} onChange={e=>setMachineForm(v=>({...v,material_name:e.target.value,thickness_specification:""}))}><option value="">Select material</option>{[...new Set(machineRates.filter(r=>r.machine_type==="cnc").map(r=>r.material_name))].filter(Boolean).map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+     <label>Thickness<select required value={machineForm.thickness_specification} onChange={e=>setMachineForm(v=>({...v,thickness_specification:e.target.value}))}><option value="">Select thickness</option>{[...new Set(machineRates.filter(r=>r.machine_type==="cnc"&&r.material_name===machineForm.material_name).map(r=>r.thickness_specification))].filter(Boolean).map(thickness=><option key={thickness} value={thickness}>{thickness}</option>)}</select></label>
+     <label>Processed area (sq ft)<input type="number" min="0.001" step="0.0001" required value={machineForm.area_sq_ft} onChange={e=>setMachineForm(v=>({...v,area_sq_ft:e.target.value}))}/></label>
+    </>:<label>Actual minutes<input type="number" min="0.001" step="0.001" required value={machineForm.duration_minutes} onChange={e=>setMachineForm(v=>({...v,duration_minutes:e.target.value}))}/></label>}
     <label>Description<input value={machineForm.description} onChange={e=>setMachineForm(v=>({...v,description:e.target.value}))}/></label>
     <button className="primary">Record machine operation</button>
    </form>
