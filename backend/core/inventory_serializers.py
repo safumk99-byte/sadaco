@@ -10,9 +10,9 @@ from .models import JobCard, SalesOrder, StaffProfile
 
 
 class InventoryMaterialSerializer(serializers.ModelSerializer):
-    current_stock = serializers.DecimalField(source="ledger_balance", max_digits=18, decimal_places=3, read_only=True)
-    purchase_rate = serializers.DecimalField(source="effective_purchase_rate", max_digits=14, decimal_places=4, read_only=True, allow_null=True)
-    retail_rate = serializers.DecimalField(source="effective_retail_rate", max_digits=14, decimal_places=4, read_only=True, allow_null=True)
+    current_stock = serializers.SerializerMethodField()
+    purchase_rate = serializers.SerializerMethodField()
+    retail_rate = serializers.SerializerMethodField()
     stock_value = serializers.SerializerMethodField()
     valuation_complete = serializers.SerializerMethodField()
     low_stock = serializers.SerializerMethodField()
@@ -33,19 +33,28 @@ class InventoryMaterialSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
         ]
 
+    def get_current_stock(self, obj):
+        return getattr(obj, "ledger_balance", Decimal("0"))
+
+    def get_purchase_rate(self, obj):
+        return getattr(obj, "effective_purchase_rate", None)
+
+    def get_retail_rate(self, obj):
+        return getattr(obj, "effective_retail_rate", None)
+
     def get_stock_value(self, obj):
-        if not obj.valuation_complete:
+        if not self.get_valuation_complete(obj):
             return None
-        return str(obj.ledger_value or Decimal("0"))
+        return str(getattr(obj, "ledger_value", Decimal("0")) or Decimal("0"))
 
     def get_valuation_complete(self, obj):
-        return not obj.has_unpriced_movements
+        if hasattr(obj, "has_unpriced_movements"):
+            return not obj.has_unpriced_movements
+        return not obj.stock_movements.filter(unit_rate__isnull=True).exists()
 
     def get_low_stock(self, obj):
-        return (
-            obj.minimum_stock is not None
-            and obj.ledger_balance <= obj.minimum_stock
-        )
+        balance = getattr(obj, "ledger_balance", Decimal("0"))
+        return obj.minimum_stock is not None and balance <= obj.minimum_stock
 
     def validate(self, attrs):
         division = attrs.get("division", getattr(self.instance, "division", None))
