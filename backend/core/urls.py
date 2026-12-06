@@ -1,0 +1,41 @@
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from .views import crm_form_options, CustomerViewSet, CustomerCommunicationViewSet, DesignRecordViewSet, DesignRevisionViewSet, EnquiryViewSet, FollowUpViewSet, health
+from .production_views import JobCardViewSet, ProductionStageViewSet, StaffTaskViewSet, WorkTimeEntryViewSet, PrivateFileUploadView, PrivateFileDownloadView
+from .quotation_views import QuotationItemViewSet, QuotationViewSet
+from .sales_order_views import SalesOrderViewSet
+from .dashboard_views import FounderDashboardView
+from .founder_config_views import FounderConfigurationView
+from .views import FounderAuditEventViewSet
+from .auth_views import csrf_token, session_login, session_logout, session_me
+
+router = DefaultRouter()
+router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
+router.register("customers", CustomerViewSet, basename="customer")
+router.register("customer-communications", CustomerCommunicationViewSet, basename="customer-communication")
+router.register("enquiries", EnquiryViewSet, basename="enquiry")
+router.register("follow-ups", FollowUpViewSet, basename="follow-up")
+router.register("design-records", DesignRecordViewSet, basename="design-record")
+router.register("design-revisions", DesignRevisionViewSet, basename="design-revision")
+router.register("job-cards", JobCardViewSet, basename="job-card")
+router.register("production-stages", ProductionStageViewSet, basename="production-stage")
+router.register("work-time", WorkTimeEntryViewSet, basename="work-time")
+router.register("staff-tasks", StaffTaskViewSet, basename="staff-task")
+router.register("quotations", QuotationViewSet, basename="quotation")
+router.register("quotation-items", QuotationItemViewSet, basename="quotation-item")
+router.register("sales-orders", SalesOrderViewSet, basename="sales-order")
+
+urlpatterns = [
+    path("auth/csrf/", csrf_token, name="auth-csrf"),
+    path("crm-form-options/", crm_form_options, name="crm-form-options"),
+    path("auth/login/", session_login, name="auth-login"),
+    path("auth/logout/", session_logout, name="auth-logout"),
+    path("auth/me/", session_me, name="auth-me"),
+    path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
+    path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
+    path("health/", health, name="api-health"),
+    path("files/upload/", PrivateFileUploadView.as_view(), name="private-file-upload"),
+    path("files/<uuid:file_id>/", PrivateFileDownloadView.as_view(), name="private-file-download"),
+    path("", include(router.urls)),
+]
