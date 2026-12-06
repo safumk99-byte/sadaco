@@ -3,7 +3,7 @@ from decimal import Decimal
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
 from .models import WorkTimeEntry
-from .job_costing_models import JobCostAdjustment
+from .job_costing_models import JobCostAdjustment, JobCostEstimate
 
 
 def calculate_job_cost(job):
@@ -39,15 +39,33 @@ def calculate_job_cost(job):
             labour_cost += row.labour_cost_snapshot
 
     adjustments = list(JobCostAdjustment.objects.filter(job_card=job).select_related("created_by"))
+    estimates = list(JobCostEstimate.objects.filter(job_card=job).select_related("created_by"))
+    latest_revision = max((row.revision for row in estimates), default=0)
+    active_estimates = [row for row in estimates if row.revision == latest_revision]
+    estimate_total = sum((row.amount for row in active_estimates), Decimal("0"))
+    estimate_by_type = {}
+    for row in active_estimates:
+        estimate_by_type[row.cost_type] = estimate_by_type.get(row.cost_type, Decimal("0")) + row.amount
     adjustment_total = sum((row.amount for row in adjustments), Decimal("0"))
     complete = not missing_material_rates and not missing_labour_rates and open_timers == 0
     known_total = material_cost + machine_cost + labour_cost + adjustment_total
+    actual_by_type = {"material": material_cost, "machine": machine_cost, "labour": labour_cost}
+    for row in adjustments:
+        actual_by_type[row.cost_type] = actual_by_type.get(row.cost_type, Decimal("0")) + row.amount
+    variance = known_total - estimate_total if complete and active_estimates else None
     return {
         "material_cost": material_cost,
         "machine_cost": machine_cost,
         "labour_cost": labour_cost if not missing_labour_rates else None,
         "labour_hours": labour_hours,
         "additional_cost": adjustment_total,
+        "estimate_revision": latest_revision or None,
+        "estimated_cost": estimate_total if active_estimates else None,
+        "estimated_cost_by_type": estimate_by_type,
+        "actual_cost_by_type": actual_by_type if complete else None,
+        "cost_variance": variance,
+        "cost_variance_status": "available" if variance is not None else ("estimate_missing" if not active_estimates else "actual_cost_incomplete"),
+        "estimates": active_estimates,
         "known_cost_subtotal": known_total,
         "actual_cost": known_total if complete else None,
         "complete": complete,
