@@ -64,6 +64,7 @@ def install_guards(apps, schema_editor):
                 IF OLD.status = 'posted' THEN
                     RAISE EXCEPTION 'Posted goods receipt notes are immutable';
                 END IF;
+                IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
                 RETURN NEW;
             END;
             $$ LANGUAGE plpgsql;
@@ -82,6 +83,7 @@ def install_guards(apps, schema_editor):
                 IF parent_status = 'posted' THEN
                     RAISE EXCEPTION 'Lines of posted goods receipts are immutable';
                 END IF;
+                IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
                 RETURN NEW;
             END;
             $$ LANGUAGE plpgsql;
@@ -100,6 +102,7 @@ def install_guards(apps, schema_editor):
                 IF parent_status <> 'draft' THEN
                     RAISE EXCEPTION 'Submitted purchase request lines are immutable';
                 END IF;
+                IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
                 RETURN NEW;
             END;
             $$ LANGUAGE plpgsql;
