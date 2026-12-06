@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
+from .inventory_catalog import seed_standard_material_catalog
 from .inventory_services import (
     consume_offcut,
     inventory_valuation,
@@ -277,3 +278,30 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(valuation["quantity"], Decimal("0"))
         self.assertTrue(valuation["valuation_complete"])
         self.assertEqual(valuation["value"], Decimal("0"))
+
+
+    def test_founder_catalog_seed_uses_only_supplied_rates_and_is_idempotent(self):
+        founder_role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=self.staff, role=founder_role, division=None)
+        result = seed_standard_material_catalog(division_id=self.division.pk, actor=self.staff)
+        self.assertEqual(result["created_materials"], 43)
+        self.assertEqual(result["created_rates"], 41)
+        astari = InventoryMaterial.objects.get(
+            division=self.division, material_code="ASTARI-2-5-CLEAR"
+        )
+        self.assertEqual(astari.sheet_width_mm, Decimal("2438.400"))
+        self.assertEqual(astari.sheet_height_mm, Decimal("1219.200"))
+        rate = MaterialRate.objects.get(material=astari, rate_type="purchase")
+        self.assertEqual(rate.rate, Decimal("3812"))
+        self.assertFalse(MaterialRate.objects.filter(material=astari, rate_type="retail").exists())
+        unavailable = InventoryMaterial.objects.get(
+            division=self.division, material_code="ASTARI-6-5-UNPRICED"
+        )
+        self.assertFalse(MaterialRate.objects.filter(material=unavailable).exists())
+        second = seed_standard_material_catalog(division_id=self.division.pk, actor=self.staff)
+        self.assertEqual(second["created_materials"], 0)
+        self.assertEqual(second["created_rates"], 0)
+
+    def test_non_founder_cannot_seed_standard_catalog(self):
+        with self.assertRaises(ValidationError):
+            seed_standard_material_catalog(division_id=self.division.pk, actor=self.staff)
