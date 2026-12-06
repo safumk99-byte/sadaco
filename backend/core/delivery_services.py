@@ -3,8 +3,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from .delivery_models import DeliveryEvent, DeliveryJob
-from .models import AuditEvent, JobCard, StaffProfile, StoredFile
-from .permissions import has_permission, is_founder, staff_has_division_access
+from .models import AuditEvent, JobCard, StaffProfile, StoredFile, staff_has_division_access
+from .permissions import has_permission, is_founder
 from .qc_models import QCInspection
 
 
