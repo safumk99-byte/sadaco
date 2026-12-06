@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -1373,7 +1374,7 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
                 if rate:
                     self.hourly_rate_snapshot = rate.hourly_rate
                     seconds = (self.ended_at - self.started_at).total_seconds()
-                    self.labour_cost_snapshot = (rate.hourly_rate * models.DecimalField().to_python(seconds / 3600)).quantize(__import__("decimal").Decimal("0.0001"))
+                    self.labour_cost_snapshot = (rate.hourly_rate * Decimal(str(seconds / 3600))).quantize(Decimal("0.0001"))
         self.full_clean()
         super().save(*args, **kwargs)
 
