@@ -1,0 +1,112 @@
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
+from django.test import TestCase
+
+from .models import JobCard, ProductionStage, Permission, Role, RolePermission
+from .qc_models import QCInspection
+from .qc_services import record_qc_inspection
+from .tests_production_api import ProductionAPITests
+
+
+class QCInspectionTests(TestCase):
+    def setUp(self):
+        ProductionAPITests.setUp(self)
+        response = ProductionAPITests.create_job_card(self, "QC-TEST-JOB")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.job = JobCard.objects.get(pk=response.data["id"])
+        role = Role.objects.get(code="manager")
+        permission, _ = Permission.objects.get_or_create(
+            code="production.qc.inspect",
+            defaults={"description": "Record quality inspections."},
+        )
+        RolePermission.objects.get_or_create(role=role, permission=permission)
+        self.results = {
+            code: {"result": "passed", "reason": ""}
+            for code in {"design","measurements","cutting","assembly","sticking","polishing",
+                "finishing","colour","electrical_led","appearance","packing"}
+        }
+
+    def test_passed_inspection_completes_qc_stage(self):
+        inspection = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+            actor=self.manager, remarks="All checklist items passed.",
+        )
+        self.assertEqual(inspection.status, QCInspection.Status.PASSED)
+        stage = self.job.stages.get(stage_code="final-assembly-qc")
+        stage.refresh_from_db()
+        self.assertEqual(stage.status, ProductionStage.Status.COMPLETED)
+        self.assertEqual(inspection.inspection_number, 1)
+
+    def test_failed_item_creates_rework_assignment_and_reinspection_history(self):
+        self.results["polishing"] = {"result": "failed", "reason": ""}
+        stage = self.job.stages.get(stage_code="polishing-painting")
+        inspection = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results,
+            defects=[{
+                "checklist_item": "polishing", "defect_type": "Surface finish",
+                "severity": "major", "description": "Visible uneven finish",
+                "rework_stage": str(stage.pk), "assigned_to": str(self.manager.pk),
+            }],
+            actor=self.manager, remarks="Return to polishing.",
+        )
+        self.assertEqual(inspection.status, QCInspection.Status.REWORK_REQUIRED)
+        stage.refresh_from_db()
+        self.assertEqual(stage.status, ProductionStage.Status.REWORK)
+        self.assertEqual(stage.assigned_to_id, self.manager.pk)
+        qc_stage = self.job.stages.get(stage_code="final-assembly-qc")
+        qc_stage.refresh_from_db()
+        self.assertEqual(qc_stage.status, ProductionStage.Status.REWORK)
+
+        self.results["polishing"] = {"result": "passed", "reason": ""}
+        passed = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+            actor=self.manager, reinspection_of_id=inspection.pk,
+            remarks="Rework verified and passed.",
+        )
+        self.assertEqual(passed.status, QCInspection.Status.PASSED)
+        self.assertEqual(passed.inspection_number, 2)
+        self.assertEqual(passed.reinspection_of_id, inspection.pk)
+
+    def test_not_applicable_check_requires_reason(self):
+        self.results["electrical_led"] = {"result": "not_applicable", "reason": ""}
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.manager,
+            )
+
+    def test_defect_must_target_stage_in_same_job(self):
+        other_job_response = ProductionAPITests.create_job_card(self, "QC-OTHER-JOB")
+        other_job = JobCard.objects.get(pk=other_job_response.data["id"])
+        other_stage = other_job.stages.first()
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results,
+                defects=[{
+                    "checklist_item": "appearance", "defect_type": "Damage",
+                    "severity": "critical", "description": "Cracked edge",
+                    "rework_stage": str(other_stage.pk),
+                }],
+                actor=self.manager,
+            )
+
+    def test_inspection_history_is_immutable_through_model_and_database(self):
+        inspection = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+            actor=self.manager,
+        )
+        with self.assertRaises(ValidationError):
+            QCInspection.objects.filter(pk=inspection.pk).update(remarks="rewritten")
+        with self.assertRaises(ValidationError):
+            inspection.save()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("UPDATE core_qcinspection SET remarks = %s WHERE id = %s", ["rewritten", inspection.pk.hex])
+
+    def test_staff_without_qc_permission_cannot_inspect_other_division_job(self):
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.outsider,
+            )
