@@ -194,8 +194,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 actor=profile, entity_type=entity_type, entity_id=entry.pk,
                 action=action, after_data=({"job_card_id": str(job.pk), "record_type": "close", "notes": entry.notes}
                 if record_type == "close" else {"job_card_id": str(job.pk),
-                "record_type": record_type, "cost_type": entry.cost_type,
-                "amount": str(entry.amount), "source_reference": entry.source_reference}),
+                "record_type": record_type, "cost_type": getattr(entry, "cost_type", None),
+                "amount": str(getattr(entry, "amount", "")), "source_reference": getattr(entry, "source_reference", "")}),
             )
 
         summary = calculate_job_cost(job)
