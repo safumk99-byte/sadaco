@@ -84,7 +84,7 @@ export default function FinanceWorkspace({options,can,onError}){
         <div className="panel metric-card"><span>Customer receipts</span><strong>{money(cashbook.receipts_total)}</strong><small>{cashbook.receipt_count} records</small></div>
         <div className="panel metric-card"><span>Operating expenses</span><strong>{money(cashbook.expenses_total)}</strong><small>{cashbook.expense_count} records</small></div>
         <div className="panel metric-card"><span>Supplier payments</span><strong>{money(cashbook.supplier_payments_total)}</strong><small>{cashbook.supplier_payment_count} records</small></div>
-        <div className="panel metric-card"><span>Net cash movement</span><strong>{money(cashbook.net_cash_movement)}</strong><small>Receipts less recorded expenses</small></div>
+        <div className="panel metric-card"><span>Net cash movement</span><strong>{money(cashbook.net_cash_movement)}</strong><small>Receipts less supplier payments and expenses</small></div>
       </div>
       <div className="panel table-panel">
         <div className="panel-head"><div><h3>Cashbook</h3><p className="muted">Customer receipts, supplier payments and operating expenses. This is not a complete double-entry general ledger.</p></div></div>
