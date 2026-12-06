@@ -208,6 +208,9 @@ class OffcutRecord(UUIDModel, TimeStampedModel):
         self.full_clean()
         super().save(*args, **kwargs)
 
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Offcut records cannot be deleted; retain their history.")
+
 
 class StockMovement(UUIDModel):
     """Immutable stock ledger row. Quantity is always positive; direction controls its sign."""
