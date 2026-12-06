@@ -117,6 +117,18 @@ class ExpenseApproval(UUIDModel):
         ordering = ["-created_at"]
         constraints = [models.UniqueConstraint(fields=["expense"], name="uq_expense_single_approval")]
 
+    def clean(self):
+        errors = {}
+        from .permissions import is_founder
+        if self.actor_id and not is_founder(self.actor):
+            errors["actor"] = "Only Founder may approve or reject an expense."
+        if self.expense_id and not self.expense.approval_required:
+            errors["expense"] = "This expense does not require Founder approval."
+        if not self.reason.strip():
+            errors["reason"] = "An approval or rejection reason is required."
+        if errors:
+            raise ValidationError(errors)
+
     def save(self, *args, **kwargs):
         if not self._state.adding:
             raise ValidationError("Expense approval history is immutable.")
