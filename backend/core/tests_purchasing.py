@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from django.utils import timezone
 
@@ -98,6 +99,10 @@ class PurchasingWorkflowTests(TestCase):
             SupplierInvoice.objects.filter(pk=invoice.pk).update(total_amount=Decimal("1"))
         with self.assertRaises(ValidationError):
             order.lines.filter(pk=order.lines.first().pk).update(unit_rate=Decimal("1"))
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("UPDATE core_supplierinvoice SET total_amount = %s WHERE id = %s", ["1", invoice.pk.hex])
 
     def test_purchase_request_requires_founder_if_estimate_missing_or_over_limit(self):
         missing = self.create_request(estimated_rate=None)
@@ -206,6 +211,10 @@ class PurchasingWorkflowTests(TestCase):
                 method="bank", reference="UTR-2", notes="", actor=self.staff)
         invoice.refresh_from_db()
         self.assertEqual(invoice.balance_due, Decimal("100"))
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("UPDATE core_supplierpayment SET amount = %s WHERE supplier_invoice_id = %s", ["1", invoice.pk.hex])
         with self.assertRaises(ValidationError):
             SupplierPayment.objects.filter(supplier_invoice=invoice).update(amount=Decimal("1"))
 
