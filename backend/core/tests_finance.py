@@ -46,7 +46,7 @@ class FinanceCashbookTests(TestCase):
         with self.assertRaises(DatabaseError):
             with transaction.atomic():
                 with connection.cursor() as cursor:
-                    cursor.execute("UPDATE core_expenserecord SET description = %s WHERE id = %s",["rewritten",str(expense.pk)])
+                    cursor.execute("UPDATE core_expenserecord SET description = %s",["rewritten"])
 
     def test_expense_api_records_audit_event_and_rejects_cross_division(self):
         response=self.client.post("/api/finance/expenses/",{
