@@ -3,7 +3,7 @@ from decimal import Decimal
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
 from .models import WorkTimeEntry
-from .job_costing_models import JobCostAdjustment, JobCostEstimate
+from .job_costing_models import JobCostAdjustment, JobCostEstimate, JobCostClosure
 
 
 def calculate_job_cost(job):
@@ -47,7 +47,14 @@ def calculate_job_cost(job):
     for row in active_estimates:
         estimate_by_type[row.cost_type] = estimate_by_type.get(row.cost_type, Decimal("0")) + row.amount
     adjustment_total = sum((row.amount for row in adjustments), Decimal("0"))
-    complete = not missing_material_rates and not missing_labour_rates and open_timers == 0
+    closure = JobCostClosure.objects.filter(job_card=job).select_related("closed_by").first()
+    source_timestamps = [row.created_at for row in movements]
+    source_timestamps += [row.performed_at for row in machine_rows]
+    source_timestamps += [row.updated_at for row in work_rows]
+    source_timestamps += [row.created_at for row in adjustments]
+    latest_source_change = max(source_timestamps, default=None)
+    closure_current = bool(closure and (latest_source_change is None or closure.created_at >= latest_source_change))
+    complete = closure_current and not missing_material_rates and not missing_labour_rates and open_timers == 0
     known_total = material_cost + machine_cost + labour_cost + adjustment_total
     actual_by_type = {"material": material_cost, "machine": machine_cost, "labour": labour_cost}
     for row in adjustments:
@@ -69,6 +76,8 @@ def calculate_job_cost(job):
         "known_cost_subtotal": known_total,
         "actual_cost": known_total if complete else None,
         "complete": complete,
+        "closure": closure,
+        "closure_current": closure_current,
         "movement_count": len(movements),
         "machine_operation_count": len(machine_rows),
         "work_time_entry_count": len(work_rows),
