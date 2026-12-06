@@ -87,7 +87,11 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
         delivery.evidence_file = evidence
     previous_status = delivery.status
     delivery.status = new_status
-    delivery.save()
+    delivery.full_clean()
+    delivery.updated_at = timezone.now()
+    from django.db import models
+    models.Model.save(delivery, update_fields=["status","scheduled_at","assigned_staff","delivered_at",
+        "installation_completed_at","customer_confirmation","evidence_file","updated_at"])
     DeliveryEvent.objects.create(delivery=delivery, from_status=previous_status,
         to_status=new_status, actor=actor, notes=notes, evidence_file=evidence)
     AuditEvent.objects.create(actor=actor, entity_type="DeliveryJob", entity_id=delivery.pk,
