@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment,
 )
 from .services import record_design_approval
 
@@ -777,3 +777,17 @@ class ProductionDataModelTests(TestCase):
             entity_type="JobCostAdjustment", entity_id=result.data["additional"]["entries"][0]["id"],
             action="recorded",
         ).exists())
+
+
+    def test_finance_report_uses_complete_job_costs_for_gross_profit(self):
+        JobCostAdjustment.objects.create(
+            job_card=self.job_card, cost_type="finishing",
+            description="Finishing cost", amount=Decimal("25.0000"),
+            created_by=self.manager,
+        )
+        response = self.client.get("/api/finance/reports/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(Decimal(response.data["job_cost_total"]), Decimal("25.0000"))
+        self.assertEqual(Decimal(response.data["gross_profit"]), Decimal("75.0000"))
+        self.assertEqual(response.data["profit_status"], "gross_profit_ready_net_profit_pending")
+        self.assertIsNone(response.data["net_profit"])
