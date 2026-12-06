@@ -11,6 +11,9 @@ export default function FinanceWorkspace({options,can,onError}){
   const [expenses,setExpenses]=useState([]);
   const [suppliers,setSuppliers]=useState([]);
   const [orders,setOrders]=useState([]);
+  const [accounts,setAccounts]=useState([]);
+  const [accountEditId,setAccountEditId]=useState("");
+  const [accountForm,setAccountForm]=useState({division:"",account_type:"cash",account_name:"",opening_balance:"",opening_date:today(),notes:""});
   const [loading,setLoading]=useState(false);
   const [saving,setSaving]=useState(false);
   const [approvalTarget,setApprovalTarget]=useState("");
@@ -23,18 +26,32 @@ export default function FinanceWorkspace({options,can,onError}){
   const load=useCallback(async()=>{
     setLoading(true);
     try{
-      const [book,reportData,expenseData,supplierData,orderData]=await Promise.all([
+      const [book,reportData,expenseData,supplierData,orderData,accountData]=await Promise.all([
         api.get("/finance/cashbook/"+(query?"?"+query:"")),
         api.get("/finance/reports/"+(query?"?"+query:"")),
         api.get("/finance/expenses/"+(query?"?"+query:"")),
-        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[])
+        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[]),
+        api.get("/finance/accounts/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>[])
       ]);
-      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));
+      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setAccounts(rows(accountData));
     }catch(error){onError(error.message);}
     finally{setLoading(false);}
   },[query,onError]);
   useEffect(()=>{load();},[load]);
 
+  async function saveAccount(event){
+    event.preventDefault();setSaving(true);onError("");
+    try{
+      const payload={...accountForm,opening_balance:accountForm.opening_balance};
+      if(accountEditId)await api.patch("/finance/accounts/",{...payload,id:accountEditId});
+      else await api.post("/finance/accounts/",payload);
+      setAccountEditId("");setAccountForm({division:"",account_type:"cash",account_name:"",opening_balance:"",opening_date:today(),notes:""});await load();
+    }catch(error){onError(error.message);}finally{setSaving(false);}
+  }
+  function editAccount(account){
+    setAccountEditId(account.id);
+    setAccountForm({division:account.division,account_type:account.account_type,account_name:account.account_name,opening_balance:account.opening_balance,opening_date:account.opening_date,notes:account.notes||""});
+  }
   async function decideExpense(decision){
     if(!approvalTarget||!approvalReason.trim())return;
     setSaving(true);onError("");
@@ -85,6 +102,19 @@ export default function FinanceWorkspace({options,can,onError}){
       <label>Notes<textarea value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label>
       <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowForm(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save expense"}</button></div>
     </form>}
+    {can("finance.expense.approve")&&<div className="panel create-form">
+      <div className="panel-head"><div><h3>Cash / Bank / UPI opening balances</h3><p className="muted">Configure the verified opening balance and date for each division. Current balances are calculated from recorded receipts, expenses and supplier payments.</p></div></div>
+      <form className="form-grid" onSubmit={saveAccount}>
+        <label>Division<select required value={accountForm.division} onChange={e=>setAccountForm(v=>({...v,division:e.target.value}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <label>Account type<select required disabled={!!accountEditId} value={accountForm.account_type} onChange={e=>setAccountForm(v=>({...v,account_type:e.target.value}))}><option value="cash">Cash</option><option value="bank">Bank</option><option value="upi">UPI</option></select></label>
+        <label>Account name<input required value={accountForm.account_name} onChange={e=>setAccountForm(v=>({...v,account_name:e.target.value}))}/></label>
+        <label>Opening balance (INR)<input required type="number" step="0.01" value={accountForm.opening_balance} onChange={e=>setAccountForm(v=>({...v,opening_balance:e.target.value}))}/></label>
+        <label>Opening date<input required type="date" value={accountForm.opening_date} onChange={e=>setAccountForm(v=>({...v,opening_date:e.target.value}))}/></label>
+        <label>Notes<input value={accountForm.notes} onChange={e=>setAccountForm(v=>({...v,notes:e.target.value}))}/></label>
+        <button className="primary" disabled={saving}>{saving?"Saving…":accountEditId?"Update opening balance":"Add account opening"}</button>
+        {accountEditId&&<button type="button" className="secondary" onClick={()=>{setAccountEditId("");setAccountForm({division:"",account_type:"cash",account_name:"",opening_balance:"",opening_date:today(),notes:""});}}>Cancel edit</button>}
+      </form>
+    </div>}
     {cashbook&&report&&<>
       <div className="grid-cards">
         <div className="panel metric-card"><span>Sales total</span><strong>{money(report.sales_total)}</strong><small>Order value in selected period</small></div>
@@ -97,6 +127,15 @@ export default function FinanceWorkspace({options,can,onError}){
         <div className="panel metric-card"><span>Operating expenses</span><strong>{money(cashbook.expenses_total)}</strong><small>{cashbook.expense_count} records</small></div>
         <div className="panel metric-card"><span>Supplier payments</span><strong>{money(cashbook.supplier_payments_total)}</strong><small>{cashbook.supplier_payment_count} records</small></div>
         <div className="panel metric-card"><span>Net cash movement</span><strong>{money(cashbook.net_cash_movement)}</strong><small>Receipts less supplier payments and expenses</small></div>
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Cash / Bank / UPI balances</h3><p className="muted">Balances are opening balance plus recorded movements through the selected end date.</p></div></div>
+        {cashbook.account_balances?.length?<div className="table-scroll"><table><thead><tr><th>Division</th><th>Account</th><th>Opening balance</th><th>Receipts</th><th>Expenses</th><th>Supplier payments</th><th>Current balance</th>{can("finance.expense.approve")&&<th></th>}</tr></thead><tbody>{cashbook.account_balances.map(a=><tr key={a.id}><td>{a.division_name}</td><td>{a.account_name} · {a.account_type.toUpperCase()}</td><td>{money(a.opening_balance)}</td><td>{money(a.receipts_since_opening)}</td><td>{money(a.expenses_since_opening)}</td><td>{money(a.supplier_payments_since_opening)}</td><td><strong>{money(a.balance)}</strong></td>{can("finance.expense.approve")&&<td><button className="secondary" onClick={()=>editAccount(accounts.find(x=>x.id===a.id)||a)}>Edit</button></td>}</tr>)}</tbody></table></div>:<p className="muted">Opening balances are not configured. Founder must enter verified Cash, Bank and UPI opening balances; balances are not assumed to be zero.</p>}
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Daily income & expense</h3><p className="muted">Daily sales, receipts and outflows for the selected date range.</p></div></div>
+       <div className="table-scroll"><table><thead><tr><th>Date</th><th>Sales</th><th>Receipts</th><th>Expenses</th><th>Supplier payments</th><th>Net cash movement</th></tr></thead><tbody>{(report.daily_summary||[]).map(r=><tr key={r.period}><td>{r.period}</td><td>{money(r.sales)}</td><td>{money(r.receipts)}</td><td>{money(r.expenses)}</td><td>{money(r.supplier_payments)}</td><td>{money(r.net_cash_movement)}</td></tr>)}</tbody></table></div>
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Monthly income & expense</h3><p className="muted">Monthly sales, receipts and outflows for the selected date range.</p></div></div>
+       <div className="table-scroll"><table><thead><tr><th>Month</th><th>Sales</th><th>Receipts</th><th>Expenses</th><th>Supplier payments</th><th>Net cash movement</th></tr></thead><tbody>{(report.monthly_summary||[]).map(r=><tr key={r.period}><td>{r.period}</td><td>{money(r.sales)}</td><td>{money(r.receipts)}</td><td>{money(r.expenses)}</td><td>{money(r.supplier_payments)}</td><td>{money(r.net_cash_movement)}</td></tr>)}</tbody></table></div>
       </div>
       <div className="panel table-panel">
         <div className="panel-head"><div><h3>Cashbook</h3><p className="muted">Customer receipts, supplier payments and operating expenses. This is not a complete double-entry general ledger.</p></div></div>
