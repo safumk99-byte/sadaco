@@ -42,7 +42,9 @@ def crm_form_options(request):
         "crm.enquiry.create", "crm.communication.create", "quotation.manage",
         "sales_order.manage", "design.manage", "task.manage",
         "production.jobcard.create", "production.stage.assign",
-        "production.stage.manage",
+        "production.stage.manage", "inventory.material.view",
+        "inventory.material.manage", "inventory.stock.view", "inventory.stock.post",
+        "inventory.rate.manage", "inventory.offcut.manage",
     )
     active_divisions = list(Division.objects.filter(is_active=True).order_by("name"))
     divisions = [
