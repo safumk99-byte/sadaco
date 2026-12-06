@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
-from .models import Division, StaffProfile, UUIDModel, staff_has_division_access
+from .models import Division, JobCard, StaffProfile, UUIDModel, staff_has_division_access
 
 
 class JobLabourRateQuerySet(models.QuerySet):
@@ -56,3 +56,53 @@ class JobLabourRate(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Labour rate history cannot be deleted.")
+
+
+
+class JobCostAdjustmentQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Job cost entries are immutable; create a correcting entry.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Job cost entries are immutable; create a correcting entry.")
+
+    def delete(self):
+        raise ValidationError("Job cost entries cannot be deleted; retain the audit trail.")
+
+
+class JobCostAdjustmentManager(models.Manager.from_queryset(JobCostAdjustmentQuerySet)):
+    pass
+
+
+class JobCostAdjustment(UUIDModel):
+    class CostType(models.TextChoices):
+        FINISHING = "finishing", "Finishing"
+        PACKING = "packing", "Packing"
+        DELIVERY = "delivery", "Delivery"
+        INSTALLATION = "installation", "Installation"
+        OTHER = "other", "Other"
+
+    job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="cost_adjustments")
+    cost_type = models.CharField(max_length=20, choices=CostType.choices)
+    description = models.CharField(max_length=240)
+    amount = models.DecimalField(max_digits=16, decimal_places=4)
+    source_reference = models.CharField(max_length=180, blank=True)
+    created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="job_cost_adjustments")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = JobCostAdjustmentManager()
+
+    class Meta:
+        ordering = ["created_at"]
+        constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name="ck_job_cost_adjustment_positive")]
+
+    def clean(self):
+        if not self._state.adding:
+            raise ValidationError("Job cost entries are immutable; create a correcting entry.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Job cost entries cannot be deleted.")
