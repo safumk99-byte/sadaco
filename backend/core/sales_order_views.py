@@ -194,9 +194,11 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         payment_method = str(request.data.get("payment_method", "")).strip()
         if payment_method not in {PaymentRecord.PaymentMethod.CASH, PaymentRecord.PaymentMethod.BANK, PaymentRecord.PaymentMethod.UPI, PaymentRecord.PaymentMethod.OTHER}:
             raise APIValidationError({"payment_method": "Select Cash, Bank, UPI or Other."})
+        payment_notes = str(request.data.get("notes","")).strip()
         before = {"advance_received": str(order.advance_received), "balance_due": str(order.balance_due)}
         order.advance_received += amount
-        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.ADVANCE, amount=amount, payment_method=payment_method, recorded_by=profile)
+        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.ADVANCE,
+            amount=amount, payment_method=payment_method, recorded_by=profile, notes=payment_notes)
         order.balance_due = max(Decimal("0.00"), order.grand_total - order.advance_received)
         if order.advance_required is not None and order.advance_received >= order.advance_required:
             order.status = SalesOrder.Status.DESIGN
@@ -204,8 +206,8 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         AuditEvent.objects.create(
             actor=profile, entity_type="SalesOrder", entity_id=order.pk,
             action="advance_recorded", before_data=before,
-            after_data={"amount": str(amount), "advance_received": str(order.advance_received),
-                        "balance_due": str(order.balance_due), "status": order.status},
+            after_data={"amount": str(amount), "payment_method": payment_method, "notes": payment_notes,
+                        "advance_received": str(order.advance_received), "balance_due": str(order.balance_due), "status": order.status},
         )
         if order.status == SalesOrder.Status.DESIGN:
             OrderStatusEvent.objects.create(
@@ -236,14 +238,16 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
         payment_method = str(request.data.get("payment_method", "")).strip()
         if payment_method not in {PaymentRecord.PaymentMethod.CASH, PaymentRecord.PaymentMethod.BANK, PaymentRecord.PaymentMethod.UPI, PaymentRecord.PaymentMethod.OTHER}:
             raise APIValidationError({"payment_method": "Select Cash, Bank, UPI or Other."})
+        payment_notes = str(request.data.get("notes","")).strip()
         before = {"balance_due": str(order.balance_due)}
         order.balance_due -= amount
-        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.PAYMENT, amount=amount, payment_method=payment_method, recorded_by=profile)
+        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.PAYMENT,
+            amount=amount, payment_method=payment_method, recorded_by=profile, notes=payment_notes)
         order.save(update_fields=["balance_due", "updated_at"])
         AuditEvent.objects.create(
             actor=profile, entity_type="SalesOrder", entity_id=order.pk,
             action="payment_recorded", before_data=before,
-            after_data={"amount": str(amount), "balance_due": str(order.balance_due)},
+            after_data={"amount": str(amount), "payment_method": payment_method, "notes": payment_notes, "balance_due": str(order.balance_due)},
         )
         return Response(SalesOrderSerializer(order).data)
 
