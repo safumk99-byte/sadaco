@@ -87,6 +87,7 @@ def post_stock_movement(
     job_card_id=None,
     sales_order_id=None,
     employee_id=None,
+    offcut_id=None,
     unit_rate=None,
     reference="",
     reason="",
@@ -119,6 +120,14 @@ def post_stock_movement(
     if job and order_id != job.sales_order_id:
         raise ValidationError({"sales_order": "Sales order must match the selected job card."})
 
+    offcut = None
+    if offcut_id:
+        offcut = OffcutRecord.objects.select_for_update().filter(pk=offcut_id).first()
+        if offcut is None or offcut.material_id != material.pk or offcut.division_id != material.division_id:
+            raise ValidationError({"offcut": "Selected offcut must belong to the material and division."})
+        if movement_type == StockMovement.MovementType.OFFCUT_ISSUE and offcut.status != OffcutRecord.Status.AVAILABLE:
+            raise ValidationError({"offcut": "Only available offcuts can be issued."})
+
     direction = (
         StockMovement.Direction.IN if movement_type in INBOUND_TYPES
         else StockMovement.Direction.OUT
@@ -142,6 +151,8 @@ def post_stock_movement(
             movement_type=StockMovement.MovementType.JOB_ISSUE,
         ).order_by("-created_at").first()
         rate_snapshot = original_issue.unit_rate if original_issue else None
+    elif movement_type == StockMovement.MovementType.OFFCUT_ISSUE and offcut is not None:
+        rate_snapshot = offcut.unit_rate_snapshot
     else:
         rate_row = effective_purchase_rate(material, posted_date)
         rate_snapshot = rate_row.rate if rate_row else None
@@ -157,10 +168,21 @@ def post_stock_movement(
         job_card=job,
         sales_order_id=order_id,
         employee_id=employee_id,
+        offcut=offcut,
         reference=reference.strip(),
         reason=reason.strip(),
         created_by=profile,
     )
+    if movement_type == StockMovement.MovementType.PURCHASE_RECEIPT and rate_snapshot is not None:
+        MaterialRate.objects.create(
+            material=material,
+            rate_type=MaterialRate.RateType.PURCHASE,
+            rate=rate_snapshot,
+            effective_from=posted_date,
+            source_reference=reference.strip(),
+            notes="Captured from posted purchase receipt.",
+            created_by=profile,
+        )
     _audit(profile, movement, "posted")
     return movement
 
@@ -253,7 +275,7 @@ def consume_offcut(*, offcut_id, actor, reason=""):
         movement_type=StockMovement.MovementType.OFFCUT_ISSUE,
         quantity=offcut.quantity,
         actor=actor,
-        unit_rate=offcut.unit_rate_snapshot,
+        offcut_id=offcut.pk,
         reason=reason or f"Offcut {offcut.offcut_code} issued for reuse.",
     )
     offcut.status = OffcutRecord.Status.CONSUMED
