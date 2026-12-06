@@ -63,8 +63,10 @@ class DeliveryJob(UUIDModel):
             errors["division"] = "Delivery division must match the sales order."
         if self.job_card_id and (self.job_card.division_id != self.division_id or self.job_card.sales_order_id != self.sales_order_id):
             errors["job_card"] = "Delivery job card must belong to the selected sales order and division."
-        if self.created_by_id and self.division_id and not staff_has_division_access(self.created_by_id, self.division_id):
-            errors["created_by"] = "Delivery creator must belong to the division or hold a global Founder role."
+        if self.created_by_id and self.division_id:
+            from .permissions import has_permission
+            if not has_permission(self.created_by, "production.delivery.manage", division_id=self.division_id):
+                errors["created_by"] = "Delivery creator must have delivery management permission in this division."
         if self.assigned_staff_id and self.division_id and not staff_has_division_access(self.assigned_staff_id, self.division_id):
             errors["assigned_staff"] = "Delivery assignee must belong to the delivery division."
         if self._state.adding and self.job_card_id:
