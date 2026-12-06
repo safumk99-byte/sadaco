@@ -89,9 +89,9 @@ export default function FinanceWorkspace({options,can,onError}){
       <div className="grid-cards">
         <div className="panel metric-card"><span>Sales total</span><strong>{money(report.sales_total)}</strong><small>Order value in selected period</small></div>
         <div className="panel metric-card"><span>Customer receivables</span><strong>{money(report.customer_receivables)}</strong><small>Outstanding customer balances</small></div>
-        <div className="panel metric-card"><span>Supplier payables</span><strong>{money(report.supplier_payables)}</strong><small>Outstanding supplier invoices</small></div>
+        <div className="panel metric-card"><span>Supplier payables</span><strong>{money(report.supplier_payables)}</strong><small>Outstanding supplier invoices</small></div>{report.gross_profit!==null&&<div className="panel metric-card"><span>Gross profit</span><strong>{money(report.gross_profit)}</strong><small>Sales less complete job costs</small></div>}
       </div>
-      <div className="panel"><div className="panel-head"><div><h3>Profit reporting status</h3><p className="muted">{report.profit_note}</p></div></div><span className="status status-pending">Job costing integration pending</span></div>
+      <div className="panel"><div className="panel-head"><div><h3>Profit reporting status</h3><p className="muted">{report.profit_note}</p></div></div><span className={report.gross_profit!==null?"status status-success":"status status-pending"}>{report.gross_profit!==null?"Gross profit calculated · Net profit pending":"Gross profit pending complete job costs"}</span>{report.job_cost_coverage&&<p className="muted">{report.job_cost_coverage.orders_with_job_cards} of {report.job_cost_coverage.orders} orders linked to job cards · {report.job_cost_coverage.jobs_with_complete_costs} of {report.job_cost_coverage.job_cards} jobs fully costed</p>}</div>
       <div className="grid-cards">
         <div className="panel metric-card"><span>Customer receipts</span><strong>{money(cashbook.receipts_total)}</strong><small>{cashbook.receipt_count} records</small></div>
         <div className="panel metric-card"><span>Operating expenses</span><strong>{money(cashbook.expenses_total)}</strong><small>{cashbook.expense_count} records</small></div>
