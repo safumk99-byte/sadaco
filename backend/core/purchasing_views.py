@@ -86,7 +86,7 @@ class SupplierViewSet(viewsets.ModelViewSet):
         raise ValidationError({"detail": "Suppliers are retained for purchase history; deactivate them instead."})
 
 
-class PurchaseRequestViewSet(viewsets.ReadOnlyModelViewSet):
+class PurchaseRequestViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = PurchaseRequestReadSerializer
 
@@ -169,6 +169,16 @@ class PurchaseRequestViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(PurchaseOrderReadSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
+    def update(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records are changed only through controlled workflow actions."})
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records cannot be deleted; retain the audit and financial history."})
+
+
 class PurchaseOrderViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = PurchaseOrderReadSerializer
@@ -181,7 +191,7 @@ class PurchaseOrderViewSet(viewsets.ReadOnlyModelViewSet):
         return _scope(qs, profile, "purchasing.request.view")
 
 
-class SupplierInvoiceViewSet(viewsets.ReadOnlyModelViewSet):
+class SupplierInvoiceViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = SupplierInvoiceReadSerializer
 
@@ -210,7 +220,17 @@ class SupplierInvoiceViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(self.get_serializer(invoice).data, status=status.HTTP_201_CREATED)
 
 
-class GoodsReceiptViewSet(viewsets.ReadOnlyModelViewSet):
+    def update(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records are changed only through controlled workflow actions."})
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records cannot be deleted; retain the audit and financial history."})
+
+
+class GoodsReceiptViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = GoodsReceiptReadSerializer
 
@@ -249,7 +269,17 @@ class GoodsReceiptViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(self.get_serializer(receipt).data)
 
 
-class SupplierPaymentViewSet(viewsets.ReadOnlyModelViewSet):
+    def update(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records are changed only through controlled workflow actions."})
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records cannot be deleted; retain the audit and financial history."})
+
+
+class SupplierPaymentViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = SupplierPaymentReadSerializer
 
@@ -275,3 +305,13 @@ class SupplierPaymentViewSet(viewsets.ReadOnlyModelViewSet):
         except DjangoValidationError as exc:
             _raise_validation(exc)
         return Response(self.get_serializer(payment).data, status=status.HTTP_201_CREATED)
+
+
+    def update(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records are changed only through controlled workflow actions."})
+
+    def partial_update(self, request, *args, **kwargs):
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        raise ValidationError({"detail": "Purchasing records cannot be deleted; retain the audit and financial history."})
