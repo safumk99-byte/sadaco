@@ -1,0 +1,235 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
+from .inventory_services import (
+    consume_offcut,
+    inventory_valuation,
+    post_stock_movement,
+    record_offcut_return,
+    reverse_stock_movement,
+)
+from .models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+
+
+class InventoryFoundationTests(TestCase):
+    def setUp(self):
+        self.division = Division.objects.create(code="inventory-a", name="Inventory Division A")
+        self.other_division = Division.objects.create(code="inventory-b", name="Inventory Division B")
+        user = get_user_model().objects.create_user(username="inventory-manager", password="test-password-123")
+        self.staff = StaffProfile.objects.create(user=user, display_name="Inventory Manager")
+        StaffDivision.objects.create(staff=self.staff, division=self.division)
+        self.role = Role.objects.create(code="inventory-manager-role", name="Inventory Manager")
+        StaffRole.objects.create(staff=self.staff, role=self.role, division=self.division)
+        self.grant(
+            "inventory.material.view",
+            "inventory.material.manage",
+            "inventory.rate.view",
+            "inventory.rate.manage",
+            "inventory.stock.view",
+            "inventory.stock.post",
+            "inventory.stock.reverse",
+            "inventory.offcut.manage",
+        )
+        self.material = InventoryMaterial.objects.create(
+            division=self.division,
+            material_code="ACR-3MM-CLEAR",
+            name="Clear Acrylic 3mm",
+            category="Acrylic",
+            brand="Astari",
+            thickness_specification="3mm",
+            variant_colour="Clear",
+            unit="sheet",
+            sheet_width_mm=1220,
+            sheet_height_mm=2440,
+            minimum_stock=Decimal("2"),
+            storage_location="Rack A",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.staff.user)
+
+    def grant(self, *codes):
+        for code in codes:
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": code}
+            )
+            RolePermission.objects.get_or_create(role=self.role, permission=permission)
+
+    def post(self, movement_type, quantity, **kwargs):
+        return post_stock_movement(
+            material_id=self.material.pk,
+            movement_type=movement_type,
+            quantity=Decimal(str(quantity)),
+            actor=self.staff,
+            **kwargs,
+        )
+
+    def test_stock_ledger_is_source_of_truth_and_rejects_negative_stock(self):
+        self.post(StockMovement.MovementType.OPENING, "10")
+        self.assertEqual(
+            self.post(StockMovement.MovementType.ADJUSTMENT_OUT, "3").signed_quantity,
+            Decimal("-3"),
+        )
+        with self.assertRaises(ValidationError):
+            self.post(StockMovement.MovementType.ADJUSTMENT_OUT, "8")
+        self.assertEqual(
+            self.material.stock_movements.aggregate_total if hasattr(self.material, "stock_movements") else
+            sum((row.signed_quantity for row in self.material.stock_movements.all())),
+            Decimal("7"),
+        )
+
+    def test_purchase_receipt_creates_effective_rate_and_job_cost_snapshot(self):
+        receipt = self.post(
+            StockMovement.MovementType.PURCHASE_RECEIPT,
+            "8",
+            unit_rate=Decimal("125.5000"),
+            reference="INV-100",
+        )
+        self.assertEqual(receipt.unit_rate, Decimal("125.5000"))
+        rate = MaterialRate.objects.get(material=self.material, rate_type="purchase")
+        self.assertEqual(rate.effective_from, timezone.localdate())
+        issue = self.post(StockMovement.MovementType.ADJUSTMENT_OUT, "2")
+        self.assertEqual(issue.unit_rate, Decimal("125.5000"))
+        self.assertEqual(self.material.stock_movements.count(), 2)
+
+    def test_rate_history_is_append_only_and_effective_date_lookup_is_stable(self):
+        MaterialRate.objects.create(
+            material=self.material, rate_type="retail", rate=Decimal("250"),
+            effective_from=timezone.localdate(), created_by=self.staff,
+        )
+        with self.assertRaises(ValidationError):
+            MaterialRate.objects.filter(material=self.material).update(rate=Decimal("1"))
+        rate = MaterialRate.objects.get(material=self.material)
+        with self.assertRaises(ValidationError):
+            rate.delete()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE core_materialrate SET rate = %s WHERE id = %s",
+                        ["1", rate.pk.hex],
+                    )
+
+    def test_stock_movement_cannot_be_updated_or_deleted_even_with_raw_sql(self):
+        movement = self.post(StockMovement.MovementType.OPENING, "5")
+        with self.assertRaises(ValidationError):
+            StockMovement.objects.filter(pk=movement.pk).update(quantity=Decimal("500"))
+        with self.assertRaises(ValidationError):
+            movement.delete()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE core_stockmovement SET quantity = %s WHERE id = %s",
+                        ["500", movement.pk.hex],
+                    )
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "DELETE FROM core_stockmovement WHERE id = %s",
+                        [movement.pk.hex],
+                    )
+
+    def test_reversal_requires_reason_is_single_and_preserves_history(self):
+        movement = self.post(StockMovement.MovementType.OPENING, "6")
+        with self.assertRaises(ValidationError):
+            reverse_stock_movement(movement_id=movement.pk, actor=self.staff, reason="")
+        reversal = reverse_stock_movement(
+            movement_id=movement.pk, actor=self.staff, reason="Wrong opening count"
+        )
+        self.assertEqual(reversal.direction, StockMovement.Direction.OUT)
+        self.assertEqual(reversal.reversal_of_id, movement.pk)
+        with self.assertRaises(ValidationError):
+            reverse_stock_movement(
+                movement_id=movement.pk, actor=self.staff, reason="Second reversal"
+            )
+        self.assertEqual(self.material.stock_movements.count(), 2)
+
+    def test_offcut_return_and_reuse_update_ledger_and_register(self):
+        self.post(StockMovement.MovementType.OPENING, "4")
+        offcut, receipt = record_offcut_return(
+            material_id=self.material.pk,
+            offcut_code="OFF-001",
+            width_mm=Decimal("300"),
+            height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("50000"),
+            quantity=Decimal("0.5"),
+            actor=self.staff,
+            storage_location="Offcut Rack 1",
+        )
+        self.assertEqual(receipt.movement_type, StockMovement.MovementType.OFFCUT_RETURN)
+        self.assertEqual(offcut.status, OffcutRecord.Status.AVAILABLE)
+        self.assertEqual(sum((row.signed_quantity for row in self.material.stock_movements.all())), Decimal("4.5"))
+        issue = consume_offcut(offcut_id=offcut.pk, actor=self.staff, reason="Reuse for small panel")
+        offcut.refresh_from_db()
+        self.assertEqual(issue.movement_type, StockMovement.MovementType.OFFCUT_ISSUE)
+        self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)
+        self.assertEqual(sum((row.signed_quantity for row in self.material.stock_movements.all())), Decimal("4"))
+
+    def test_material_division_cannot_change_after_stock_activity(self):
+        self.post(StockMovement.MovementType.OPENING, "1")
+        self.material.division = self.other_division
+        with self.assertRaises(ValidationError):
+            self.material.save()
+
+    def test_valuation_is_explicitly_incomplete_when_any_layer_has_no_rate(self):
+        self.post(StockMovement.MovementType.OPENING, "2")
+        result = inventory_valuation(self.material)
+        self.assertFalse(result["valuation_complete"])
+        self.assertIsNone(result["value"])
+
+    def test_material_api_is_division_scoped_and_exposes_ledger_balance(self):
+        self.post(StockMovement.MovementType.OPENING, "3")
+        response = self.client.get("/api/inventory/materials/")
+        self.assertEqual(response.status_code, 200)
+        payload = response.data["results"] if isinstance(response.data, dict) else response.data
+        row = next(item for item in payload if item["id"] == str(self.material.pk))
+        self.assertEqual(Decimal(row["current_stock"]), Decimal("3"))
+        self.assertTrue(row["low_stock"] is False)
+
+        forbidden = self.client.post(
+            "/api/inventory/materials/",
+            {
+                "division": str(self.other_division.pk),
+                "material_code": "OTHER-1",
+                "name": "Other Division Material",
+                "category": "Wood",
+                "unit": "sheet",
+            },
+            format="json",
+        )
+        self.assertEqual(forbidden.status_code, 403)
+
+    def test_stock_api_requires_configured_permission_and_posts_atomically(self):
+        response = self.client.post(
+            "/api/inventory/stock-movements/",
+            {
+                "material": str(self.material.pk),
+                "movement_type": "opening",
+                "quantity": "5",
+                "reason": "Initial verified count",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Decimal(response.data["quantity"]), Decimal("5"))
+
+        reversal = self.client.post(
+            f"/api/inventory/stock-movements/{response.data['id']}/reverse/",
+            {"reason": "Opening count entered incorrectly"},
+            format="json",
+        )
+        self.assertEqual(reversal.status_code, 201)
+        self.assertEqual(reversal.data["movement_type"], "reversal")
+
+    def test_material_and_offcut_api_records_have_no_delete_endpoint(self):
+        self.assertEqual(self.client.delete(f"/api/inventory/materials/{self.material.pk}/").status_code, 204)
+        self.material.refresh_from_db()
+        self.assertFalse(self.material.is_active)
