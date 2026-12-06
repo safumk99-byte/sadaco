@@ -17,10 +17,13 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [costing,setCosting]=useState(null);
  const [costForm,setCostForm]=useState({record_type:"estimate",cost_type:"material",description:"",amount:"",source_reference:"",revision:1});
  const [machineRates,setMachineRates]=useState([]);
+ const [labourRates,setLabourRates]=useState([]);
+ const [labourRateForm,setLabourRateForm]=useState({division:"",staff:"",hourly_rate:"",effective_from:new Date().toISOString().slice(0,10),notes:""});
  const [machineOperations,setMachineOperations]=useState([]);
  const [machineForm,setMachineForm]=useState({job_card:"",operation_type:"laser_cutting",duration_minutes:"",area_sq_ft:"",material_name:"",thickness_specification:"",description:""});
  const [machineDivision,setMachineDivision]=useState("");
  const canRecordMachine=user.is_founder||(user.permissions||[]).includes("production.machine.record");
+ const canConfigureLabour=user.is_founder;
  const load=useCallback(async()=>{
   setLoading(true);onError("");
   try{
@@ -47,6 +50,7 @@ export default function ProductionWorkspace({user,options,onError}) {
   setMachineOperations(opsResult.status==="fulfilled"?rows(opsResult.value):[]);
  },[canRecordMachine]);
  useEffect(()=>{loadMachineData();},[loadMachineData]);
+ useEffect(()=>{if(canConfigureLabour)api.get("/finance/job-labour-rates/").then(data=>setLabourRates(rows(data))).catch(e=>onError(e.message));},[canConfigureLabour,onError]);
  useEffect(()=>{if(!machineDivision&&options.divisions?.length)setMachineDivision(options.divisions[0].id);},[machineDivision,options.divisions]);
  const visible=useMemo(()=>jobs.filter(j=>!search||[j.job_number,j.status,j.department_name].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase()))),[jobs,search]);
  const approvedRevisions=revisions.filter(r=>r.status==="approved"&&r.locked_at);
@@ -113,6 +117,11 @@ export default function ProductionWorkspace({user,options,onError}) {
   try{await api.post("/work-time/start/",{job_card:selected.id,production_stage:timerForm.production_stage||null,work_description:timerForm.work_description});await load();}
   catch(e){onError(e.message);}
  }
+ async function saveLabourRate(e){
+  e.preventDefault();
+  try{await api.post("/finance/job-labour-rates/",{...labourRateForm,staff:labourRateForm.staff||null});const data=await api.get("/finance/job-labour-rates/");setLabourRates(rows(data));setLabourRateForm(v=>({...v,staff:"",hourly_rate:"",notes:""}));}
+  catch(e){onError(e.message);}
+ }
  async function seedMachineRates(){
   if(!machineDivision)return;
   try{const result=await api.post("/production/machine-rates/seed-supplied/",{division:machineDivision});onError("");await loadMachineData();window.alert(`Machine rates loaded: ${result.created_rates} new, ${result.existing_rates} already present.`);}
@@ -136,6 +145,18 @@ export default function ProductionWorkspace({user,options,onError}) {
  const activeTimer=timers.find(t=>!t.ended_at);
  return <div className="operations-workspace">
   <div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder="Search job cards" value={search} onChange={e=>setSearch(e.target.value)}/></div>{(user.is_founder||(user.permissions||[]).includes("production.jobcard.create"))&&<button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Create job card</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+  {canConfigureLabour&&<div className="panel create-form">
+   <div className="panel-head"><div><h3>Labour rate configuration</h3><p className="muted">Founder-managed effective-dated hourly cost rates. Employee-specific rates override the division default.</p></div></div>
+   <form className="form-grid" onSubmit={saveLabourRate}>
+    <label>Division<select required value={labourRateForm.division} onChange={e=>setLabourRateForm(v=>({...v,division:e.target.value,staff:""}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    <label>Employee (optional)<select value={labourRateForm.staff} onChange={e=>setLabourRateForm(v=>({...v,staff:e.target.value}))}><option value="">Division default</option>{staff(labourRateForm.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+    <label>Hourly rate (INR)<input required type="number" min="0" step="0.0001" value={labourRateForm.hourly_rate} onChange={e=>setLabourRateForm(v=>({...v,hourly_rate:e.target.value}))}/></label>
+    <label>Effective from<input required type="date" value={labourRateForm.effective_from} onChange={e=>setLabourRateForm(v=>({...v,effective_from:e.target.value}))}/></label>
+    <label>Notes<input value={labourRateForm.notes} onChange={e=>setLabourRateForm(v=>({...v,notes:e.target.value}))}/></label>
+    <button className="primary">Add labour rate</button>
+   </form>
+   <div className="table-scroll"><table><thead><tr><th>Division</th><th>Employee</th><th>Hourly rate</th><th>Effective from</th></tr></thead><tbody>{labourRates.map(r=><tr key={r.id}><td>{r.division_name}</td><td>{r.staff_name||"Division default"}</td><td>₹{r.hourly_rate}</td><td>{r.effective_from}</td></tr>)}</tbody></table></div>
+  </div>}
   {canRecordMachine&&<div className="panel create-form">
    <div className="panel-head"><div><h3>Laser & CNC operations</h3><p className="muted">Record actual machine minutes or CNC processed area against a production job. Rates are captured with each operation.</p></div></div>
    {user.is_founder&&<div className="form-grid"><label>Rate division<select value={machineDivision} onChange={e=>setMachineDivision(e.target.value)}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><button type="button" className="secondary" onClick={seedMachineRates} disabled={!machineDivision}>Load supplied laser/CNC rates</button></div>}
