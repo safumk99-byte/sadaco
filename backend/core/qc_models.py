@@ -87,8 +87,6 @@ class QCInspection(UUIDModel):
                     break
         if not isinstance(self.defects, list):
             errors["defects"] = "Defects must be a list."
-        if self.evidence_file_id and self.evidence_file.context_type not in {"qc_inspection", "production_stage", "job_card"}:
-            errors["evidence_file"] = "Evidence file must be uploaded for QC, production stage or job card."
         if self.reinspection_of_id:
             previous = self.reinspection_of
             if previous.job_card_id != self.job_card_id:
