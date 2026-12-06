@@ -196,6 +196,9 @@ def post_goods_receipt(*, receipt_id, actor):
             post_stock_movement(material_id=line.purchase_order_line.material_id,
                 movement_type="purchase_receipt", quantity=line.accepted_quantity, actor=actor,
                 movement_date=receipt.received_date, unit_rate=line.purchase_order_line.unit_rate,
+                purchase_order_line_id=line.purchase_order_line_id,
+                supplier_invoice_id=receipt.supplier_invoice_id,
+                goods_receipt_note_id=receipt.pk,
                 reference=receipt.supplier_invoice.invoice_number,
                 reason=f"GRN {receipt.grn_number}; PO {order.purchase_order_number}")
     receipt.status, receipt.posted_by, receipt.posted_at = GoodsReceiptNote.Status.POSTED, actor, timezone.now()
