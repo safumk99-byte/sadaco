@@ -27,6 +27,7 @@ from .qc_models import QCInspection
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
 from .job_costing_models import JobLabourRate, JobCostAdjustment
+from .job_costing_services import calculate_job_cost
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
     ProductionStageAssignmentSerializer, ProductionStageSerializer,
@@ -166,60 +167,31 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 "source_reference": entry.source_reference},
             )
 
-        movement_types = [
-            StockMovement.MovementType.JOB_ISSUE, StockMovement.MovementType.RETURN,
-            StockMovement.MovementType.OFFCUT_RETURN, StockMovement.MovementType.OFFCUT_ISSUE,
-            StockMovement.MovementType.WASTAGE, StockMovement.MovementType.REVERSAL,
-        ]
-        movements = list(StockMovement.objects.filter(job_card=job, movement_type__in=movement_types))
-        material_cost = Decimal("0")
-        missing_material_rates = []
-        for movement in movements:
-            if movement.unit_rate is None:
-                missing_material_rates.append(str(movement.pk))
-                continue
-            value = movement.quantity * movement.unit_rate
-            material_cost += value if movement.direction == StockMovement.Direction.OUT else -value
-
-        machine_rows = list(MachineOperation.objects.filter(job_card=job))
-        machine_cost = sum((row.total_cost for row in machine_rows), Decimal("0"))
-        work_rows = list(WorkTimeEntry.objects.filter(job_card=job, ended_at__isnull=False))
-        open_timers = WorkTimeEntry.objects.filter(job_card=job, ended_at__isnull=True).count()
-        labour_hours = sum((Decimal(str(row.duration_seconds or 0)) / Decimal("3600") for row in work_rows), Decimal("0"))
-        labour_cost = Decimal("0")
-        missing_labour_rates = []
-        for row in work_rows:
-            if row.labour_cost_snapshot is None:
-                missing_labour_rates.append(str(row.pk))
-            else:
-                labour_cost += row.labour_cost_snapshot
-
-        adjustment_rows = list(JobCostAdjustment.objects.filter(job_card=job).select_related("created_by"))
-        adjustment_total = sum((row.amount for row in adjustment_rows), Decimal("0"))
-        complete = not missing_material_rates and not missing_labour_rates and open_timers == 0
-        known_total = material_cost + machine_cost + labour_cost + adjustment_total
+        summary = calculate_job_cost(job)
+        adjustment_rows = summary["adjustments"]
         return Response({
             "job_card_id": str(job.pk), "job_number": job.job_number,
             "division_id": str(job.division_id), "currency": "INR",
-            "material": {"cost": str(material_cost), "movement_count": len(movements),
-                         "missing_rate_movement_ids": missing_material_rates},
-            "machine": {"cost": str(machine_cost), "operation_count": len(machine_rows)},
-            "labour": {"cost": str(labour_cost) if not missing_labour_rates else None,
-                       "hours": str(labour_hours), "entry_count": len(work_rows),
-                       "open_timers": open_timers, "missing_rate_entry_ids": missing_labour_rates},
-            "additional": {"cost": str(adjustment_total), "entries": [
+            "material": {"cost": str(summary["material_cost"]), "movement_count": summary["movement_count"],
+                         "missing_rate_count": summary["missing_material_rate_count"]},
+            "machine": {"cost": str(summary["machine_cost"]), "operation_count": summary["machine_operation_count"]},
+            "labour": {"cost": str(summary["labour_cost"]) if summary["labour_cost"] is not None else None,
+                       "hours": str(summary["labour_hours"]), "entry_count": summary["work_time_entry_count"],
+                       "open_timers": summary["open_timers"],
+                       "missing_rate_count": summary["missing_labour_rate_count"]},
+            "additional": {"cost": str(summary["additional_cost"]), "entries": [
                 {"id": str(row.pk), "cost_type": row.cost_type, "description": row.description,
                  "amount": str(row.amount), "source_reference": row.source_reference,
                  "created_by": row.created_by.display_name, "created_at": row.created_at.isoformat()}
                 for row in adjustment_rows
             ]},
-            "known_cost_subtotal": str(known_total),
-            "actual_cost": str(known_total) if complete else None,
-            "cost_status": "complete" if complete else "incomplete",
+            "known_cost_subtotal": str(summary["known_cost_subtotal"]),
+            "actual_cost": str(summary["actual_cost"]) if summary["actual_cost"] is not None else None,
+            "cost_status": "complete" if summary["complete"] else "incomplete",
             "incomplete_reasons": [
-                *([ "Material movements are missing captured unit rates." ] if missing_material_rates else []),
-                *([ "Work-time entries are missing configured labour-rate snapshots." ] if missing_labour_rates else []),
-                *([ "One or more employee timers are still running." ] if open_timers else []),
+                *([ "Material movements are missing captured unit rates." ] if summary["missing_material_rate_count"] else []),
+                *([ "Work-time entries are missing configured labour-rate snapshots." ] if summary["missing_labour_rate_count"] else []),
+                *([ "One or more employee timers are still running." ] if summary["open_timers"] else []),
             ],
             "revenue_allocation": "not_allocated",
             "note": "Order revenue is not assigned to an individual job when an order may contain multiple job cards.",
