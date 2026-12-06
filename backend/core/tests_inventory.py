@@ -79,7 +79,6 @@ class InventoryFoundationTests(TestCase):
         with self.assertRaises(ValidationError):
             self.post(StockMovement.MovementType.ADJUSTMENT_OUT, "8")
         self.assertEqual(
-            self.material.stock_movements.aggregate_total if hasattr(self.material, "stock_movements") else
             sum((row.signed_quantity for row in self.material.stock_movements.all())),
             Decimal("7"),
         )
