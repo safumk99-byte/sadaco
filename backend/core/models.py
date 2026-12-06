@@ -1407,4 +1407,4 @@ from .finance_models import ExpenseRecord, ExpenseApproval  # noqa: E402,F401
 
 
 # Phase 2 job-costing rate history.
-from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate  # noqa: E402,F401
+from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure  # noqa: E402,F401
