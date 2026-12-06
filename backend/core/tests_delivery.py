@@ -62,7 +62,7 @@ class DeliveryWorkflowTests(TestCase):
             actor=self.manager,customer_confirmation="Installation accepted.")
         self.assertEqual(delivery.status,DeliveryJob.Status.INSTALLATION_COMPLETED)
         self.assertIsNotNone(delivery.installation_completed_at)
-        self.assertEqual(delivery.events.count(),5)
+        self.assertEqual(delivery.events.count(),6)
 
     def test_delivery_transition_cannot_skip_schedule_or_dispatch(self):
         self.clear_qc_and_packing()
