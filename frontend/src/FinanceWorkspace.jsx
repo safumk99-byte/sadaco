@@ -47,7 +47,7 @@ export default function FinanceWorkspace({options,can,onError}){
     <div className="toolbar">
       <span className="muted">{loading?"Loading finance records…":"Division-scoped cashbook and expense register"}</span>
       <span className="spacer"/>
-      {can("finance.expense.manage")&&<button className="primary" onClick={()=>setShowForm(v=>!v)}>{showForm?"Close":"＋ Record expense"}</button>}
+      {can("finance.expense.record")&&<button className="primary" onClick={()=>setShowForm(v=>!v)}>{showForm?"Close":"＋ Record expense"}</button>}
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
     <div className="form-grid panel">
