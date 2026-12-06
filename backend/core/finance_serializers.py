@@ -33,6 +33,7 @@ class ExpenseApprovalReadSerializer(serializers.ModelSerializer):
 
 class ExpenseReadSerializer(serializers.ModelSerializer):
     approval_status = serializers.CharField(read_only=True)
+    approval_status = serializers.CharField(read_only=True)
     approvals = ExpenseApprovalReadSerializer(many=True,read_only=True)
     division_name = serializers.CharField(source="division.name",read_only=True)
     supplier_name = serializers.CharField(source="supplier.name",read_only=True,allow_null=True)
@@ -43,7 +44,7 @@ class ExpenseReadSerializer(serializers.ModelSerializer):
         model = ExpenseRecord
         fields = ["id","division","division_name","expense_date","category","description","amount","approval_required","approval_status","approvals",
             "payment_method","reference","supplier","supplier_name","sales_order","order_number",
-            "created_by","created_by_name","created_at","notes"]
+            "created_by","created_by_name","created_at","notes","approval_required","approval_status"]
         read_only_fields = fields
 
 
