@@ -23,7 +23,7 @@ export default function FinanceWorkspace({options,can,onError}){
       const [book,expenseData,supplierData,orderData]=await Promise.all([
         api.get("/finance/cashbook/"+(query?"?"+query:"")),
         api.get("/finance/expenses/"+(query?"?"+query:"")),
-        api.get("/purchasing/suppliers/"),api.get("/sales-orders/")
+        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[])
       ]);
       setCashbook(book);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));
     }catch(error){onError(error.message);}
