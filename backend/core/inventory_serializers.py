@@ -105,7 +105,6 @@ class StockMovementCreateSerializer(serializers.Serializer):
     material = serializers.PrimaryKeyRelatedField(queryset=InventoryMaterial.objects.filter(is_active=True))
     movement_type = serializers.ChoiceField(choices=[
         StockMovement.MovementType.OPENING,
-        StockMovement.MovementType.PURCHASE_RECEIPT,
         StockMovement.MovementType.JOB_ISSUE,
         StockMovement.MovementType.RETURN,
         StockMovement.MovementType.WASTAGE,
