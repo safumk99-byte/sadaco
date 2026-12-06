@@ -65,6 +65,9 @@ class JobCardViewSet(viewsets.ModelViewSet):
             "production.jobcard.view", "production.qc.inspect", "production.machine.record",
         ):
             scoped = permission_scope_division_ids(profile, permission_code)
+            if scoped is None:
+                manager_divisions = set(JobCard.objects.values_list("division_id", flat=True))
+                break
             if scoped:
                 manager_divisions.update(scoped)
         assigned_ids = ProductionStage.objects.filter(
