@@ -1362,3 +1362,7 @@ from .purchasing_models import (  # noqa: E402,F401
 
 # Phase 2 machine operation and rate history models.
 from .machine_models import MachineRate, MachineOperation  # noqa: E402,F401
+
+
+# Phase 2 quality-control inspection history.
+from .qc_models import QCInspection  # noqa: E402,F401
