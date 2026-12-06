@@ -26,7 +26,7 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
             return ExpenseRecord.objects.none()
         ids = permission_scope_division_ids(profile,"finance.cashbook.view")
         if ids == []:
-            ids = permission_scope_division_ids(profile,"finance.expense.manage")
+            ids = permission_scope_division_ids(profile,"finance.expense.record")
         queryset = ExpenseRecord.objects.select_related("division","supplier","sales_order","created_by")
         if ids is not None:
             queryset = queryset.filter(division_id__in=ids)
@@ -44,7 +44,7 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def create(self,request,*args,**kwargs):
         profile = active_staff_profile(request.user)
-        if not is_founder(profile) and not permission_scope_division_ids(profile,"finance.expense.manage"):
+        if not is_founder(profile) and not permission_scope_division_ids(profile,"finance.expense.record"):
             raise ValidationError({"permission":"Expense recording permission is not configured for your role."})
         serializer = ExpenseCreateSerializer(
             data=request.data,context={"request":request,"profile":profile,"is_founder":is_founder(profile)}
@@ -52,7 +52,7 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         division = data["division"]
-        if not (is_founder(profile) or division.pk in permission_scope_division_ids(profile,"finance.expense.manage")):
+        if not (is_founder(profile) or division.pk in permission_scope_division_ids(profile,"finance.expense.record")):
             raise ValidationError({"division":"You cannot record expenses for this division."})
         try:
             expense = ExpenseRecord.objects.create(created_by=profile,**data)
@@ -82,7 +82,7 @@ class CashbookView(APIView):
         profile = active_staff_profile(request.user)
         ids = permission_scope_division_ids(profile,"finance.cashbook.view")
         if ids == []:
-            ids = permission_scope_division_ids(profile,"finance.expense.manage")
+            ids = permission_scope_division_ids(profile,"finance.expense.record")
         if ids == []:
             raise ValidationError({"permission":"Cashbook access is not configured for your role."})
         payments = PaymentRecord.objects.select_related("sales_order","sales_order__division","recorded_by")
