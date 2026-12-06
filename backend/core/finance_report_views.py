@@ -6,7 +6,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .finance_models import ExpenseRecord
-from .models import Division, PaymentRecord, SalesOrder
+from .models import Division, JobCard, PaymentRecord, SalesOrder
+from .job_costing_services import calculate_job_cost
 from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
 from .purchasing_models import SupplierInvoice, SupplierPayment
 
@@ -65,6 +66,19 @@ class FinanceReportsView(APIView):
         for invoice in invoices:
             supplier_payables += invoice.total_amount - sum((payment.amount for payment in invoice.payments.all()),Decimal("0"))
 
+        order_ids = set(orders.values_list("pk", flat=True))
+        job_cards = list(JobCard.objects.filter(sales_order_id__in=order_ids).select_related("sales_order", "division"))
+        job_cost_rows = [(job, calculate_job_cost(job)) for job in job_cards]
+        covered_order_ids = {job.sales_order_id for job, _ in job_cost_rows}
+        job_cost_complete = bool(order_ids) and covered_order_ids == order_ids and all(
+            result["complete"] for _, result in job_cost_rows
+        )
+        job_cost_total = sum(
+            (result["actual_cost"] for _, result in job_cost_rows),
+            Decimal("0"),
+        ) if job_cost_complete else None
+        gross_profit = sales_total - job_cost_total if job_cost_total is not None else None
+
         division_rows=[]
         divisions=Division.objects.filter(pk__in=ids) if ids is not None else Division.objects.all()
         if division:
@@ -86,9 +100,16 @@ class FinanceReportsView(APIView):
             "operating_expenses":str(expenses_total),
             "supplier_payments":str(supplier_payments_total),
             "net_cash_movement":str(receipts_total-expenses_total-supplier_payments_total),
-            "gross_profit":None,
+            "job_cost_total":str(job_cost_total) if job_cost_total is not None else None,
+            "job_cost_coverage":{
+                "orders":len(order_ids),
+                "orders_with_job_cards":len(covered_order_ids),
+                "job_cards":len(job_cost_rows),
+                "jobs_with_complete_costs":sum(1 for _, result in job_cost_rows if result["complete"]),
+            },
+            "gross_profit":str(gross_profit) if gross_profit is not None else None,
             "net_profit":None,
-            "profit_status":"pending_job_costing_integration",
-            "profit_note":"Gross and net profit are not calculated until material, labour, machine, finishing, packing and delivery job costs are fully integrated. This avoids reporting an incomplete profit figure as final.",
+            "profit_status":"gross_profit_ready_net_profit_pending" if gross_profit is not None else "pending_job_costing_integration",
+            "profit_note":"Gross profit is reported only when every in-period order has job cards and every job has complete material, labour, machine and additional cost capture. Net profit remains pending until all overhead and operating-cost allocations are verified; salary is not double-counted."
             "division_summary":division_rows,
         })
