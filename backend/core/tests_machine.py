@@ -52,13 +52,16 @@ class MachineOperationTests(TestCase):
         )
         cnc = record_machine_operation(
             job_card_id=self.job.pk, operation_type=MachineOperation.OperationType.CNC,
-            area_sq_ft=Decimal("5"), actor=self.manager, performed_by=self.manager,
+            area_sq_ft=Decimal("5"), material_name="Multy Wood", thickness_specification="8 mm",
+            actor=self.manager, performed_by=self.manager,
         )
         self.assertEqual(cutting.total_cost, Decimal("300.0000"))
         self.assertEqual(engraving.total_cost, Decimal("250.0000"))
-        self.assertEqual(cnc.total_cost, Decimal("250.0000"))
+        self.assertEqual(cnc.total_cost, Decimal("300.0000"))
         self.assertEqual(cutting.rate_unit_snapshot, "minute")
         self.assertEqual(cnc.rate_unit_snapshot, "sq_ft")
+        self.assertEqual(cnc.rate_snapshot, Decimal("60"))
+        self.assertEqual(cnc.total_cost, Decimal("300.0000"))
 
     def test_machine_operation_requires_configured_effective_rate(self):
         with self.assertRaises(ValidationError):
