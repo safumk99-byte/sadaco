@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
@@ -8,7 +9,7 @@ from .machine_models import MachineOperation, MachineRate
 from .machine_serializers import (
     MachineOperationCreateSerializer, MachineOperationReadSerializer, MachineRateReadSerializer,
 )
-from .machine_services import record_machine_operation
+from .machine_services import record_machine_operation, seed_supplied_machine_rates
 from .models import AuditEvent
 from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
 
@@ -25,6 +26,24 @@ def _machine_scope(queryset, profile):
 class MachineRateViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = MachineRateReadSerializer
+
+    @action(detail=False, methods=["post"], url_path="seed-supplied")
+    @transaction.atomic
+    def seed_supplied(self, request):
+        profile = active_staff_profile(request.user)
+        if not is_founder(profile):
+            raise PermissionDenied("Only the Founder can load supplied machine rates.")
+        division_id = request.data.get("division")
+        if not division_id:
+            raise ValidationError({"division": "Select a division."})
+        try:
+            result = seed_supplied_machine_rates(division_id=division_id, actor=profile)
+        except DjangoValidationError as exc:
+            detail = getattr(exc, "message_dict", None)
+            if detail is None:
+                detail = getattr(exc, "messages", [str(exc)])
+            raise ValidationError(detail)
+        return Response(result, status=status.HTTP_200_OK)
 
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
