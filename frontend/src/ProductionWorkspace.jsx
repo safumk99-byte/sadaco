@@ -80,6 +80,13 @@ export default function ProductionWorkspace({user,options,onError}) {
   try{const data=await api.get(`/job-cards/${selected.id}/costing/`);setCosting(data);setCostForm(v=>({...v,revision:data.estimate_revision||1}));}
   catch(e){onError(e.message);}
  }
+ async function closeJobCosts(){
+  if(!selected)return;
+  if(!window.confirm("Confirm that all actual costs for this job have been reviewed and recorded?"))return;
+  setSaving(true);
+  try{await api.post(`/job-cards/${selected.id}/costing/`,{record_type:"close",notes:"Actual job costs reviewed and closed."});await loadCosting();}
+  catch(e){onError(e.message);}finally{setSaving(false);}
+ }
  async function recordJobCost(e){
   e.preventDefault();if(!selected)return;setSaving(true);
   try{await api.post(`/job-cards/${selected.id}/costing/`,{...costForm,amount:costForm.amount,revision:Number(costForm.revision)});setCostForm(v=>({...v,description:"",amount:"",source_reference:""}));await loadCosting();}
@@ -210,6 +217,7 @@ export default function ProductionWorkspace({user,options,onError}) {
     </tbody></table></div>
     <div className="revision-row"><span>Material: ₹{costing.material.cost} · {costing.material.movement_count} movements · Missing rates: {costing.material.missing_rate_count}</span><span>Machine: ₹{costing.machine.cost} · {costing.machine.operation_count} operations</span></div>
     <div className="revision-row"><span>Labour: {costing.labour.cost===null?"Incomplete":`₹${costing.labour.cost}`} · {costing.labour.hours} hours</span><span>Open timers: {costing.labour.open_timers} · Missing rates: {costing.labour.missing_rate_count}</span></div>
+    {costing.closure?.closed?<p className="muted">Cost review closed by {costing.closure.closed_by} · {when(costing.closure.closed_at)}{costing.closure.notes?` · ${costing.closure.notes}`:""}</p>:<div className="form-actions"><span className="muted">After verifying all actual costs, close the costing review to finalize this job.</span><button type="button" className="primary" onClick={closeJobCosts} disabled={saving||costing.material.missing_rate_count>0||costing.labour.missing_rate_count>0||costing.labour.open_timers>0}>Confirm actual costs reviewed</button></div>}
     {costing.incomplete_reasons?.map(reason=><p className="muted" key={reason}>{reason}</p>)}
    </>}
    {(user.is_founder||(user.permissions||[]).includes("finance.expense.record"))&&<form className="form-grid" onSubmit={recordJobCost}>
