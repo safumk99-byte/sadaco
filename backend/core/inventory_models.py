@@ -130,6 +130,7 @@ class OffcutRecord(UUIDModel, TimeStampedModel):
     height_mm = models.DecimalField(max_digits=12, decimal_places=3)
     usable_area_sq_mm = models.DecimalField(max_digits=16, decimal_places=3)
     quantity = models.DecimalField(max_digits=14, decimal_places=3, default=1)
+    unit_rate_snapshot = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
     storage_location = models.CharField(max_length=180, blank=True)
     source_job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, null=True, blank=True, related_name="returned_offcuts")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.AVAILABLE)
