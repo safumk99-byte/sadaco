@@ -1404,4 +1404,7 @@ from .delivery_models import DeliveryJob, DeliveryEvent  # noqa: E402,F401
 
 # Phase 2 cashbook and operating expense records.
 from .finance_models import ExpenseRecord, ExpenseApproval  # noqa: E402,F401
-\n\n# Phase 2 job-costing rate history.\nfrom .job_costing_models import JobLabourRate, JobCostAdjustment  # noqa: E402,F401\n
+
+
+# Phase 2 job-costing rate history.
+from .job_costing_models import JobLabourRate, JobCostAdjustment  # noqa: E402,F401
