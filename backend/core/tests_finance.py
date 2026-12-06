@@ -67,15 +67,15 @@ class FinanceCashbookTests(TestCase):
             payment_method=ExpenseRecord.PaymentMethod.CASH)
         response=self.client.get("/api/finance/cashbook/")
         self.assertEqual(response.status_code,200,response.data)
-        self.assertEqual(response.data["expenses_total"],"1500.00")
+        self.assertEqual(Decimal(response.data["expenses_total"]),Decimal("1500.00"))
         self.assertEqual(response.data["expense_count"],2)
         self.assertEqual(len(response.data["entries"]),2)
-        self.assertEqual(response.data["receipts_total"],"0.00")
+        self.assertEqual(Decimal(response.data["receipts_total"]),Decimal("0.00"))
 
     def test_cashbook_date_filter(self):
         self.make_expense(expense_date="2026-12-05")
         self.make_expense(expense_date="2026-12-06",amount=Decimal("300.00"))
         response=self.client.get("/api/finance/cashbook/?date_from=2026-12-06&date_to=2026-12-06")
         self.assertEqual(response.status_code,200,response.data)
-        self.assertEqual(response.data["expenses_total"],"300.00")
+        self.assertEqual(Decimal(response.data["expenses_total"]),Decimal("300.00"))
         self.assertEqual(response.data["expense_count"],1)
