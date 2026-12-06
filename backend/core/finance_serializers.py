@@ -12,10 +12,7 @@ class ExpenseCreateSerializer(serializers.ModelSerializer):
         extra_kwargs = {"expense_date":{"required":False}}
 
     def validate(self, attrs):
-        profile = self.context["profile"]
         division = attrs["division"]
-        if not (profile.divisions.filter(pk=division.pk).exists() or self.context.get("is_founder")):
-            raise serializers.ValidationError({"division":"You do not have access to this division."})
         supplier = attrs.get("supplier")
         if supplier and supplier.division_id != division.pk:
             raise serializers.ValidationError({"supplier":"Supplier must belong to the selected division."})
