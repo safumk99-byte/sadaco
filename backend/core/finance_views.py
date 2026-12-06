@@ -6,7 +6,6 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -91,28 +90,6 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
             raise ValidationError(detail)
         expense.refresh_from_db()
         return Response(self.get_serializer(expense).data)
-
-    @action(detail=True,methods=["post"],url_path="decision")
-    @transaction.atomic
-    def decision(self,request,pk=None):
-        profile=active_staff_profile(request.user)
-        if not is_founder(profile):
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("Only Founder may approve or reject expenses.")
-        expense=self.get_object()
-        if not expense.approval_required or expense.approval_status != "pending":
-            raise ValidationError({"approval":"Only pending expenses can receive a Founder decision."})
-        decision=str(request.data.get("decision","")).strip()
-        reason=str(request.data.get("reason","")).strip()
-        if decision not in ExpenseApproval.Decision.values:
-            raise ValidationError({"decision":"Choose approve or reject."})
-        if not reason:
-            raise ValidationError({"reason":"A reason is required for the decision."})
-        approval=ExpenseApproval.objects.create(expense=expense,decision=decision,actor=profile,reason=reason)
-        AuditEvent.objects.create(actor=profile,entity_type="ExpenseRecord",entity_id=expense.pk,
-            action="expense_"+decision, before_data={"approval_status":"pending"},
-            after_data={"approval_status":decision,"approval_id":str(approval.pk),"reason":reason})
-        return Response(self.get_serializer(expense).data,status=status.HTTP_200_OK)
 
     def update(self,request,*args,**kwargs):
         raise ValidationError({"detail":"Expense records are immutable; record a correcting entry instead."})
