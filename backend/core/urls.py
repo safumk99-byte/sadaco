@@ -9,6 +9,7 @@ from .dashboard_views import FounderDashboardView
 from .founder_config_views import FounderConfigurationView
 from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
+from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, OffcutRecordViewSet, StockMovementViewSet
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -25,6 +26,10 @@ router.register("staff-tasks", StaffTaskViewSet, basename="staff-task")
 router.register("quotations", QuotationViewSet, basename="quotation")
 router.register("quotation-items", QuotationItemViewSet, basename="quotation-item")
 router.register("sales-orders", SalesOrderViewSet, basename="sales-order")
+router.register("inventory/materials", InventoryMaterialViewSet, basename="inventory-material")
+router.register("inventory/rates", MaterialRateViewSet, basename="inventory-rate")
+router.register("inventory/stock-movements", StockMovementViewSet, basename="stock-movement")
+router.register("inventory/offcuts", OffcutRecordViewSet, basename="inventory-offcut")
 
 urlpatterns = [
     path("auth/csrf/", csrf_token, name="auth-csrf"),
