@@ -110,3 +110,23 @@ class QCInspectionTests(TestCase):
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
                 actor=self.outsider,
             )
+
+
+    def test_packing_delivery_completion_is_blocked_until_qc_passes(self):
+        packing = self.job.stages.get(stage_code="packing-installation")
+        response = self.client.post(
+            f"/api/production-stages/{packing.pk}/progress/",
+            {"status": "completed", "note": "Attempt before QC"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+            actor=self.manager, remarks="All QC checks passed.",
+        )
+        response = self.client.post(
+            f"/api/production-stages/{packing.pk}/progress/",
+            {"status": "completed", "note": "Packing released after QC pass"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
