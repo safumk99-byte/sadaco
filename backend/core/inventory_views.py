@@ -1,0 +1,368 @@
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.db.models import Case, DecimalField, Exists, F, OuterRef, Q, Subquery, Sum, Value, When
+from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
+
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
+from .inventory_serializers import (
+    InventoryMaterialSerializer,
+    MaterialRateSerializer,
+    OffcutCreateSerializer,
+    OffcutRecordSerializer,
+    StockMovementCreateSerializer,
+    StockMovementReadSerializer,
+)
+from .inventory_services import (
+    consume_offcut,
+    post_stock_movement,
+    record_offcut_return,
+    reverse_stock_movement,
+)
+from .models import AuditEvent
+from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder, permission_scope_division_ids
+
+
+def _scope_queryset(queryset, profile, permission_code, field="division_id"):
+    division_ids = permission_scope_division_ids(profile, permission_code)
+    if division_ids is None:
+        return queryset
+    if not division_ids:
+        return queryset.none()
+    return queryset.filter(**{f"{field}__in": division_ids})
+
+
+def _api_validation_error(exc):
+    detail = getattr(exc, "message_dict", None)
+    if detail is None:
+        detail = getattr(exc, "messages", [str(exc)])
+    raise ValidationError(detail)
+
+
+class InventoryMaterialViewSet(viewsets.ModelViewSet):
+    serializer_class = InventoryMaterialSerializer
+    permission_classes = [IsActiveStaff]
+
+    permission_codes = {
+        "list": "inventory.material.view",
+        "retrieve": "inventory.material.view",
+        "create": "inventory.material.manage",
+        "update": "inventory.material.manage",
+        "partial_update": "inventory.material.manage",
+        "destroy": "inventory.material.manage",
+    }
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return InventoryMaterial.objects.none()
+        queryset = InventoryMaterial.objects.select_related("division").annotate(
+            ledger_balance=Coalesce(
+                Sum(Case(
+                    When(stock_movements__direction=StockMovement.Direction.IN, then=F("stock_movements__quantity")),
+                    default=-F("stock_movements__quantity"),
+                    output_field=DecimalField(max_digits=18, decimal_places=3),
+                )),
+                Value(Decimal("0")),
+                output_field=DecimalField(max_digits=18, decimal_places=3),
+            ),
+            ledger_value=Coalesce(
+                Sum(Case(
+                    When(
+                        stock_movements__direction=StockMovement.Direction.IN,
+                        stock_movements__unit_rate__isnull=False,
+                        then=F("stock_movements__quantity") * F("stock_movements__unit_rate"),
+                    ),
+                    When(
+                        stock_movements__direction=StockMovement.Direction.OUT,
+                        stock_movements__unit_rate__isnull=False,
+                        then=-(F("stock_movements__quantity") * F("stock_movements__unit_rate")),
+                    ),
+                    default=Value(Decimal("0")),
+                    output_field=DecimalField(max_digits=24, decimal_places=4),
+                )),
+                Value(Decimal("0")),
+                output_field=DecimalField(max_digits=24, decimal_places=4),
+            ),
+            has_unpriced_movements=Exists(
+                StockMovement.objects.filter(material_id=OuterRef("pk"), unit_rate__isnull=True)
+            ),
+            effective_purchase_rate=Subquery(
+                MaterialRate.objects.filter(
+                    material_id=OuterRef("pk"),
+                    rate_type=MaterialRate.RateType.PURCHASE,
+                    effective_from__lte=timezone.localdate(),
+                ).order_by("-effective_from", "-created_at").values("rate")[:1]
+            ),
+            effective_retail_rate=Subquery(
+                MaterialRate.objects.filter(
+                    material_id=OuterRef("pk"),
+                    rate_type=MaterialRate.RateType.RETAIL,
+                    effective_from__lte=timezone.localdate(),
+                ).order_by("-effective_from", "-created_at").values("rate")[:1]
+            ),
+        )
+        queryset = _scope_queryset(queryset, profile, self.permission_codes.get(self.action, "inventory.material.view"))
+        params = self.request.query_params
+        for key, field in (
+            ("division", "division_id"), ("category", "category"),
+            ("is_active", "is_active"),
+        ):
+            if params.get(key) not in (None, ""):
+                queryset = queryset.filter(**{field: params.get(key)})
+        if params.get("low_stock") == "true":
+            queryset = queryset.filter(minimum_stock__isnull=False, ledger_balance__lte=F("minimum_stock"))
+        search = params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(material_code__icontains=search)
+                | Q(name__icontains=search)
+                | Q(category__icontains=search)
+                | Q(brand__icontains=search)
+                | Q(thickness_specification__icontains=search)
+                | Q(variant_colour__icontains=search)
+            )
+        return queryset.distinct()
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        profile = active_staff_profile(self.request.user)
+        division = serializer.validated_data["division"]
+        if not has_permission(profile, "inventory.material.manage", division_id=division.pk):
+            raise PermissionDenied("Material management permission is required for this division.")
+        material = serializer.save()
+        AuditEvent.objects.create(
+            actor=profile,
+            entity_type="InventoryMaterial",
+            entity_id=material.pk,
+            action="created",
+            after_data={
+                "division_id": str(material.division_id),
+                "material_code": material.material_code,
+                "name": material.name,
+                "category": material.category,
+                "unit": material.unit,
+            },
+        )
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        profile = active_staff_profile(self.request.user)
+        instance = self.get_object()
+        if not has_permission(profile, "inventory.material.manage", division_id=instance.division_id):
+            raise PermissionDenied("Material management permission is required for this division.")
+        fields = [
+            "material_code", "name", "category", "brand", "thickness_specification",
+            "variant_colour", "unit", "sheet_width_mm", "sheet_height_mm",
+            "minimum_stock", "storage_location", "is_active", "notes",
+        ]
+        before = {field: str(getattr(instance, field)) if getattr(instance, field) is not None else None for field in fields}
+        material = serializer.save()
+        after = {field: str(getattr(material, field)) if getattr(material, field) is not None else None for field in fields}
+        AuditEvent.objects.create(
+            actor=profile, entity_type="InventoryMaterial", entity_id=material.pk,
+            action="updated", before_data=before, after_data=after,
+        )
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        profile = active_staff_profile(self.request.user)
+        if not has_permission(profile, "inventory.material.manage", division_id=instance.division_id):
+            raise PermissionDenied("Material management permission is required for this division.")
+        if not instance.is_active:
+            raise ValidationError({"detail": "Material is already inactive."})
+        instance.is_active = False
+        instance.save(update_fields=["is_active", "updated_at"])
+        AuditEvent.objects.create(
+            actor=profile, entity_type="InventoryMaterial", entity_id=instance.pk,
+            action="deactivated", before_data={"is_active": True},
+            after_data={"is_active": False, "material_code": instance.material_code},
+        )
+
+
+class MaterialRateViewSet(viewsets.ModelViewSet):
+    serializer_class = MaterialRateSerializer
+    permission_classes = [IsActiveStaff]
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return MaterialRate.objects.none()
+        queryset = MaterialRate.objects.select_related("material", "material__division", "created_by")
+        division_ids = permission_scope_division_ids(
+            profile, "inventory.rate.view" if self.action in {"list", "retrieve"} else "inventory.rate.manage"
+        )
+        if division_ids is not None:
+            queryset = queryset.filter(material__division_id__in=division_ids)
+        params = self.request.query_params
+        if params.get("material"):
+            queryset = queryset.filter(material_id=params["material"])
+        if params.get("rate_type"):
+            queryset = queryset.filter(rate_type=params["rate_type"])
+        return queryset
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        profile = active_staff_profile(request.user)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        material = serializer.validated_data["material"]
+        if not has_permission(profile, "inventory.rate.manage", division_id=material.division_id):
+            raise PermissionDenied("Material rate management permission is required for this division.")
+        try:
+            rate = serializer.save(created_by=profile)
+        except DjangoValidationError as exc:
+            _api_validation_error(exc)
+        AuditEvent.objects.create(
+            actor=profile, entity_type="MaterialRate", entity_id=rate.pk,
+            action="created",
+            after_data={
+                "material_id": str(material.pk), "rate_type": rate.rate_type,
+                "rate": str(rate.rate), "effective_from": rate.effective_from.isoformat(),
+                "source_reference": rate.source_reference,
+            },
+        )
+        return Response(self.get_serializer(rate).data, status=status.HTTP_201_CREATED)
+
+
+class StockMovementViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IsActiveStaff]
+    serializer_class = StockMovementReadSerializer
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return StockMovement.objects.none()
+        queryset = StockMovement.objects.select_related(
+            "division", "material", "job_card", "sales_order", "employee",
+            "created_by", "offcut",
+        )
+        queryset = _scope_queryset(
+            queryset, profile,
+            "inventory.stock.reverse" if self.action == "reverse" else "inventory.stock.view",
+        )
+        params = self.request.query_params
+        for key, field in (
+            ("division", "division_id"), ("material", "material_id"),
+            ("movement_type", "movement_type"), ("direction", "direction"),
+            ("job_card", "job_card_id"), ("sales_order", "sales_order_id"),
+        ):
+            if params.get(key):
+                queryset = queryset.filter(**{field: params.get(key)})
+        if params.get("date_from"):
+            queryset = queryset.filter(movement_date__gte=params["date_from"])
+        if params.get("date_to"):
+            queryset = queryset.filter(movement_date__lte=params["date_to"])
+        return queryset
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        profile = active_staff_profile(request.user)
+        serializer = StockMovementCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        material = data["material"]
+        if not has_permission(profile, "inventory.stock.post", division_id=material.division_id):
+            raise PermissionDenied("Stock posting permission is required for this division.")
+        try:
+            movement = post_stock_movement(
+                material_id=material.pk,
+                movement_type=data["movement_type"],
+                quantity=data["quantity"],
+                actor=profile,
+                movement_date=data.get("movement_date"),
+                job_card_id=data["job_card"].pk if data.get("job_card") else None,
+                sales_order_id=data["sales_order"].pk if data.get("sales_order") else None,
+                employee_id=data["employee"].pk if data.get("employee") else None,
+                unit_rate=data.get("unit_rate"),
+                reference=data.get("reference", ""),
+                reason=data.get("reason", ""),
+            )
+        except DjangoValidationError as exc:
+            _api_validation_error(exc)
+        return Response(StockMovementReadSerializer(movement).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="reverse")
+    @transaction.atomic
+    def reverse(self, request, pk=None):
+        profile = active_staff_profile(request.user)
+        movement = self.get_object()
+        if not has_permission(profile, "inventory.stock.reverse", division_id=movement.division_id):
+            raise PermissionDenied("Stock reversal permission is required for this division.")
+        reason = str(request.data.get("reason", "")).strip()
+        try:
+            reversal = reverse_stock_movement(movement_id=movement.pk, actor=profile, reason=reason)
+        except DjangoValidationError as exc:
+            _api_validation_error(exc)
+        return Response(StockMovementReadSerializer(reversal).data, status=status.HTTP_201_CREATED)
+
+
+class OffcutRecordViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IsActiveStaff]
+    serializer_class = OffcutRecordSerializer
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return OffcutRecord.objects.none()
+        queryset = OffcutRecord.objects.select_related(
+            "division", "material", "source_job_card"
+        )
+        queryset = _scope_queryset(queryset, profile, "inventory.offcut.manage")
+        params = self.request.query_params
+        if params.get("material"):
+            queryset = queryset.filter(material_id=params["material"])
+        if params.get("status"):
+            queryset = queryset.filter(status=params["status"])
+        return queryset
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        profile = active_staff_profile(request.user)
+        serializer = OffcutCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        material = data["material"]
+        if not has_permission(profile, "inventory.offcut.manage", division_id=material.division_id):
+            raise PermissionDenied("Offcut management permission is required for this division.")
+        try:
+            offcut, _movement = record_offcut_return(
+                material_id=material.pk,
+                offcut_code=data["offcut_code"],
+                width_mm=data["width_mm"],
+                height_mm=data["height_mm"],
+                usable_area_sq_mm=data["usable_area_sq_mm"],
+                quantity=data["quantity"],
+                actor=profile,
+                source_job_card_id=data["source_job_card"].pk if data.get("source_job_card") else None,
+                storage_location=data.get("storage_location", ""),
+                notes=data.get("notes", ""),
+            )
+        except DjangoValidationError as exc:
+            _api_validation_error(exc)
+        return Response(OffcutRecordSerializer(offcut).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="consume")
+    @transaction.atomic
+    def consume(self, request, pk=None):
+        profile = active_staff_profile(request.user)
+        offcut = self.get_object()
+        if not has_permission(profile, "inventory.offcut.manage", division_id=offcut.division_id):
+            raise PermissionDenied("Offcut management permission is required for this division.")
+        try:
+            movement = consume_offcut(
+                offcut_id=offcut.pk,
+                actor=profile,
+                reason=str(request.data.get("reason", "")).strip(),
+            )
+        except DjangoValidationError as exc:
+            _api_validation_error(exc)
+        return Response(StockMovementReadSerializer(movement).data, status=status.HTTP_201_CREATED)
