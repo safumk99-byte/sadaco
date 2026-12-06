@@ -68,6 +68,9 @@ def _audit(actor, movement, action, before=None):
             "sales_order_id": str(movement.sales_order_id) if movement.sales_order_id else None,
             "employee_id": str(movement.employee_id) if movement.employee_id else None,
             "offcut_id": str(movement.offcut_id) if movement.offcut_id else None,
+            "purchase_order_line_id": str(movement.purchase_order_line_id) if movement.purchase_order_line_id else None,
+            "supplier_invoice_id": str(movement.supplier_invoice_id) if movement.supplier_invoice_id else None,
+            "goods_receipt_note_id": str(movement.goods_receipt_note_id) if movement.goods_receipt_note_id else None,
             "reversal_of_id": str(movement.reversal_of_id) if movement.reversal_of_id else None,
             "reference": movement.reference,
             "reason": movement.reason,
@@ -88,6 +91,9 @@ def post_stock_movement(
     sales_order_id=None,
     employee_id=None,
     offcut_id=None,
+    purchase_order_line_id=None,
+    supplier_invoice_id=None,
+    goods_receipt_note_id=None,
     unit_rate=None,
     reference="",
     reason="",
@@ -139,9 +145,30 @@ def post_stock_movement(
         })
 
     posted_date = movement_date or timezone.localdate()
+    purchase_line = None
+    invoice = None
+    grn = None
+    if movement_type == StockMovement.MovementType.PURCHASE_RECEIPT:
+        from .purchasing_models import GoodsReceiptNote, PurchaseOrderLine, SupplierInvoice
+        purchase_line = PurchaseOrderLine.objects.select_related("purchase_order", "material").filter(pk=purchase_order_line_id).first()
+        invoice = SupplierInvoice.objects.select_related("purchase_order").filter(pk=supplier_invoice_id).first()
+        grn = GoodsReceiptNote.objects.select_related("purchase_order", "supplier_invoice").filter(pk=goods_receipt_note_id).first()
+        if not purchase_line or not invoice or not grn:
+            raise ValidationError({"purchase_order_line": "A purchase receipt must originate from a purchase order line, supplier invoice and goods receipt note."})
+        if (
+            purchase_line.material_id != material.pk
+            or purchase_line.purchase_order.division_id != material.division_id
+            or invoice.purchase_order_id != purchase_line.purchase_order_id
+            or grn.purchase_order_id != purchase_line.purchase_order_id
+            or grn.supplier_invoice_id != invoice.pk
+            or grn.status != "draft"
+        ):
+            raise ValidationError({"goods_receipt_note": "Purchase receipt documents do not match or the goods receipt is already posted."})
+        if Decimal(str(unit_rate)) != purchase_line.unit_rate:
+            raise ValidationError({"unit_rate": "Purchase receipt rate must match the approved purchase order line."})
     rate_snapshot = None
     if direction == StockMovement.Direction.IN and movement_type == StockMovement.MovementType.PURCHASE_RECEIPT:
-        rate_snapshot = Decimal(str(unit_rate)) if unit_rate is not None else None
+        rate_snapshot = purchase_line.unit_rate
     elif direction == StockMovement.Direction.IN and movement_type == StockMovement.MovementType.OPENING:
         rate_snapshot = Decimal(str(unit_rate)) if unit_rate is not None else None
     elif job and movement_type == StockMovement.MovementType.RETURN:
@@ -169,6 +196,9 @@ def post_stock_movement(
         sales_order_id=order_id,
         employee_id=employee_id,
         offcut=offcut,
+        purchase_order_line=purchase_line,
+        supplier_invoice=invoice,
+        goods_receipt_note=grn,
         reference=reference.strip(),
         reason=reason.strip(),
         created_by=profile,
