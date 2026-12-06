@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -25,7 +25,7 @@ class FinanceReportsView(APIView):
 
         orders=SalesOrder.objects.exclude(status=SalesOrder.Status.CANCELLED)
         receipts=PaymentRecord.objects.select_related("sales_order")
-        expenses=ExpenseRecord.objects.all()
+        expenses=ExpenseRecord.objects.filter(Q(approval_required=False) | Q(approvals__decision="approved")).distinct()
         invoices=SupplierInvoice.objects.select_related("purchase_order","supplier").prefetch_related("payments")
         supplier_payments=SupplierPayment.objects.select_related("supplier_invoice","supplier_invoice__purchase_order")
         if ids is not None:
