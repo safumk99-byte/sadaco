@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate,
 )
 from .services import record_design_approval
 
@@ -791,3 +791,39 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(Decimal(response.data["gross_profit"]), Decimal("75.0000"))
         self.assertEqual(response.data["profit_status"], "gross_profit_ready_net_profit_pending")
         self.assertIsNone(response.data["net_profit"])
+
+
+    def test_job_costing_estimate_revision_and_actual_variance(self):
+        response = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "estimate", "cost_type": "material",
+             "description": "Planned material", "amount": "1000.00", "revision": 1},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["estimated_cost"], "1000.0000")
+        self.assertEqual(response.data["cost_variance_status"], "available")
+        actual = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "actual", "cost_type": "finishing",
+             "description": "Actual finishing", "amount": "1200.00"},
+            format="json",
+        )
+        self.assertEqual(actual.status_code, 200, actual.data)
+        self.assertEqual(actual.data["actual_cost"], "1200.0000")
+        self.assertEqual(actual.data["cost_variance"], "200.0000")
+        self.assertEqual(actual.data["cost_variance_status"], "available")
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="JobCostEstimate", action="estimate_recorded",
+        ).exists())
+
+    def test_job_cost_estimate_history_is_immutable(self):
+        estimate = JobCostEstimate.objects.create(
+            job_card=self.job_card, cost_type="material",
+            description="Initial estimate", amount=Decimal("500.00"),
+            revision=1, created_by=self.manager,
+        )
+        with self.assertRaises(ValidationError):
+            JobCostEstimate.objects.filter(pk=estimate.pk).update(amount=Decimal("600.00"))
+        with self.assertRaises(ValidationError):
+            estimate.delete()
