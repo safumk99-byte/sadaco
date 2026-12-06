@@ -59,6 +59,7 @@ class SupplierViewSet(viewsets.ModelViewSet):
         qs = Supplier.objects.select_related("division")
         return _scope(qs, profile, code)
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         profile = active_staff_profile(request.user)
         serializer = self.get_serializer(data=request.data)
@@ -70,6 +71,7 @@ class SupplierViewSet(viewsets.ModelViewSet):
             action="created", after_data={"division_id": str(division.pk), "supplier_code": supplier.supplier_code, "name": supplier.name})
         return Response(self.get_serializer(supplier).data, status=status.HTTP_201_CREATED)
 
+    @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
         profile = active_staff_profile(request.user)
         supplier = self.get_object()
