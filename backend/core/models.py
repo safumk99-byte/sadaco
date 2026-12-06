@@ -1351,3 +1351,10 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
 
 # Import Phase 2 models after the core domain models to avoid circular imports.
 from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement  # noqa: E402,F401
+
+
+# Phase 2 purchasing domain models.
+from .purchasing_models import (  # noqa: E402,F401
+    Supplier, PurchaseRequest, PurchaseRequestLine, PurchaseOrder, PurchaseOrderLine,
+    SupplierInvoice, GoodsReceiptNote, GoodsReceiptLine, SupplierPayment,
+)
