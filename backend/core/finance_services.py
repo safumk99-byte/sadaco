@@ -2,11 +2,11 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .finance_models import ExpenseRecord
-from .models import AuditEvent, PaymentRecord, SalesOrder
+from .finance_models import ExpenseApproval, ExpenseRecord
+from .models import AuditEvent, Division, PaymentRecord, SalesOrder
 from .permissions import has_permission, is_founder, permission_scope_division_ids
 from .purchasing_models import SupplierInvoice, SupplierPayment
 
@@ -24,20 +24,44 @@ def record_expense(*, division_id, expense_date=None, category, description, amo
         raise ValidationError({"amount": "Expense amount must be greater than zero."})
     if payment_method not in ExpenseRecord.PaymentMethod.values:
         raise ValidationError({"payment_method": "Select Cash, Bank, UPI or Other."})
+    division = Division.objects.get(pk=division_id)
+    approval_required = not is_founder(actor) and (
+        division.manager_expense_limit is None or amount > division.manager_expense_limit
+    )
     expense = ExpenseRecord.objects.create(
-        division_id=division_id, expense_date=expense_date or timezone.localdate(),
+        division=division, approval_required=approval_required, expense_date=expense_date or timezone.localdate(),
         category=category.strip(), description=description.strip(), amount=amount,
         payment_method=payment_method, reference=reference.strip(),
         supplier_id=supplier_id, sales_order_id=sales_order_id,
         created_by=actor, notes=notes,
     )
     AuditEvent.objects.create(actor=actor, entity_type="ExpenseRecord", entity_id=expense.pk,
-        action="recorded", after_data={"division_id": str(expense.division_id),
+        action="expense_recorded_pending_approval" if approval_required else "expense_recorded", after_data={"division_id": str(expense.division_id),
         "expense_date": expense.expense_date.isoformat(), "category": expense.category,
         "amount": str(expense.amount), "payment_method": expense.payment_method,
         "supplier_id": str(expense.supplier_id) if expense.supplier_id else None,
-        "sales_order_id": str(expense.sales_order_id) if expense.sales_order_id else None})
+        "sales_order_id": str(expense.sales_order_id) if expense.sales_order_id else None, "approval_required": approval_required})
     return expense
+
+
+@transaction.atomic
+def decide_expense(*, expense_id, actor, approve, reason):
+    if not is_founder(actor):
+        raise ValidationError({"permission":"Only Founder may approve or reject expenses."})
+    expense=ExpenseRecord.objects.select_for_update().filter(pk=expense_id).first()
+    if expense is None:
+        raise ValidationError({"expense":"Select a valid expense record."})
+    if not expense.approval_required or expense.approval_status != "pending":
+        raise ValidationError({"approval":"This expense is not awaiting approval."})
+    if not str(reason).strip():
+        raise ValidationError({"reason":"A reason is required for approval or rejection."})
+    decision=ExpenseApproval.Decision.APPROVED if approve else ExpenseApproval.Decision.REJECTED
+    approval=ExpenseApproval.objects.create(expense=expense,decision=decision,actor=actor,reason=str(reason).strip())
+    AuditEvent.objects.create(actor=actor,entity_type="ExpenseRecord",entity_id=expense.pk,
+        action="expense_approved" if approve else "expense_rejected",
+        before_data={"approval_status":"pending"},
+        after_data={"approval_status":decision,"approval_id":str(approval.pk)},reason=str(reason).strip())
+    return approval
 
 
 def _total(queryset):
@@ -53,12 +77,12 @@ def cashbook_summary(*, profile, start_date=None, end_date=None):
     division_ids = permission_scope_division_ids(profile, "finance.expense.record")
     if division_ids is None:
         orders = SalesOrder.objects.all()
-        expenses = ExpenseRecord.objects.all()
+        expenses = ExpenseRecord.objects.filter(Q(approval_required=False) | Q(approvals__decision="approved")).distinct()
         supplier_payments = SupplierPayment.objects.all()
         invoices = SupplierInvoice.objects.all()
     else:
         orders = SalesOrder.objects.filter(division_id__in=division_ids)
-        expenses = ExpenseRecord.objects.filter(division_id__in=division_ids)
+        expenses = ExpenseRecord.objects.filter(division_id__in=division_ids).filter(Q(approval_required=False) | Q(approvals__decision="approved")).distinct()
         supplier_payments = SupplierPayment.objects.filter(supplier_invoice__purchase_order__division_id__in=division_ids)
         invoices = SupplierInvoice.objects.filter(purchase_order__division_id__in=division_ids)
 
