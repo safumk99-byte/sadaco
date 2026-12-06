@@ -79,3 +79,15 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual(response.status_code,200,response.data)
         self.assertEqual(Decimal(response.data["expenses_total"]),Decimal("300.00"))
         self.assertEqual(response.data["expense_count"],1)
+
+
+    def test_finance_report_exposes_receivables_payables_and_profit_readiness(self):
+        response=self.client.get("/api/finance/reports/")
+        self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(Decimal(response.data["sales_total"]),Decimal("0"))
+        self.assertEqual(Decimal(response.data["customer_receivables"]),Decimal("0"))
+        self.assertEqual(Decimal(response.data["supplier_payables"]),Decimal("0"))
+        self.assertIsNone(response.data["gross_profit"])
+        self.assertIsNone(response.data["net_profit"])
+        self.assertEqual(response.data["profit_status"],"pending_job_costing_integration")
+        self.assertEqual(len(response.data["division_summary"]),1)
