@@ -103,6 +103,8 @@ class DeliveryJob(UUIDModel):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Delivery records can only change through the audited delivery transition service.")
         self.full_clean()
         self.updated_at = timezone.now()
         super().save(*args, **kwargs)
