@@ -579,6 +579,13 @@ class PaymentRecordManager(models.Manager.from_queryset(PaymentRecordQuerySet)):
 
 
 class PaymentRecord(UUIDModel):
+    class PaymentMethod(models.TextChoices):
+        CASH = "cash", "Cash"
+        BANK = "bank", "Bank"
+        UPI = "upi", "UPI"
+        OTHER = "other", "Other"
+        UNCLASSIFIED = "unclassified", "Unclassified legacy payment"
+
     class PaymentType(models.TextChoices):
         ADVANCE = "advance", "Advance"
         PAYMENT = "payment", "Payment"
@@ -586,6 +593,7 @@ class PaymentRecord(UUIDModel):
     sales_order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, related_name="payment_records")
     payment_type = models.CharField(max_length=20, choices=PaymentType.choices)
     amount = models.DecimalField(max_digits=14, decimal_places=2)
+    payment_method = models.CharField(max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.UNCLASSIFIED)
     recorded_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT)
     recorded_at = models.DateTimeField(default=timezone.now)
     notes = models.TextField(blank=True)
