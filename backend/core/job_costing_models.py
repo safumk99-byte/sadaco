@@ -66,6 +66,9 @@ class JobCostAdjustmentQuerySet(models.QuerySet):
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Job cost entries are immutable; create a correcting entry.")
 
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Job cost entries must be recorded through the audited costing workflow.")
+
     def delete(self):
         raise ValidationError("Job cost entries cannot be deleted; retain the audit trail.")
 
@@ -99,6 +102,10 @@ class JobCostAdjustment(UUIDModel):
     def clean(self):
         if not self._state.adding:
             raise ValidationError("Job cost entries are immutable; create a correcting entry.")
+        if self.job_card_id and self.created_by_id and not staff_has_division_access(self.created_by_id, self.job_card.division_id):
+            from .permissions import is_founder
+            if not is_founder(self.created_by):
+                raise ValidationError({"created_by": "Cost entry author must have access to the job division."})
 
     def save(self, *args, **kwargs):
         self.full_clean()
