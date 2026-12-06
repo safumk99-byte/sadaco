@@ -83,19 +83,14 @@ class InventoryFoundationTests(TestCase):
             Decimal("7"),
         )
 
-    def test_purchase_receipt_creates_effective_rate_and_job_cost_snapshot(self):
-        receipt = self.post(
-            StockMovement.MovementType.PURCHASE_RECEIPT,
-            "8",
-            unit_rate=Decimal("125.5000"),
-            reference="INV-100",
-        )
-        self.assertEqual(receipt.unit_rate, Decimal("125.5000"))
-        rate = MaterialRate.objects.get(material=self.material, rate_type="purchase")
-        self.assertEqual(rate.effective_from, timezone.localdate())
-        issue = self.post(StockMovement.MovementType.ADJUSTMENT_OUT, "2")
-        self.assertEqual(issue.unit_rate, Decimal("125.5000"))
-        self.assertEqual(self.material.stock_movements.count(), 2)
+    def test_purchase_receipt_requires_traceable_purchase_documents(self):
+        with self.assertRaises(ValidationError):
+            self.post(
+                StockMovement.MovementType.PURCHASE_RECEIPT,
+                "8",
+                unit_rate=Decimal("125.5000"),
+                reference="INV-100",
+            )
 
     def test_rate_history_is_append_only_and_effective_date_lookup_is_stable(self):
         MaterialRate.objects.create(
