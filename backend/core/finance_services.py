@@ -74,6 +74,7 @@ def cashbook_summary(*, profile, start_date=None, end_date=None):
 
     customer_receipts = _total(receipts)
     supplier_paid = _total(supplier_payments)
+    all_supplier_paid = _total(SupplierPayment.objects.filter(supplier_invoice__purchase_order__division_id__in=division_ids) if division_ids is not None else SupplierPayment.objects.all())
     operating_expenses = _total(expenses)
     cash_outflow = supplier_paid + operating_expenses
     return {
@@ -85,8 +86,8 @@ def cashbook_summary(*, profile, start_date=None, end_date=None):
         "cash_inflow_total": str(customer_receipts),
         "cash_outflow_total": str(cash_outflow),
         "net_cash_movement": str(customer_receipts - cash_outflow),
-        "receivables_outstanding": str(_total(orders.exclude(status__in=[SalesOrder.Status.CANCELLED, SalesOrder.Status.CLOSED]).values("balance_due")) if False else (orders.aggregate(total=Sum("balance_due"))["total"] or Decimal("0.00"))),
-        "payables_outstanding": str(invoices.aggregate(total=Sum("balance_due"))["total"] or Decimal("0.00")),
+        "receivables_outstanding": str(orders.filter(balance_due__gt=0).aggregate(total=Sum("balance_due"))["total"] or Decimal("0.00")),
+        "payables_outstanding": str((invoices.aggregate(total=Sum("total_amount"))["total"] or Decimal("0.00")) - all_supplier_paid),
         "customer_receipts_by_method": _by_method(receipts, "payment_method"),
         "supplier_payments_by_method": _by_method(supplier_payments, "method"),
         "operating_expenses_by_method": _by_method(expenses, "payment_method"),
