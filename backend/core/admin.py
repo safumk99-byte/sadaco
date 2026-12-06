@@ -72,3 +72,7 @@ for purchasing_model in (
     models.SupplierPayment,
 ):
     admin.site.register(purchasing_model, InventoryReadOnlyAdmin)
+
+
+for machine_model in (models.MachineRate, models.MachineOperation):
+    admin.site.register(machine_model, InventoryReadOnlyAdmin)
