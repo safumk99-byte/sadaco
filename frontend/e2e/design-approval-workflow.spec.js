@@ -84,7 +84,7 @@ test("design revision requires customer and manager approval before it is locked
   await page.getByRole("button", { name: "Create revision" }).click();
   await expect(page.getByText("Revision 1")).toBeVisible();
 
-  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await page.getByRole("table").getByRole("button", { name: "Submit", exact: true }).click();
   await page.getByLabel("Reviewer type").selectOption("customer");
   await page.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByText("Revision 1")).toBeVisible();
