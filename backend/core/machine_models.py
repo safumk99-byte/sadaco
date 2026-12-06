@@ -15,6 +15,9 @@ class MachineRateQuerySet(models.QuerySet):
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Machine rate history is append-only; add a new effective-dated rate.")
 
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Machine rates must be created through the validated service.")
+
     def delete(self):
         raise ValidationError("Machine rate history cannot be deleted.")
 
@@ -73,6 +76,9 @@ class MachineOperationQuerySet(models.QuerySet):
 
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Machine operation cost records are immutable.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Machine operations must be recorded through the validated service.")
 
     def delete(self):
         raise ValidationError("Machine operation cost records cannot be deleted.")
