@@ -152,6 +152,9 @@ class PurchasingWorkflowTests(TestCase):
         movement = StockMovement.objects.get(material=self.material)
         self.assertEqual(movement.quantity, Decimal("1.500"))
         self.assertEqual(movement.unit_rate, Decimal("110.0000"))
+        self.assertEqual(movement.purchase_order_line_id, po_line.pk)
+        self.assertEqual(movement.supplier_invoice_id, invoice.pk)
+        self.assertEqual(movement.goods_receipt_note_id, receipt.pk)
 
     def test_receipt_cannot_exceed_ordered_quantity_across_grns(self):
         request = self.create_request()
