@@ -188,7 +188,7 @@ class PurchaseOrderViewSet(viewsets.ReadOnlyModelViewSet):
         if profile is None:
             return PurchaseOrder.objects.none()
         qs = PurchaseOrder.objects.select_related("division", "supplier", "purchase_request", "created_by").prefetch_related("lines__material")
-        return _scope(qs, profile, "purchasing.request.view")
+        return _scope(qs, profile, "purchasing.order.view")
 
 
 class SupplierInvoiceViewSet(viewsets.ModelViewSet):
@@ -239,7 +239,7 @@ class GoodsReceiptViewSet(viewsets.ModelViewSet):
         if profile is None:
             return GoodsReceiptNote.objects.none()
         qs = GoodsReceiptNote.objects.select_related("division", "purchase_order", "supplier_invoice", "received_by", "posted_by").prefetch_related("lines__purchase_order_line__material")
-        return _scope(qs, profile, "purchasing.receipt.create")
+        return _scope(qs, profile, "purchasing.receipt.view")
 
     def create(self, request, *args, **kwargs):
         serializer = GoodsReceiptCreateSerializer(data=request.data)
