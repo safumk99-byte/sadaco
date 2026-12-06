@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure,
 )
 from .services import record_design_approval
 
@@ -771,8 +771,14 @@ class ProductionDataModelTests(TestCase):
         )
         self.assertEqual(result.status_code, 200, result.data)
         self.assertEqual(result.data["additional"]["cost"], "250.0000")
-        self.assertEqual(result.data["cost_status"], "complete")
-        self.assertEqual(result.data["actual_cost"], "250.0000")
+        self.assertEqual(result.data["cost_status"], "incomplete")
+        self.assertIsNone(result.data["actual_cost"])
+        closed = self.client.post(
+            f"/api/job-cards/{job_id}/costing/", {"record_type": "close", "notes": "Reviewed"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(closed.data["cost_status"], "complete")
+        self.assertEqual(closed.data["actual_cost"], "250.0000")
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="JobCostAdjustment", entity_id=result.data["additional"]["entries"][0]["id"],
             action="recorded",
@@ -810,9 +816,15 @@ class ProductionDataModelTests(TestCase):
             format="json",
         )
         self.assertEqual(actual.status_code, 200, actual.data)
-        self.assertEqual(actual.data["actual_cost"], "1200.0000")
-        self.assertEqual(actual.data["cost_variance"], "200.0000")
-        self.assertEqual(actual.data["cost_variance_status"], "available")
+        self.assertIsNone(actual.data["actual_cost"])
+        self.assertEqual(actual.data["cost_variance_status"], "actual_cost_incomplete")
+        closed = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/", {"record_type": "close"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(closed.data["actual_cost"], "1200.0000")
+        self.assertEqual(closed.data["cost_variance"], "200.0000")
+        self.assertEqual(closed.data["cost_variance_status"], "available")
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="JobCostEstimate", action="estimate_recorded",
         ).exists())
@@ -827,3 +839,19 @@ class ProductionDataModelTests(TestCase):
             JobCostEstimate.objects.filter(pk=estimate.pk).update(amount=Decimal("600.00"))
         with self.assertRaises(ValidationError):
             estimate.delete()
+
+
+    def test_job_cost_closure_is_immutable_and_audited(self):
+        closed = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "close", "notes": "Reviewed all costs"},
+            format="json",
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertTrue(closed.data["closure"]["closed"])
+        closure = JobCostClosure.objects.get(job_card=self.job_card)
+        with self.assertRaises(ValidationError):
+            closure.delete()
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="JobCostClosure", entity_id=closure.pk, action="job_cost_closed",
+        ).exists())
