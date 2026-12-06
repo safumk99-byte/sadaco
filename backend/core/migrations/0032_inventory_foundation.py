@@ -59,6 +59,7 @@ class Migration(migrations.Migration):
                 ("height_mm", models.DecimalField(decimal_places=3, max_digits=12)),
                 ("usable_area_sq_mm", models.DecimalField(decimal_places=3, max_digits=16)),
                 ("quantity", models.DecimalField(decimal_places=3, default=1, max_digits=14)),
+                ("unit_rate_snapshot", models.DecimalField(blank=True, decimal_places=4, max_digits=14, null=True)),
                 ("storage_location", models.CharField(blank=True, max_length=180)),
                 ("status", models.CharField(choices=[("available", "Available"), ("consumed", "Consumed"), ("scrapped", "Scrapped")], default="available", max_length=16)),
                 ("notes", models.TextField(blank=True)),
