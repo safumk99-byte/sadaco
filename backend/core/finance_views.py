@@ -24,7 +24,9 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
         profile = active_staff_profile(self.request.user)
         if profile is None:
             return ExpenseRecord.objects.none()
-        ids = permission_scope_division_ids(profile,"finance.expense.manage")
+        ids = permission_scope_division_ids(profile,"finance.cashbook.view")
+        if ids == []:
+            ids = permission_scope_division_ids(profile,"finance.expense.manage")
         queryset = ExpenseRecord.objects.select_related("division","supplier","sales_order","created_by")
         if ids is not None:
             queryset = queryset.filter(division_id__in=ids)
@@ -79,6 +81,8 @@ class CashbookView(APIView):
     def get(self,request):
         profile = active_staff_profile(request.user)
         ids = permission_scope_division_ids(profile,"finance.cashbook.view")
+        if ids == []:
+            ids = permission_scope_division_ids(profile,"finance.expense.manage")
         if ids == []:
             raise ValidationError({"permission":"Cashbook access is not configured for your role."})
         payments = PaymentRecord.objects.select_related("sales_order","sales_order__division","recorded_by")
