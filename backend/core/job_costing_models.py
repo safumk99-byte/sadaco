@@ -113,3 +113,65 @@ class JobCostAdjustment(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Job cost entries cannot be deleted.")
+
+
+class JobCostEstimateQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Job cost estimates are immutable; create a revised estimate.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Job cost estimates are immutable; create a revised estimate.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Job cost estimates must be recorded through the audited costing workflow.")
+
+    def delete(self):
+        raise ValidationError("Job cost estimates cannot be deleted; retain the estimate history.")
+
+
+class JobCostEstimateManager(models.Manager.from_queryset(JobCostEstimateQuerySet)):
+    pass
+
+
+class JobCostEstimate(UUIDModel):
+    class CostType(models.TextChoices):
+        MATERIAL = "material", "Material"
+        LABOUR = "labour", "Labour"
+        MACHINE = "machine", "Machine"
+        FINISHING = "finishing", "Finishing"
+        PACKING = "packing", "Packing"
+        DELIVERY = "delivery", "Delivery"
+        INSTALLATION = "installation", "Installation"
+        OTHER = "other", "Other"
+
+    job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="cost_estimates")
+    cost_type = models.CharField(max_length=20, choices=CostType.choices)
+    description = models.CharField(max_length=240)
+    amount = models.DecimalField(max_digits=16, decimal_places=4)
+    revision = models.PositiveIntegerField(default=1)
+    source_reference = models.CharField(max_length=180, blank=True)
+    created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="job_cost_estimates")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = JobCostEstimateManager()
+
+    class Meta:
+        ordering = ["revision", "created_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="ck_job_cost_estimate_positive"),
+        ]
+
+    def clean(self):
+        if not self._state.adding:
+            raise ValidationError("Job cost estimates are immutable; create a revised estimate.")
+        if self.job_card_id and self.created_by_id and not staff_has_division_access(self.created_by_id, self.job_card.division_id):
+            from .permissions import is_founder
+            if not is_founder(self.created_by):
+                raise ValidationError({"created_by": "Estimate author must have access to the job division."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Job cost estimates cannot be deleted.")
