@@ -17,6 +17,8 @@ class MachineOperationCreateSerializer(serializers.Serializer):
     operation_type = serializers.ChoiceField(choices=MachineOperation.OperationType.choices)
     duration_minutes = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False)
     area_sq_ft = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=0, required=False)
+    material_name = serializers.CharField(max_length=160, required=False, allow_blank=True)
+    thickness_specification = serializers.CharField(max_length=80, required=False, allow_blank=True)
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=0, required=False, default=1)
     description = serializers.CharField(max_length=240, required=False, allow_blank=True)
     performed_at = serializers.DateTimeField(required=False)
@@ -34,6 +36,8 @@ class MachineOperationCreateSerializer(serializers.Serializer):
                 raise serializers.ValidationError({"area_sq_ft": "Enter actual CNC area in square feet."})
             if attrs.get("duration_minutes") is not None:
                 raise serializers.ValidationError({"duration_minutes": "CNC operations are costed by area."})
+            if not attrs.get("material_name") or not attrs.get("thickness_specification"):
+                raise serializers.ValidationError({"material_name": "Select the CNC material and thickness."})
         return attrs
 
 
