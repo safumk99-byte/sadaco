@@ -94,7 +94,7 @@ class StockMovementReadSerializer(serializers.ModelSerializer):
             "id", "division", "material", "material_code", "material_name",
             "movement_type", "direction", "quantity", "unit_rate",
             "movement_date", "job_card", "job_number", "sales_order",
-            "order_number", "employee", "employee_name", "offcut",
+            "order_number", "purchase_order_line", "supplier_invoice", "goods_receipt_note", "employee", "employee_name", "offcut",
             "reference", "reason", "created_by", "created_by_name",
             "created_at", "reversal_of",
         ]
