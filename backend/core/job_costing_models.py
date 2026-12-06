@@ -175,3 +175,48 @@ class JobCostEstimate(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Job cost estimates cannot be deleted.")
+
+
+class JobCostClosureQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Job cost closures are immutable.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Job cost closures are immutable.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Job cost closures must use the audited close workflow.")
+
+    def delete(self):
+        raise ValidationError("Job cost closures cannot be deleted.")
+
+
+class JobCostClosureManager(models.Manager.from_queryset(JobCostClosureQuerySet)):
+    pass
+
+
+class JobCostClosure(UUIDModel):
+    job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="cost_closures")
+    closed_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="closed_job_costs")
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = JobCostClosureManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def clean(self):
+        if not self._state.adding:
+            raise ValidationError("Job cost closures are immutable.")
+        if self.job_card_id and self.closed_by_id and not staff_has_division_access(self.closed_by_id, self.job_card.division_id):
+            from .permissions import is_founder
+            if not is_founder(self.closed_by):
+                raise ValidationError({"closed_by": "Closure author must have access to the job division."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Job cost closures cannot be deleted.")
