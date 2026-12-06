@@ -54,7 +54,12 @@ export default function PurchasingWorkspace({ user, options, onError }) {
   function openForm() {
     setShowForm(true);
     if (tab === "suppliers") setSupplierForm(v => ({ ...v, division: options.divisions?.[0]?.id || "" }));
-    if (tab === "requests") setRequestForm(v => ({ ...v, division: options.divisions?.[0]?.id || "", supplier: availableSuppliers[0]?.id || "", lines: [{ material: activeMaterials[0]?.id || "", quantity: "1", estimated_unit_rate: "", notes: "" }] }));
+    if (tab === "requests") {
+      const divisionId = options.divisions?.[0]?.id || "";
+      setRequestForm(v => ({ ...v, division: divisionId,
+        supplier: availableSuppliers.find(x => x.division === divisionId)?.id || "",
+        lines: [{ material: activeMaterials.find(x => x.division === divisionId)?.id || "", quantity: "1", estimated_unit_rate: "", notes: "" }] }));
+    }
     if (tab === "invoices") setInvoiceForm(v => ({ ...v, purchase_order: orders.find(x => x.status !== "cancelled")?.id || "" }));
     if (tab === "receipts") setReceiptForm(v => ({ ...v, purchase_order: orders.find(x => ["issued", "partially_received"].includes(x.status))?.id || "" }));
     if (tab === "payments") setPaymentForm(v => ({ ...v, supplier_invoice: invoices.find(x => Number(x.balance_due) > 0)?.id || "" }));
