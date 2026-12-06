@@ -1403,7 +1403,7 @@ from .delivery_models import DeliveryJob, DeliveryEvent  # noqa: E402,F401
 
 
 # Phase 2 cashbook and operating expense records.
-from .finance_models import ExpenseRecord, ExpenseApproval  # noqa: E402,F401
+from .finance_models import ExpenseRecord, ExpenseApproval, FinanceAccount  # noqa: E402,F401
 
 
 # Phase 2 job-costing rate history.
