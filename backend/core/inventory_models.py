@@ -88,7 +88,7 @@ class MaterialRate(UUIDModel):
     def clean(self):
         if self.created_by_id and self.material_id and not staff_has_division_access(self.created_by_id, self.material.division_id):
             raise ValidationError({"created_by": "Rate author must have access to the material division."})
-        if self.pk:
+        if not self._state.adding:
             raise ValidationError("Material rate history is append-only. Add a new effective-dated rate instead.")
 
     def save(self, *args, **kwargs):
@@ -108,6 +108,9 @@ class StockMovementQuerySet(models.QuerySet):
 
     def delete(self):
         raise ValidationError("Stock movements cannot be deleted; use a reversal.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Stock movements must be posted through the inventory service.")
 
 
 class StockMovementManager(models.Manager.from_queryset(StockMovementQuerySet)):
@@ -253,7 +256,7 @@ class StockMovement(UUIDModel):
                 errors["reversal_of"] = "Reversal must match the original material and quantity with the opposite direction."
         elif self.reversal_of_id:
             errors["reversal_of"] = "Only reversal movements may reference an original movement."
-        if self.pk:
+        if not self._state.adding:
             errors["id"] = "Stock movements are immutable; create a reversal instead."
         if errors:
             raise ValidationError(errors)
