@@ -41,6 +41,7 @@ class ExpenseRecord(UUIDModel):
     supplier = models.ForeignKey("core.Supplier", on_delete=models.PROTECT, null=True, blank=True, related_name="expense_records")
     sales_order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, null=True, blank=True, related_name="expense_records")
     created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="expense_records")
+    approval_required = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now)
     notes = models.TextField(blank=True)
 
@@ -50,6 +51,13 @@ class ExpenseRecord(UUIDModel):
         ordering = ["-expense_date", "-created_at"]
         constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name="ck_expense_amount_positive")]
         indexes = [models.Index(fields=["division", "expense_date", "category"], name="ix_expense_div_date_cat")]
+
+    @property
+    def approval_status(self):
+        if not self.approval_required:
+            return "approved"
+        decision = self.approvals.order_by("-created_at").first()
+        return decision.decision if decision else "pending"
 
     def clean(self):
         errors = {}
@@ -72,3 +80,48 @@ class ExpenseRecord(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Expense records cannot be deleted.")
+
+
+class ExpenseApprovalQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Expense approval history is immutable.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Expense approval history is immutable.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Expense approvals must be recorded through the approval service.")
+
+    def delete(self):
+        raise ValidationError("Expense approval history cannot be deleted.")
+
+
+class ExpenseApprovalManager(models.Manager.from_queryset(ExpenseApprovalQuerySet)):
+    pass
+
+
+class ExpenseApproval(UUIDModel):
+    class Decision(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    expense = models.ForeignKey(ExpenseRecord, on_delete=models.PROTECT, related_name="approvals")
+    decision = models.CharField(max_length=12, choices=Decision.choices)
+    actor = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="expense_approvals")
+    reason = models.TextField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    objects = ExpenseApprovalManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [models.UniqueConstraint(fields=["expense"], name="uq_expense_single_approval")]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Expense approval history is immutable.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Expense approval history cannot be deleted.")
