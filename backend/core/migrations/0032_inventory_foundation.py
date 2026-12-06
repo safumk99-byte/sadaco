@@ -94,7 +94,6 @@ class Migration(migrations.Migration):
                 "ordering": ["-effective_from", "-created_at"],
                 "indexes": [models.Index(fields=["material", "rate_type", "-effective_from"], name="ix_material_rate_lookup")],
                 "constraints": [
-                    models.UniqueConstraint(fields=("material", "rate_type", "effective_from"), name="uq_material_rate_effective"),
                     models.CheckConstraint(condition=models.Q(("rate__gte", 0)), name="ck_material_rate_nonnegative"),
                 ],
             },
