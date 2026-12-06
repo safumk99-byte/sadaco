@@ -154,6 +154,8 @@ class MachineOperation(UUIDModel):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Machine operation cost records are immutable.")
         if self._state.adding and self.rate_id:
             self.rate_snapshot = self.rate.rate
             self.rate_unit_snapshot = self.rate.unit
