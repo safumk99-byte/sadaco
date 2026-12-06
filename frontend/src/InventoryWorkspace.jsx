@@ -23,6 +23,8 @@ export default function InventoryWorkspace({ user, options, onError }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
+  const [seedDivision, setSeedDivision] = useState("");
+  const [notice, setNotice] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [materialForm, setMaterialForm] = useState({
     division: "", material_code: "", name: "", category: "", brand: "",
@@ -69,6 +71,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
   }, [onError]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (!seedDivision && options.divisions?.length) setSeedDivision(options.divisions[0].id); }, [options.divisions, seedDivision]);
 
   const visibleMaterials = useMemo(() => materials.filter(item => {
     const term = search.trim().toLowerCase();
@@ -138,6 +141,17 @@ export default function InventoryWorkspace({ user, options, onError }) {
     finally { setSaving(false); }
   }
 
+  async function seedStandardCatalog() {
+    if (!seedDivision) return;
+    setSaving(true); onError(""); setNotice("");
+    try {
+      const result = await api.post("/inventory/materials/seed-standard-catalog/", { division: seedDivision });
+      setNotice(`Standard catalogue loaded: ${result.created_materials} new materials, ${result.created_rates} rates; ${result.skipped_rates} existing rates preserved.`);
+      await load();
+    } catch (error) { onError(error.message); }
+    finally { setSaving(false); }
+  }
+
   async function reverseMovement(item) {
     const reason = window.prompt(`Why should movement ${item.id.slice(0, 8)} be reversed?`);
     if (!reason?.trim()) return;
@@ -177,8 +191,10 @@ export default function InventoryWorkspace({ user, options, onError }) {
     <div className="toolbar">
       <div className="search-wrap"><span>⌕</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search materials by code, name, brand or specification" /></div>
       {formAllowed && <button className="primary" onClick={() => showForm ? setShowForm(false) : openForm()}>{showForm ? "Close form" : tab === "materials" ? "＋ Add material" : tab === "movements" ? "＋ Post stock movement" : tab === "rates" ? "＋ Add rate" : "＋ Register offcut"}</button>}
+      {user.is_founder && <><select aria-label="Catalogue division" value={seedDivision} onChange={e => setSeedDivision(e.target.value)}><option value="">Select division</option>{(options.divisions || []).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button className="secondary" onClick={seedStandardCatalog} disabled={saving || !seedDivision}>Load SADACO catalogue</button></>}
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
+    {notice && <div className="panel"><p>{notice}</p></div>}
     <div className="workspace-tabs">{tabs.map(([id, label]) => <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => { setTab(id); setShowForm(false); setSearch(""); }}>{label}</button>)}</div>
 
     {showForm && tab === "materials" && <form className="panel create-form" onSubmit={createMaterial}>
