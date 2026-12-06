@@ -133,6 +133,21 @@ class StockMovementManager(models.Manager.from_queryset(StockMovementQuerySet)):
     pass
 
 
+class OffcutRecordQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Offcut records must be changed through controlled offcut workflows.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Offcut records must be changed through controlled offcut workflows.")
+
+    def delete(self):
+        raise ValidationError("Offcut records cannot be deleted; retain their history.")
+
+
+class OffcutRecordManager(models.Manager.from_queryset(OffcutRecordQuerySet)):
+    pass
+
+
 class OffcutRecord(UUIDModel, TimeStampedModel):
     class Status(models.TextChoices):
         AVAILABLE = "available", "Available"
@@ -152,6 +167,8 @@ class OffcutRecord(UUIDModel, TimeStampedModel):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.AVAILABLE)
     notes = models.TextField(blank=True)
 
+    objects = OffcutRecordManager()
+
     class Meta:
         ordering = ["-created_at"]
         constraints = [
@@ -163,6 +180,23 @@ class OffcutRecord(UUIDModel, TimeStampedModel):
 
     def clean(self):
         errors = {}
+        if not self._state.adding:
+            previous = type(self).objects.filter(pk=self.pk).first()
+            if previous:
+                immutable_fields = (
+                    "division_id", "material_id", "offcut_code", "width_mm",
+                    "height_mm", "usable_area_sq_mm", "quantity",
+                    "unit_rate_snapshot", "source_job_card_id",
+                )
+                if any(getattr(previous, field) != getattr(self, field) for field in immutable_fields):
+                    errors["offcut_code"] = "Offcut identity, dimensions and source cost cannot be edited."
+                allowed = {
+                    OffcutRecord.Status.AVAILABLE: {OffcutRecord.Status.CONSUMED, OffcutRecord.Status.SCRAPPED},
+                    OffcutRecord.Status.CONSUMED: {OffcutRecord.Status.AVAILABLE},
+                    OffcutRecord.Status.SCRAPPED: set(),
+                }
+                if previous.status != self.status and self.status not in allowed[previous.status]:
+                    errors["status"] = "Invalid offcut status transition."
         if self.material_id and self.division_id != self.material.division_id:
             errors["division"] = "Offcut and material must belong to the same division."
         if self.source_job_card_id and self.division_id != self.source_job_card.division_id:
