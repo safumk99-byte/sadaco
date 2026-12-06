@@ -191,9 +191,12 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             raise APIValidationError({"status": "Advance can only be recorded while the order is awaiting advance."})
         if order.advance_received + amount > order.grand_total:
             raise APIValidationError({"amount": "Total advance cannot exceed the order value."})
+        payment_method = str(request.data.get("payment_method", "")).strip()
+        if payment_method not in {PaymentRecord.PaymentMethod.CASH, PaymentRecord.PaymentMethod.BANK, PaymentRecord.PaymentMethod.UPI, PaymentRecord.PaymentMethod.OTHER}:
+            raise APIValidationError({"payment_method": "Select Cash, Bank, UPI or Other."})
         before = {"advance_received": str(order.advance_received), "balance_due": str(order.balance_due)}
         order.advance_received += amount
-        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.ADVANCE, amount=amount, recorded_by=profile)
+        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.ADVANCE, amount=amount, payment_method=payment_method, recorded_by=profile)
         order.balance_due = max(Decimal("0.00"), order.grand_total - order.advance_received)
         if order.advance_required is not None and order.advance_received >= order.advance_required:
             order.status = SalesOrder.Status.DESIGN
@@ -230,9 +233,12 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             raise APIValidationError({"amount": "Payment amount must be greater than zero."})
         if amount > order.balance_due:
             raise APIValidationError({"amount": "Payment cannot exceed the outstanding balance."})
+        payment_method = str(request.data.get("payment_method", "")).strip()
+        if payment_method not in {PaymentRecord.PaymentMethod.CASH, PaymentRecord.PaymentMethod.BANK, PaymentRecord.PaymentMethod.UPI, PaymentRecord.PaymentMethod.OTHER}:
+            raise APIValidationError({"payment_method": "Select Cash, Bank, UPI or Other."})
         before = {"balance_due": str(order.balance_due)}
         order.balance_due -= amount
-        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.PAYMENT, amount=amount, recorded_by=profile)
+        PaymentRecord.objects.create(sales_order=order, payment_type=PaymentRecord.PaymentType.PAYMENT, amount=amount, payment_method=payment_method, recorded_by=profile)
         order.save(update_fields=["balance_due", "updated_at"])
         AuditEvent.objects.create(
             actor=profile, entity_type="SalesOrder", entity_id=order.pk,
