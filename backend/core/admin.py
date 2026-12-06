@@ -13,6 +13,7 @@ for model in [
     models.JobCard, models.ProductionStage, models.ProductionUpdate,
     models.JobCardMaterialLine, models.WorkTimeEntry,
     models.StaffTask, models.TaskUpdate, models.AuditEvent,
+    models.InventoryMaterial, models.MaterialRate, models.OffcutRecord, models.StockMovement,
 ]:
     admin.site.register(model)
 
