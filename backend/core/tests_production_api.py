@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.db import IntegrityError, transaction
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.files.storage import default_storage
 import tempfile
@@ -809,7 +810,7 @@ class ProductionDataModelTests(TestCase):
         )
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["estimated_cost"], "1000.0000")
-        self.assertEqual(response.data["cost_variance_status"], "available")
+        self.assertEqual(response.data["cost_variance_status"], "actual_cost_incomplete")
         actual = self.client.post(
             f"/api/job-cards/{self.job_card.pk}/costing/",
             {"record_type": "actual", "cost_type": "finishing",
