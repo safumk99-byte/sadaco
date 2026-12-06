@@ -13,6 +13,7 @@ from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, Offc
 from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseOrderViewSet, SupplierInvoiceViewSet, GoodsReceiptViewSet, SupplierPaymentViewSet
 from .machine_views import MachineRateViewSet, MachineOperationViewSet
 from .qc_views import QCInspectionViewSet
+from .delivery_views import DeliveryJobViewSet
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -42,6 +43,7 @@ router.register("purchasing/payments", SupplierPaymentViewSet, basename="supplie
 router.register("production/machine-rates", MachineRateViewSet, basename="machine-rate")
 router.register("production/machine-operations", MachineOperationViewSet, basename="machine-operation")
 router.register("production/qc-inspections", QCInspectionViewSet, basename="qc-inspection")
+router.register("production/deliveries", DeliveryJobViewSet, basename="delivery-job")
 
 urlpatterns = [
     path("auth/csrf/", csrf_token, name="auth-csrf"),
