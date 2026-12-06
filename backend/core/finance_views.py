@@ -4,13 +4,14 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q, Sum
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .finance_models import ExpenseApproval, ExpenseRecord
+from .finance_models import ExpenseApproval, ExpenseRecord, FinanceAccount
 from .finance_services import record_expense, decide_expense
 from .finance_serializers import ExpenseCreateSerializer, ExpenseReadSerializer, PaymentReadSerializer
 from .models import AuditEvent, PaymentRecord
@@ -123,6 +124,10 @@ class CashbookView(APIView):
             payments = payments.filter(sales_order__division_id=division)
             expenses = expenses.filter(division_id=division)
             supplier_payments = supplier_payments.filter(supplier_invoice__purchase_order__division_id=division)
+        # Keep unfiltered-by-period querysets for point-in-time account balances.
+        balance_payments = payments
+        balance_expenses = expenses
+        balance_supplier_payments = supplier_payments
         date_from = request.query_params.get("date_from")
         date_to = request.query_params.get("date_to")
         for qs_name, qs in (("payments",payments),("expenses",expenses)):
@@ -146,6 +151,44 @@ class CashbookView(APIView):
         payment_by_method = {row["payment_method"]:str(row["total"]) for row in payments.values("payment_method").annotate(total=Sum("amount"))}
         expense_by_method = {row["payment_method"]:str(row["total"]) for row in expenses.values("payment_method").annotate(total=Sum("amount"))}
         supplier_payment_by_method = {row["method"]:str(row["total"]) for row in supplier_payments.values("method").annotate(total=Sum("amount"))}
+        as_of_date = date.fromisoformat(date_to) if date_to else timezone.localdate()
+        accounts = FinanceAccount.objects.filter(is_active=True)
+        if ids is not None:
+            accounts = accounts.filter(division_id__in=ids)
+        if division:
+            accounts = accounts.filter(division_id=division)
+        account_balances = []
+        for account in accounts.select_related("division").order_by("division__name", "account_type"):
+            start_date = account.opening_date
+            account_receipts = balance_payments.filter(
+                sales_order__division_id=account.division_id,
+                payment_method=account.account_type,
+                recorded_at__date__gte=start_date,
+                recorded_at__date__lte=as_of_date,
+            ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+            account_expenses = balance_expenses.filter(
+                division_id=account.division_id,
+                payment_method=account.account_type,
+                expense_date__gte=start_date,
+                expense_date__lte=as_of_date,
+            ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+            account_supplier_payments = balance_supplier_payments.filter(
+                supplier_invoice__purchase_order__division_id=account.division_id,
+                method=account.account_type,
+                payment_date__gte=start_date,
+                payment_date__lte=as_of_date,
+            ).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+            current_balance = account.opening_balance + account_receipts - account_expenses - account_supplier_payments
+            account_balances.append({
+                "id": str(account.pk), "division": str(account.division_id),
+                "division_name": account.division.name, "account_type": account.account_type,
+                "account_name": account.account_name, "opening_balance": str(account.opening_balance),
+                "opening_date": start_date.isoformat(), "as_of_date": as_of_date.isoformat(),
+                "receipts_since_opening": str(account_receipts),
+                "expenses_since_opening": str(account_expenses),
+                "supplier_payments_since_opening": str(account_supplier_payments),
+                "balance": str(current_balance),
+            })
         entries = []
         for item in payments[:500]:
             entries.append({
@@ -184,5 +227,5 @@ class CashbookView(APIView):
             "receipt_count":payments.count(),"expense_count":expenses.count(),
             "supplier_payment_count":supplier_payments.count(),
             "entries":entries[:500],
-            "note":"This cashbook summarizes customer receipts, supplier payments and recorded operating expenses. It is not yet a complete double-entry general ledger."
+            "note":"Account balances use Founder-configured opening balances plus recorded receipts less recorded expenses and supplier payments from each account opening date. Transfers, bank fees and unrecorded transactions are not included; this is not yet a complete double-entry general ledger."
         })
