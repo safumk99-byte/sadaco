@@ -345,7 +345,9 @@ def reverse_stock_movement(*, movement_id, actor, reason):
 
 def inventory_valuation(material):
     """Return ledger-derived stock quantity/value and whether every cost layer is known."""
-    movements = StockMovement.objects.filter(material=material)
+    movements = StockMovement.objects.filter(
+        material=material, reversal_of__isnull=True, reversed_by__isnull=True
+    )
     rows = list(movements.values_list("direction", "quantity", "unit_rate"))
     quantity = Decimal("0")
     value = Decimal("0")
