@@ -284,8 +284,8 @@ class InventoryFoundationTests(TestCase):
         founder_role = Role.objects.create(code="founder", name="Founder")
         StaffRole.objects.create(staff=self.staff, role=founder_role, division=None)
         result = seed_standard_material_catalog(division_id=self.division.pk, actor=self.staff)
-        self.assertEqual(result["created_materials"], 43)
-        self.assertEqual(result["created_rates"], 41)
+        self.assertEqual(result["created_materials"], 53)
+        self.assertEqual(result["created_rates"], 51)
         astari = InventoryMaterial.objects.get(
             division=self.division, material_code="ASTARI-2-5-CLEAR"
         )
