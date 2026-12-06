@@ -5,6 +5,8 @@ PERMISSIONS = [
     ("purchasing.supplier.view", "View division-scoped suppliers."),
     ("purchasing.supplier.manage", "Create and maintain suppliers."),
     ("purchasing.request.view", "View purchase requests."),
+    ("purchasing.order.view", "View issued purchase orders."),
+    ("purchasing.receipt.view", "View goods receipt notes."),
     ("purchasing.request.create", "Create purchase requests."),
     ("purchasing.request.submit", "Submit purchase requests for approval."),
     ("purchasing.request.approve", "Approve or reject purchase requests within configured authority."),
