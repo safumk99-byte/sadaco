@@ -6,7 +6,7 @@ from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .finance_models import ExpenseRecord
+from .finance_models import ExpenseRecord, FinanceAccount
 from .models import AuditEvent, Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
 
 
@@ -117,3 +117,39 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual(response.status_code,201,response.data)
         self.assertFalse(response.data["approval_required"])
         self.assertEqual(response.data["approval_status"],"approved")
+
+
+    def test_cashbook_calculates_cash_balance_from_opening_balance_and_expenses(self):
+        FinanceAccount.objects.create(
+            division=self.division, account_type="cash", account_name="Main Cash",
+            opening_balance=Decimal("1000.00"), opening_date="2026-12-01",
+            created_by=self.staff,
+        )
+        self.make_expense(
+            expense_date="2026-12-06", amount=Decimal("125.00"),
+            payment_method=ExpenseRecord.PaymentMethod.CASH,
+        )
+        response = self.client.get("/api/finance/cashbook/?date_to=2026-12-06")
+        self.assertEqual(response.status_code, 200, response.data)
+        cash = next(row for row in response.data["account_balances"] if row["account_type"] == "cash")
+        self.assertEqual(Decimal(cash["balance"]), Decimal("875.00"))
+        self.assertEqual(response.data["account_balance_status"], "configured")
+
+    def test_cashbook_marks_opening_accounts_unconfigured_instead_of_zero(self):
+        response = self.client.get("/api/finance/cashbook/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["account_balance_status"], "opening_accounts_not_configured")
+        self.assertEqual(response.data["account_balances"], [])
+
+    def test_finance_reports_include_daily_and_monthly_income_expense_summaries(self):
+        self.make_expense(
+            expense_date="2026-12-06", amount=Decimal("300.00"),
+            payment_method=ExpenseRecord.PaymentMethod.BANK,
+        )
+        response = self.client.get("/api/finance/reports/?date_from=2026-12-01&date_to=2026-12-31")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data["daily_summary"]), 1)
+        self.assertEqual(response.data["daily_summary"][0]["period"], "2026-12-06")
+        self.assertEqual(Decimal(response.data["daily_summary"][0]["expenses"]), Decimal("300.00"))
+        self.assertEqual(len(response.data["monthly_summary"]), 1)
+        self.assertEqual(response.data["monthly_summary"][0]["period"], "2026-12")
