@@ -745,9 +745,7 @@ class ProductionDataModelTests(TestCase):
         from decimal import Decimal
         from django.utils import timezone
 
-        response = self.create_job_card("PRODUCTION-COST-JOB-001")
-        self.assertEqual(response.status_code, 201, response.data)
-        job = JobCard.objects.get(pk=response.data["id"])
+        job = self.job_card
         started = timezone.now() - timedelta(hours=2)
         JobLabourRate.objects.create(
             division=self.division, hourly_rate=Decimal("150.0000"),
@@ -764,9 +762,7 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(entry.labour_cost_snapshot, Decimal("300.0000"))
 
     def test_job_costing_endpoint_records_audited_additional_cost(self):
-        response = self.create_job_card("PRODUCTION-COST-JOB-002")
-        self.assertEqual(response.status_code, 201, response.data)
-        job_id = response.data["id"]
+        job_id = str(self.job_card.pk)
         result = self.client.post(
             f"/api/job-cards/{job_id}/costing/",
             {"cost_type": "finishing", "description": "Polishing materials",
