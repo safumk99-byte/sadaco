@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from decimal import Decimal
 from django.core.files.storage import default_storage
 from django.http import FileResponse, Http404
 from django.utils.text import get_valid_filename
@@ -23,6 +24,9 @@ from .models import (
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
 from .qc_models import QCInspection
+from .inventory_models import StockMovement
+from .machine_models import MachineOperation
+from .job_costing_models import JobLabourRate, JobCostAdjustment
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
     ProductionStageAssignmentSerializer, ProductionStageSerializer,
@@ -127,6 +131,99 @@ class JobCardViewSet(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         raise APIValidationError({"detail": "Job cards cannot be deleted; use an authorized cancellation workflow."})
 
+
+
+    @action(detail=True, methods=["get", "post"], url_path="costing")
+    @transaction.atomic
+    def costing(self, request, pk=None):
+        job = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not (is_founder(profile) or has_permission(profile, "finance.cashbook.view", division_id=job.division_id)):
+            raise PermissionDenied("Job costing is restricted to Founder and authorized finance users.")
+
+        if request.method == "POST":
+            if not (is_founder(profile) or has_permission(profile, "finance.expense.record", division_id=job.division_id)):
+                raise PermissionDenied("You do not have permission to record job cost entries.")
+            cost_type = str(request.data.get("cost_type", "")).strip()
+            description = str(request.data.get("description", "")).strip()
+            reference = str(request.data.get("source_reference", "")).strip()
+            try:
+                amount = Decimal(str(request.data.get("amount", "")))
+            except Exception:
+                raise APIValidationError({"amount": "Enter a valid cost amount."})
+            if cost_type not in JobCostAdjustment.CostType.values:
+                raise APIValidationError({"cost_type": "Select a valid cost category."})
+            if not description or amount <= 0:
+                raise APIValidationError({"detail": "A description and positive amount are required."})
+            entry = JobCostAdjustment.objects.create(
+                job_card=job, cost_type=cost_type, description=description,
+                amount=amount, source_reference=reference, created_by=profile,
+            )
+            AuditEvent.objects.create(
+                actor=profile, entity_type="JobCostAdjustment", entity_id=entry.pk,
+                action="recorded", after_data={"job_card_id": str(job.pk),
+                "cost_type": entry.cost_type, "amount": str(entry.amount),
+                "source_reference": entry.source_reference},
+            )
+
+        movement_types = [
+            StockMovement.MovementType.JOB_ISSUE, StockMovement.MovementType.RETURN,
+            StockMovement.MovementType.OFFCUT_RETURN, StockMovement.MovementType.OFFCUT_ISSUE,
+            StockMovement.MovementType.WASTAGE, StockMovement.MovementType.REVERSAL,
+        ]
+        movements = list(StockMovement.objects.filter(job_card=job, movement_type__in=movement_types))
+        material_cost = Decimal("0")
+        missing_material_rates = []
+        for movement in movements:
+            if movement.unit_rate is None:
+                missing_material_rates.append(str(movement.pk))
+                continue
+            value = movement.quantity * movement.unit_rate
+            material_cost += value if movement.direction == StockMovement.Direction.OUT else -value
+
+        machine_rows = list(MachineOperation.objects.filter(job_card=job))
+        machine_cost = sum((row.total_cost for row in machine_rows), Decimal("0"))
+        work_rows = list(WorkTimeEntry.objects.filter(job_card=job, ended_at__isnull=False))
+        open_timers = WorkTimeEntry.objects.filter(job_card=job, ended_at__isnull=True).count()
+        labour_hours = sum((Decimal(str(row.duration_seconds or 0)) / Decimal("3600") for row in work_rows), Decimal("0"))
+        labour_cost = Decimal("0")
+        missing_labour_rates = []
+        for row in work_rows:
+            if row.labour_cost_snapshot is None:
+                missing_labour_rates.append(str(row.pk))
+            else:
+                labour_cost += row.labour_cost_snapshot
+
+        adjustment_rows = list(JobCostAdjustment.objects.filter(job_card=job).select_related("created_by"))
+        adjustment_total = sum((row.amount for row in adjustment_rows), Decimal("0"))
+        complete = not missing_material_rates and not missing_labour_rates and open_timers == 0
+        known_total = material_cost + machine_cost + labour_cost + adjustment_total
+        return Response({
+            "job_card_id": str(job.pk), "job_number": job.job_number,
+            "division_id": str(job.division_id), "currency": "INR",
+            "material": {"cost": str(material_cost), "movement_count": len(movements),
+                         "missing_rate_movement_ids": missing_material_rates},
+            "machine": {"cost": str(machine_cost), "operation_count": len(machine_rows)},
+            "labour": {"cost": str(labour_cost) if not missing_labour_rates else None,
+                       "hours": str(labour_hours), "entry_count": len(work_rows),
+                       "open_timers": open_timers, "missing_rate_entry_ids": missing_labour_rates},
+            "additional": {"cost": str(adjustment_total), "entries": [
+                {"id": str(row.pk), "cost_type": row.cost_type, "description": row.description,
+                 "amount": str(row.amount), "source_reference": row.source_reference,
+                 "created_by": row.created_by.display_name, "created_at": row.created_at.isoformat()}
+                for row in adjustment_rows
+            ]},
+            "known_cost_subtotal": str(known_total),
+            "actual_cost": str(known_total) if complete else None,
+            "cost_status": "complete" if complete else "incomplete",
+            "incomplete_reasons": [
+                *([ "Material movements are missing captured unit rates." ] if missing_material_rates else []),
+                *([ "Work-time entries are missing configured labour-rate snapshots." ] if missing_labour_rates else []),
+                *([ "One or more employee timers are still running." ] if open_timers else []),
+            ],
+            "revenue_allocation": "not_allocated",
+            "note": "Order revenue is not assigned to an individual job when an order may contain multiple job cards.",
+        })
 
     @action(detail=True, methods=["get", "post"], url_path="materials")
     @transaction.atomic
