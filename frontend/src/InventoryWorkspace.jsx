@@ -31,7 +31,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
     storage_location: "", notes: ""
   });
   const [movementForm, setMovementForm] = useState({
-    material: "", movement_type: "purchase_receipt", quantity: "",
+    material: "", movement_type: "opening", quantity: "",
     movement_date: today(), job_card: "", employee: "", unit_rate: "",
     reference: "", reason: ""
   });
@@ -112,7 +112,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
       };
       await api.post("/inventory/stock-movements/", payload);
       setShowForm(false);
-      setMovementForm({ material: "", movement_type: "purchase_receipt", quantity: "", movement_date: today(), job_card: "", employee: "", unit_rate: "", reference: "", reason: "" });
+      setMovementForm({ material: "", movement_type: "opening", quantity: "", movement_date: today(), job_card: "", employee: "", unit_rate: "", reference: "", reason: "" });
       await load();
     } catch (error) { onError(error.message); }
     finally { setSaving(false); }
