@@ -94,6 +94,10 @@ class PurchasingWorkflowTests(TestCase):
             variance_reason="", reference="INV-001", notes="", actor=self.staff,
         )
         self.assertEqual(invoice.balance_due, Decimal("220.00"))
+        with self.assertRaises(ValidationError):
+            SupplierInvoice.objects.filter(pk=invoice.pk).update(total_amount=Decimal("1"))
+        with self.assertRaises(ValidationError):
+            order.lines.filter(pk=order.lines.first().pk).update(unit_rate=Decimal("1"))
 
     def test_purchase_request_requires_founder_if_estimate_missing_or_over_limit(self):
         missing = self.create_request(estimated_rate=None)
@@ -202,6 +206,8 @@ class PurchasingWorkflowTests(TestCase):
                 method="bank", reference="UTR-2", notes="", actor=self.staff)
         invoice.refresh_from_db()
         self.assertEqual(invoice.balance_due, Decimal("100"))
+        with self.assertRaises(ValidationError):
+            SupplierPayment.objects.filter(supplier_invoice=invoice).update(amount=Decimal("1"))
 
     def test_supplier_and_request_are_division_scoped(self):
         other = Division.objects.create(code="purchase-b", name="Other Purchasing Division")
