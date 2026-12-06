@@ -1358,3 +1358,7 @@ from .purchasing_models import (  # noqa: E402,F401
     Supplier, PurchaseRequest, PurchaseRequestLine, PurchaseOrder, PurchaseOrderLine,
     SupplierInvoice, GoodsReceiptNote, GoodsReceiptLine, SupplierPayment,
 )
+
+
+# Phase 2 machine operation and rate history models.
+from .machine_models import MachineRate, MachineOperation  # noqa: E402,F401
