@@ -67,13 +67,17 @@ export default function ProductionWorkspace({user,options,onError}) {
   }catch(err){onError(err.message);}finally{setSaving(false);}
  }
  async function openJob(job){
-  setSelected(job);setMaterials([]);setCosting(null);
-  try{
-   const materialRows=await api.get(`/job-cards/${job.id}/materials/`);
-   const costData=await api.get(`/job-cards/${job.id}/costing/`);
-   setMaterials(rows(materialRows));setCosting(costData);
-   setCostForm(v=>({...v,revision:costData.estimate_revision||1}));
-  }catch(e){onError(e.message);}
+  setMaterials([]);setCosting(null);
+  const [materialResult,costResult]=await Promise.allSettled([
+   api.get(`/job-cards/${job.id}/materials/`),api.get(`/job-cards/${job.id}/costing/`)
+  ]);
+  if(materialResult.status==="fulfilled")setMaterials(rows(materialResult.value));
+  else onError(materialResult.reason.message);
+  if(costResult.status==="fulfilled"){
+   setCosting(costResult.value);
+   setCostForm(v=>({...v,revision:costResult.value.estimate_revision||1}));
+  }
+  setSelected(job);
  }
  async function loadCosting(){
   if(!selected)return;
