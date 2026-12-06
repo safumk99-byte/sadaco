@@ -5,13 +5,17 @@ def add_permission(apps, schema_editor):
     Permission = apps.get_model("core", "Permission")
     Permission.objects.get_or_create(
         code="finance.expense.record",
-        defaults={"description":"Record and view division-scoped operating expenses and cashbook summaries."},
+        defaults={"description":"Record and view division-scoped operating expenses."},
+    )
+    Permission.objects.get_or_create(
+        code="finance.cashbook.view",
+        defaults={"description":"View division-scoped customer receipts and operating expenses in the cashbook."},
     )
 
 
 def remove_permission(apps, schema_editor):
     Permission = apps.get_model("core", "Permission")
-    Permission.objects.filter(code="finance.expense.record").delete()
+    Permission.objects.filter(code__in=["finance.expense.record","finance.cashbook.view"]).delete()
 
 
 class Migration(migrations.Migration):
