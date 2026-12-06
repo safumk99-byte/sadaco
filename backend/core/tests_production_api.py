@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate,
 )
 from .services import record_design_approval
 
@@ -64,7 +64,7 @@ class ProductionAPITests(TestCase):
         for code in (
             "production.jobcard.create", "production.jobcard.view",
             "production.stage.view", "production.stage.assign",
-            "production.stage.manage", "task.manage", "design.manage",
+            "production.stage.manage", "task.manage", "design.manage", "finance.cashbook.view", "finance.expense.record",
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": f"Production API test grant: {code}"}
@@ -738,3 +738,46 @@ class ProductionDataModelTests(TestCase):
         )
         with self.assertRaises(ValidationError):
             entry.full_clean()
+
+
+    def test_stopped_work_timer_snapshots_configured_division_labour_rate(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+
+        response = self.create_job_card("PRODUCTION-COST-JOB-001")
+        self.assertEqual(response.status_code, 201, response.data)
+        job = JobCard.objects.get(pk=response.data["id"])
+        started = timezone.now() - timedelta(hours=2)
+        JobLabourRate.objects.create(
+            division=self.division, hourly_rate=Decimal("150.0000"),
+            effective_from=timezone.localdate(started), created_by=self.manager,
+        )
+        entry = WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=job, started_at=started,
+            work_description="Assembly work",
+        )
+        entry.ended_at = started + timedelta(hours=2)
+        entry.save()
+        entry.refresh_from_db()
+        self.assertEqual(entry.hourly_rate_snapshot, Decimal("150.0000"))
+        self.assertEqual(entry.labour_cost_snapshot, Decimal("300.0000"))
+
+    def test_job_costing_endpoint_records_audited_additional_cost(self):
+        response = self.create_job_card("PRODUCTION-COST-JOB-002")
+        self.assertEqual(response.status_code, 201, response.data)
+        job_id = response.data["id"]
+        result = self.client.post(
+            f"/api/job-cards/{job_id}/costing/",
+            {"cost_type": "finishing", "description": "Polishing materials",
+             "amount": "250.00", "source_reference": "FIN-001"},
+            format="json",
+        )
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["additional"]["cost"], "250.0000")
+        self.assertEqual(result.data["cost_status"], "complete")
+        self.assertEqual(result.data["actual_cost"], "250.0000")
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="JobCostAdjustment", entity_id=result.data["additional"]["entries"][0]["id"],
+            action="recorded",
+        ).exists())
