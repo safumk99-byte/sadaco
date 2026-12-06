@@ -3,13 +3,15 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from rest_framework import status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .finance_models import ExpenseRecord
+from .finance_services import record_expense, decide_expense
 from .finance_serializers import ExpenseCreateSerializer, ExpenseReadSerializer, PaymentReadSerializer
 from .models import AuditEvent, PaymentRecord
 from .purchasing_models import SupplierPayment
@@ -57,15 +59,37 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
         if not is_founder(profile) and expense_scope is not None and division.pk not in expense_scope:
             raise ValidationError({"division":"You cannot record expenses for this division."})
         try:
-            expense = ExpenseRecord.objects.create(created_by=profile,**data)
+            expense = record_expense(
+                division_id=division.pk, expense_date=data.get("expense_date"),
+                category=data["category"], description=data["description"], amount=data["amount"],
+                payment_method=data["payment_method"], reference=data.get("reference",""),
+                supplier_id=data["supplier"].pk if data.get("supplier") else None,
+                sales_order_id=data["sales_order"].pk if data.get("sales_order") else None,
+                notes=data.get("notes",""), actor=profile,
+            )
         except DjangoValidationError as exc:
             detail = getattr(exc,"message_dict",None) or getattr(exc,"messages",[str(exc)])
             raise ValidationError(detail)
-        AuditEvent.objects.create(actor=profile,entity_type="ExpenseRecord",entity_id=expense.pk,
-            action="expense_recorded",after_data={"division_id":str(division.pk),
-            "amount":str(expense.amount),"category":expense.category,
-            "payment_method":expense.payment_method,"expense_date":expense.expense_date.isoformat()})
         return Response(self.get_serializer(expense).data,status=status.HTTP_201_CREATED)
+
+    @action(detail=True,methods=["post"],url_path="approval")
+    @transaction.atomic
+    def approval(self,request,pk=None):
+        expense=self.get_object()
+        profile=active_staff_profile(request.user)
+        if not is_founder(profile):
+            raise ValidationError({"permission":"Only Founder may approve or reject expenses."})
+        decision=request.data.get("decision")
+        if decision not in {"approved","rejected"}:
+            raise ValidationError({"decision":"Choose approved or rejected."})
+        reason=str(request.data.get("reason","")).strip()
+        try:
+            decide_expense(expense_id=expense.pk,actor=profile,approve=decision=="approved",reason=reason)
+        except DjangoValidationError as exc:
+            detail=getattr(exc,"message_dict",None) or getattr(exc,"messages",[str(exc)])
+            raise ValidationError(detail)
+        expense.refresh_from_db()
+        return Response(self.get_serializer(expense).data)
 
     def update(self,request,*args,**kwargs):
         raise ValidationError({"detail":"Expense records are immutable; record a correcting entry instead."})
@@ -88,7 +112,7 @@ class CashbookView(APIView):
         if ids == []:
             raise ValidationError({"permission":"Cashbook access is not configured for your role."})
         payments = PaymentRecord.objects.select_related("sales_order","sales_order__division","recorded_by")
-        expenses = ExpenseRecord.objects.select_related("division","created_by","supplier")
+        expenses = ExpenseRecord.objects.select_related("division","created_by","supplier").filter(Q(approval_required=False)|Q(approvals__decision="approved")).distinct()
         supplier_payments = SupplierPayment.objects.select_related("supplier_invoice","supplier_invoice__purchase_order","supplier_invoice__supplier","recorded_by")
         if ids is not None:
             payments = payments.filter(sales_order__division_id__in=ids)
