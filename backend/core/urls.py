@@ -14,6 +14,7 @@ from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseO
 from .machine_views import MachineRateViewSet, MachineOperationViewSet
 from .qc_views import QCInspectionViewSet
 from .delivery_views import DeliveryJobViewSet
+from .finance_views import ExpenseRecordViewSet, CashbookView
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -44,6 +45,7 @@ router.register("production/machine-rates", MachineRateViewSet, basename="machin
 router.register("production/machine-operations", MachineOperationViewSet, basename="machine-operation")
 router.register("production/qc-inspections", QCInspectionViewSet, basename="qc-inspection")
 router.register("production/deliveries", DeliveryJobViewSet, basename="delivery-job")
+router.register("finance/expenses", ExpenseRecordViewSet, basename="finance-expense")
 
 urlpatterns = [
     path("auth/csrf/", csrf_token, name="auth-csrf"),
@@ -52,6 +54,7 @@ urlpatterns = [
     path("auth/logout/", session_logout, name="auth-logout"),
     path("auth/me/", session_me, name="auth-me"),
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
+    path("finance/cashbook/", CashbookView.as_view(), name="finance-cashbook"),
     path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
     path("health/", health, name="api-health"),
     path("files/upload/", PrivateFileUploadView.as_view(), name="private-file-upload"),
