@@ -62,7 +62,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
         from .permissions import permission_scope_division_ids
         manager_divisions = set()
         for permission_code in (
-            "production.jobcard.view", "production.qc.inspect", "production.machine.record",
+            "production.jobcard.view", "production.qc.inspect", "production.machine.record", "production.delivery.manage",
         ):
             scoped = permission_scope_division_ids(profile, permission_code)
             if scoped is None:
