@@ -76,3 +76,6 @@ for purchasing_model in (
 
 for machine_model in (models.MachineRate, models.MachineOperation):
     admin.site.register(machine_model, InventoryReadOnlyAdmin)
+
+
+admin.site.register(models.QCInspection, InventoryReadOnlyAdmin)
