@@ -179,6 +179,18 @@ def post_goods_receipt(*, receipt_id, actor):
     lines = list(receipt.lines.select_related("purchase_order_line__material"))
     if not lines:
         raise ValidationError({"lines": "A goods receipt requires at least one line."})
+    # Re-check cumulative quantities while holding the purchase-order row lock.
+    # This prevents two independently drafted GRNs from over-receiving the same PO.
+    for line in lines:
+        po_line = line.purchase_order_line
+        already_posted = sum((row.received_quantity for row in GoodsReceiptLine.objects.filter(
+            purchase_order_line=po_line,
+            goods_receipt__status=GoodsReceiptNote.Status.POSTED,
+        )), Decimal("0"))
+        if already_posted + line.received_quantity > po_line.quantity:
+            raise ValidationError({
+                "received_quantity": f"Posting this GRN would exceed ordered quantity for {po_line.material.material_code}."
+            })
     for line in lines:
         if line.accepted_quantity:
             post_stock_movement(material_id=line.purchase_order_line.material_id,
