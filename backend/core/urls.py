@@ -10,6 +10,7 @@ from .founder_config_views import FounderConfigurationView
 from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
 from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, OffcutRecordViewSet, StockMovementViewSet
+from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseOrderViewSet, SupplierInvoiceViewSet, GoodsReceiptViewSet, SupplierPaymentViewSet
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -30,6 +31,12 @@ router.register("inventory/materials", InventoryMaterialViewSet, basename="inven
 router.register("inventory/rates", MaterialRateViewSet, basename="inventory-rate")
 router.register("inventory/stock-movements", StockMovementViewSet, basename="stock-movement")
 router.register("inventory/offcuts", OffcutRecordViewSet, basename="inventory-offcut")
+router.register("purchasing/suppliers", SupplierViewSet, basename="purchasing-supplier")
+router.register("purchasing/requests", PurchaseRequestViewSet, basename="purchase-request")
+router.register("purchasing/orders", PurchaseOrderViewSet, basename="purchase-order")
+router.register("purchasing/invoices", SupplierInvoiceViewSet, basename="supplier-invoice")
+router.register("purchasing/goods-receipts", GoodsReceiptViewSet, basename="goods-receipt")
+router.register("purchasing/payments", SupplierPaymentViewSet, basename="supplier-payment")
 
 urlpatterns = [
     path("auth/csrf/", csrf_token, name="auth-csrf"),
