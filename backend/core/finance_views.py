@@ -226,6 +226,8 @@ class CashbookView(APIView):
             "supplier_payments_by_method":supplier_payment_by_method,
             "receipt_count":payments.count(),"expense_count":expenses.count(),
             "supplier_payment_count":supplier_payments.count(),
+            "account_balances":account_balances,
+            "account_balance_status":"configured" if account_balances else "opening_accounts_not_configured",
             "entries":entries[:500],
             "note":"Account balances use Founder-configured opening balances plus recorded receipts less recorded expenses and supplier payments from each account opening date. Transfers, bank fees and unrecorded transactions are not included; this is not yet a complete double-entry general ledger."
         })
