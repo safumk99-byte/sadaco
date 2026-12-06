@@ -91,3 +91,29 @@ class FinanceCashbookTests(TestCase):
         self.assertIsNone(response.data["net_profit"])
         self.assertEqual(response.data["profit_status"],"pending_job_costing_integration")
         self.assertEqual(len(response.data["division_summary"]),1)
+
+
+    def test_manager_expense_above_configured_limit_requires_founder_approval(self):
+        self.division.manager_expense_limit=Decimal("500.00")
+        self.division.save(update_fields=["manager_expense_limit"])
+        response=self.client.post("/api/finance/expenses/",{
+            "division":str(self.division.pk),"expense_date":"2026-12-06","category":"Equipment",
+            "description":"Unapproved equipment purchase","amount":"750.00","payment_method":"bank",
+        },format="json")
+        self.assertEqual(response.status_code,201,response.data)
+        self.assertTrue(response.data["approval_required"])
+        self.assertEqual(response.data["approval_status"],"pending")
+        book=self.client.get("/api/finance/cashbook/")
+        self.assertEqual(book.status_code,200,book.data)
+        self.assertEqual(Decimal(book.data["expenses_total"]),Decimal("0.00"))
+
+    def test_manager_expense_within_configured_limit_is_recorded_without_approval(self):
+        self.division.manager_expense_limit=Decimal("500.00")
+        self.division.save(update_fields=["manager_expense_limit"])
+        response=self.client.post("/api/finance/expenses/",{
+            "division":str(self.division.pk),"expense_date":"2026-12-06","category":"Travel",
+            "description":"Local transport","amount":"250.00","payment_method":"cash",
+        },format="json")
+        self.assertEqual(response.status_code,201,response.data)
+        self.assertFalse(response.data["approval_required"])
+        self.assertEqual(response.data["approval_status"],"approved")
