@@ -233,3 +233,22 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(self.client.delete(f"/api/inventory/materials/{self.material.pk}/").status_code, 204)
         self.material.refresh_from_db()
         self.assertFalse(self.material.is_active)
+
+
+    def test_offcut_identity_cannot_be_edited_or_deleted(self):
+        offcut, _ = record_offcut_return(
+            material_id=self.material.pk,
+            offcut_code="OFF-LOCK",
+            width_mm=Decimal("100"),
+            height_mm=Decimal("100"),
+            usable_area_sq_mm=Decimal("9000"),
+            quantity=Decimal("1"),
+            actor=self.staff,
+        )
+        offcut.width_mm = Decimal("50")
+        with self.assertRaises(ValidationError):
+            offcut.save()
+        with self.assertRaises(ValidationError):
+            offcut.delete()
+        with self.assertRaises(ValidationError):
+            OffcutRecord.objects.filter(pk=offcut.pk).update(status=OffcutRecord.Status.SCRAPPED)
