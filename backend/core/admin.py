@@ -83,3 +83,6 @@ admin.site.register(models.QCInspection, InventoryReadOnlyAdmin)
 
 for delivery_model in (models.DeliveryJob, models.DeliveryEvent):
     admin.site.register(delivery_model, InventoryReadOnlyAdmin)
+
+
+admin.site.register(models.ExpenseRecord, InventoryReadOnlyAdmin)
