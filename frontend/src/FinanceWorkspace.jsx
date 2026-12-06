@@ -8,6 +8,8 @@ const today=()=>new Date().toISOString().slice(0,10);
 export default function FinanceWorkspace({options,can,onError}){
   const [cashbook,setCashbook]=useState(null);
   const [expenses,setExpenses]=useState([]);
+  const [suppliers,setSuppliers]=useState([]);
+  const [orders,setOrders]=useState([]);
   const [loading,setLoading]=useState(false);
   const [saving,setSaving]=useState(false);
   const [showForm,setShowForm]=useState(false);
@@ -18,11 +20,12 @@ export default function FinanceWorkspace({options,can,onError}){
   const load=useCallback(async()=>{
     setLoading(true);
     try{
-      const [book,expenseData]=await Promise.all([
+      const [book,expenseData,supplierData,orderData]=await Promise.all([
         api.get("/finance/cashbook/"+(query?"?"+query:"")),
-        api.get("/finance/expenses/"+(query?"?"+query:""))
+        api.get("/finance/expenses/"+(query?"?"+query:"")),
+        api.get("/purchasing/suppliers/"),api.get("/sales-orders/")
       ]);
-      setCashbook(book);setExpenses(rows(expenseData));
+      setCashbook(book);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));
     }catch(error){onError(error.message);}
     finally{setLoading(false);}
   },[query,onError]);
@@ -61,8 +64,8 @@ export default function FinanceWorkspace({options,can,onError}){
         <label>Amount (INR)<input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm(v=>({...v,amount:e.target.value}))}/></label>
         <label>Payment method<select required value={form.payment_method} onChange={e=>setForm(v=>({...v,payment_method:e.target.value}))}><option value="">Select method</option><option value="cash">Cash</option><option value="bank">Bank</option><option value="upi">UPI</option><option value="other">Other</option></select></label>
         <label>Reference<input value={form.reference} onChange={e=>setForm(v=>({...v,reference:e.target.value}))}/></label>
-        <label>Supplier (optional)<select value={form.supplier} onChange={e=>setForm(v=>({...v,supplier:e.target.value}))}><option value="">None</option>{(options.suppliers||[]).filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <label>Sales order (optional)<select value={form.sales_order} onChange={e=>setForm(v=>({...v,sales_order:e.target.value}))}><option value="">None</option>{(options.sales_orders||[]).filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.order_number}</option>)}</select></label>
+        <label>Supplier (optional)<select value={form.supplier} onChange={e=>setForm(v=>({...v,supplier:e.target.value}))}><option value="">None</option>{suppliers.filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label>Sales order (optional)<select value={form.sales_order} onChange={e=>setForm(v=>({...v,sales_order:e.target.value}))}><option value="">None</option>{orders.filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.order_number}</option>)}</select></label>
       </div>
       <label>Description<textarea required value={form.description} onChange={e=>setForm(v=>({...v,description:e.target.value}))}/></label>
       <label>Notes<textarea value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label>
