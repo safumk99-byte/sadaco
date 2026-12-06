@@ -49,7 +49,10 @@ class ExpenseRecord(UUIDModel):
 
     class Meta:
         ordering = ["-expense_date", "-created_at"]
-        constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name="ck_expense_amount_positive")]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="ck_expense_amount_positive"),
+            models.CheckConstraint(condition=Q(approval_required__in=[True, False]), name="ck_expense_approval_flag_valid"),
+        ]
         indexes = [models.Index(fields=["division", "expense_date", "category"], name="ix_expense_div_date_cat")]
 
     @property
