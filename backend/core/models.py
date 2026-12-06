@@ -1307,6 +1307,8 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
     )
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(null=True, blank=True)
+    hourly_rate_snapshot = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    labour_cost_snapshot = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
     work_description = models.TextField(blank=True)
 
     class Meta:
@@ -1357,6 +1359,21 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.filter(pk=self.pk).first()
+            if previous and previous.ended_at is None and self.ended_at is not None:
+                from .job_costing_models import JobLabourRate
+                rate = JobLabourRate.objects.filter(
+                    division_id=self.job_card.division_id,
+                    effective_from__lte=timezone.localdate(self.started_at),
+                ).filter(Q(staff=self.staff) | Q(staff__isnull=True)).order_by(
+                    models.Case(models.When(staff=self.staff, then=0), default=1),
+                    "-effective_from",
+                ).first()
+                if rate:
+                    self.hourly_rate_snapshot = rate.hourly_rate
+                    seconds = (self.ended_at - self.started_at).total_seconds()
+                    self.labour_cost_snapshot = (rate.hourly_rate * models.DecimalField().to_python(seconds / 3600)).quantize(__import__("decimal").Decimal("0.0001"))
         self.full_clean()
         super().save(*args, **kwargs)
 
@@ -1386,3 +1403,4 @@ from .delivery_models import DeliveryJob, DeliveryEvent  # noqa: E402,F401
 
 # Phase 2 cashbook and operating expense records.
 from .finance_models import ExpenseRecord, ExpenseApproval  # noqa: E402,F401
+\n\n# Phase 2 job-costing rate history.\nfrom .job_costing_models import JobLabourRate  # noqa: E402,F401\n
