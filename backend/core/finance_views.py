@@ -1,0 +1,135 @@
+from datetime import date
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.db.models import Sum
+from rest_framework import status, viewsets
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .finance_models import ExpenseRecord
+from .finance_serializers import ExpenseCreateSerializer, ExpenseReadSerializer, PaymentReadSerializer
+from .models import AuditEvent, PaymentRecord
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
+
+
+class ExpenseRecordViewSet(viewsets.ModelViewSet):
+    permission_classes = [IsActiveStaff]
+    serializer_class = ExpenseReadSerializer
+    http_method_names = ["get","post","head","options"]
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return ExpenseRecord.objects.none()
+        ids = permission_scope_division_ids(profile,"finance.expense.manage")
+        queryset = ExpenseRecord.objects.select_related("division","supplier","sales_order","created_by")
+        if ids is not None:
+            queryset = queryset.filter(division_id__in=ids)
+        division = self.request.query_params.get("division")
+        if division:
+            queryset = queryset.filter(division_id=division)
+        date_from = self.request.query_params.get("date_from")
+        date_to = self.request.query_params.get("date_to")
+        if date_from:
+            queryset = queryset.filter(expense_date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(expense_date__lte=date_to)
+        return queryset
+
+    @transaction.atomic
+    def create(self,request,*args,**kwargs):
+        profile = active_staff_profile(request.user)
+        if not is_founder(profile) and not permission_scope_division_ids(profile,"finance.expense.manage"):
+            raise ValidationError({"permission":"Expense recording permission is not configured for your role."})
+        serializer = ExpenseCreateSerializer(
+            data=request.data,context={"request":request,"profile":profile,"is_founder":is_founder(profile)}
+        )
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        division = data["division"]
+        if not (is_founder(profile) or division.pk in permission_scope_division_ids(profile,"finance.expense.manage")):
+            raise ValidationError({"division":"You cannot record expenses for this division."})
+        try:
+            expense = ExpenseRecord.objects.create(created_by=profile,**data)
+        except DjangoValidationError as exc:
+            detail = getattr(exc,"message_dict",None) or getattr(exc,"messages",[str(exc)])
+            raise ValidationError(detail)
+        AuditEvent.objects.create(actor=profile,entity_type="ExpenseRecord",entity_id=expense.pk,
+            action="expense_recorded",after_data={"division_id":str(division.pk),
+            "amount":str(expense.amount),"category":expense.category,
+            "payment_method":expense.payment_method,"expense_date":expense.expense_date.isoformat()})
+        return Response(self.get_serializer(expense).data,status=status.HTTP_201_CREATED)
+
+    def update(self,request,*args,**kwargs):
+        raise ValidationError({"detail":"Expense records are immutable; record a correcting entry instead."})
+
+    def partial_update(self,request,*args,**kwargs):
+        return self.update(request,*args,**kwargs)
+
+    def destroy(self,request,*args,**kwargs):
+        raise ValidationError({"detail":"Expense records cannot be deleted."})
+
+
+class CashbookView(APIView):
+    permission_classes = [IsActiveStaff]
+
+    def get(self,request):
+        profile = active_staff_profile(request.user)
+        ids = permission_scope_division_ids(profile,"finance.cashbook.view")
+        if ids == []:
+            raise ValidationError({"permission":"Cashbook access is not configured for your role."})
+        payments = PaymentRecord.objects.select_related("sales_order","sales_order__division","recorded_by")
+        expenses = ExpenseRecord.objects.select_related("division","created_by","supplier")
+        if ids is not None:
+            payments = payments.filter(sales_order__division_id__in=ids)
+            expenses = expenses.filter(division_id__in=ids)
+        division = request.query_params.get("division")
+        if division:
+            payments = payments.filter(sales_order__division_id=division)
+            expenses = expenses.filter(division_id=division)
+        date_from = request.query_params.get("date_from")
+        date_to = request.query_params.get("date_to")
+        for qs_name, qs in (("payments",payments),("expenses",expenses)):
+            if date_from:
+                if qs_name == "payments":
+                    payments = qs.filter(recorded_at__date__gte=date_from)
+                else:
+                    expenses = qs.filter(expense_date__gte=date_from)
+            if date_to:
+                if qs_name == "payments":
+                    payments = payments.filter(recorded_at__date__lte=date_to)
+                else:
+                    expenses = expenses.filter(expense_date__lte=date_to)
+        payment_total = payments.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        expense_total = expenses.aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
+        payment_by_method = {row["payment_method"]:str(row["total"]) for row in payments.values("payment_method").annotate(total=Sum("amount"))}
+        expense_by_method = {row["payment_method"]:str(row["total"]) for row in expenses.values("payment_method").annotate(total=Sum("amount"))}
+        entries = []
+        for item in payments[:500]:
+            entries.append({
+                "id":str(item.pk),"entry_type":"receipt","date":item.recorded_at.isoformat(),
+                "division":str(item.sales_order.division_id),"division_name":item.sales_order.division.name,
+                "reference":item.sales_order.order_number,"description":item.get_payment_type_display()+" received",
+                "amount":str(item.amount),"payment_method":item.payment_method,
+                "recorded_by":item.recorded_by.display_name,
+            })
+        for item in expenses[:500]:
+            entries.append({
+                "id":str(item.pk),"entry_type":"expense","date":item.expense_date.isoformat(),
+                "division":str(item.division_id),"division_name":item.division.name,
+                "reference":item.reference,"description":item.category+" — "+item.description,
+                "amount":str(item.amount),"payment_method":item.payment_method,
+                "recorded_by":item.created_by.display_name,
+            })
+        entries.sort(key=lambda row:row["date"],reverse=True)
+        return Response({
+            "receipts_total":str(payment_total),"expenses_total":str(expense_total),
+            "net_cash_movement":str(payment_total-expense_total),
+            "receipts_by_method":payment_by_method,"expenses_by_method":expense_by_method,
+            "receipt_count":payments.count(),"expense_count":expenses.count(),
+            "entries":entries[:500],
+            "note":"This is a cashbook view of recorded customer receipts and operating expenses, not a complete double-entry general ledger."
+        })
