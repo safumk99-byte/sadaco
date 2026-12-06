@@ -25,7 +25,9 @@ def _audit(actor, obj, action, before=None, after=None, reason=""):
 
 @transaction.atomic
 def create_purchase_request(*, division_id, supplier_id, request_number, required_by, notes, lines, actor):
-    division = Division.objects.select_for_update().get(pk=division_id, is_active=True)
+    division = Division.objects.select_for_update().filter(pk=division_id, is_active=True).first()
+    if division is None:
+        raise ValidationError({"division": "Select an active division."})
     _require(actor, "purchasing.request.create", division.pk)
     supplier = Supplier.objects.filter(pk=supplier_id, division=division, is_active=True).first()
     if supplier is None:
@@ -119,7 +121,9 @@ def convert_purchase_request_to_order(*, request_id, purchase_order_number, orde
 
 @transaction.atomic
 def create_supplier_invoice(*, purchase_order_id, invoice_number, invoice_date, due_date, total_amount, variance_reason, reference, notes, actor):
-    order = PurchaseOrder.objects.select_for_update().select_related("division", "supplier").get(pk=purchase_order_id)
+    order = PurchaseOrder.objects.select_for_update().select_related("division", "supplier").filter(pk=purchase_order_id).first()
+    if order is None:
+        raise ValidationError({"purchase_order": "Select a valid purchase order."})
     _require(actor, "purchasing.invoice.create", order.division_id)
     if order.status == PurchaseOrder.Status.CANCELLED:
         raise ValidationError({"purchase_order": "Cancelled purchase orders cannot be invoiced."})
@@ -135,11 +139,15 @@ def create_supplier_invoice(*, purchase_order_id, invoice_number, invoice_date, 
 
 @transaction.atomic
 def create_goods_receipt(*, purchase_order_id, supplier_invoice_id, grn_number, received_date, lines, notes, actor):
-    order = PurchaseOrder.objects.select_for_update().select_related("division").get(pk=purchase_order_id)
+    order = PurchaseOrder.objects.select_for_update().select_related("division").filter(pk=purchase_order_id).first()
+    if order is None:
+        raise ValidationError({"purchase_order": "Select a valid purchase order."})
     _require(actor, "purchasing.receipt.create", order.division_id)
     if order.status not in {PurchaseOrder.Status.ISSUED, PurchaseOrder.Status.PARTIALLY_RECEIVED}:
         raise ValidationError({"purchase_order": "Only open purchase orders can receive goods."})
-    invoice = SupplierInvoice.objects.get(pk=supplier_invoice_id, purchase_order=order)
+    invoice = SupplierInvoice.objects.filter(pk=supplier_invoice_id, purchase_order=order).first()
+    if invoice is None:
+        raise ValidationError({"supplier_invoice": "Select an invoice belonging to this purchase order."})
     receipt = GoodsReceiptNote.objects.create(division=order.division, purchase_order=order,
         supplier_invoice=invoice, grn_number=grn_number.strip(), received_date=received_date or timezone.localdate(),
         received_by=actor, notes=notes.strip())
@@ -221,7 +229,9 @@ def post_goods_receipt(*, receipt_id, actor):
 
 @transaction.atomic
 def record_supplier_payment(*, invoice_id, payment_date, amount, method, reference, notes, actor):
-    invoice = SupplierInvoice.objects.select_for_update().select_related("purchase_order").get(pk=invoice_id)
+    invoice = SupplierInvoice.objects.select_for_update().select_related("purchase_order").filter(pk=invoice_id).first()
+    if invoice is None:
+        raise ValidationError({"supplier_invoice": "Select a valid supplier invoice."})
     _require(actor, "purchasing.payment.record", invoice.purchase_order.division_id)
     amount = Decimal(str(amount))
     if amount <= 0:
