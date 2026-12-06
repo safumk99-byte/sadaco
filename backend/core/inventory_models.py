@@ -283,10 +283,14 @@ class StockMovement(UUIDModel):
             invoice = self.supplier_invoice
             if invoice.purchase_order.division_id != self.division_id:
                 errors["supplier_invoice"] = "Supplier invoice must belong to the movement division."
+            if self.purchase_order_line_id and invoice.purchase_order_id != self.purchase_order_line.purchase_order_id:
+                errors["supplier_invoice"] = "Supplier invoice must belong to the same purchase order as the receipt line."
         if self.goods_receipt_note_id:
             grn = self.goods_receipt_note
             if grn.division_id != self.division_id:
                 errors["goods_receipt_note"] = "Goods receipt note must belong to the movement division."
+            if self.purchase_order_line_id and grn.purchase_order_id != self.purchase_order_line.purchase_order_id:
+                errors["goods_receipt_note"] = "Goods receipt note must belong to the same purchase order as the receipt line."
             if self.supplier_invoice_id and grn.supplier_invoice_id != self.supplier_invoice_id:
                 errors["goods_receipt_note"] = "Goods receipt note and supplier invoice must match."
         if self.movement_type == self.MovementType.PURCHASE_RECEIPT:
