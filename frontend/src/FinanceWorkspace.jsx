@@ -13,6 +13,8 @@ export default function FinanceWorkspace({options,can,onError}){
   const [orders,setOrders]=useState([]);
   const [loading,setLoading]=useState(false);
   const [saving,setSaving]=useState(false);
+  const [approvalTarget,setApprovalTarget]=useState("");
+  const [approvalReason,setApprovalReason]=useState("");
   const [showForm,setShowForm]=useState(false);
   const [filters,setFilters]=useState({division:"",date_from:"",date_to:""});
   const [form,setForm]=useState({division:"",expense_date:today(),category:"",description:"",amount:"",payment_method:"",reference:"",supplier:"",sales_order:"",notes:""});
@@ -32,6 +34,16 @@ export default function FinanceWorkspace({options,can,onError}){
     finally{setLoading(false);}
   },[query,onError]);
   useEffect(()=>{load();},[load]);
+
+  async function decideExpense(decision){
+    if(!approvalTarget||!approvalReason.trim())return;
+    setSaving(true);onError("");
+    try{
+      await api.post("/finance/expenses/"+approvalTarget+"/approval/",{decision,reason:approvalReason.trim()});
+      setApprovalTarget("");setApprovalReason("");await load();
+    }catch(error){onError(error.message);}
+    finally{setSaving(false);}
+  }
 
   async function submit(event){
     event.preventDefault();setSaving(true);onError("");
@@ -96,7 +108,8 @@ export default function FinanceWorkspace({options,can,onError}){
         <div className="table-scroll"><table><thead><tr><th>Division</th><th>Sales</th><th>Receivables</th><th>Expenses</th><th>Supplier payments</th></tr></thead><tbody>{report.division_summary.map(item=><tr key={item.division_id}><td>{item.division_name}</td><td>{money(item.sales_total)}</td><td>{money(item.customer_receivables)}</td><td>{money(item.expenses)}</td><td>{money(item.supplier_payments)}</td></tr>)}</tbody></table></div>
       </div>
       <div className="panel table-panel"><div className="panel-head"><div><h3>Expense register</h3><p className="muted">Immutable division-scoped expense history.</p></div></div>
-        <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Category</th><th>Description</th><th>Supplier</th><th>Payment method</th><th>Amount</th></tr></thead><tbody>{expenses.map(item=><tr key={item.id}><td>{item.expense_date}</td><td>{item.division_name}</td><td>{item.category}</td><td>{item.description}</td><td>{item.supplier_name||"—"}</td><td>{item.payment_method}</td><td>{money(item.amount)}</td></tr>)}</tbody></table>{!expenses.length&&<div className="empty">No expenses recorded.</div>}</div>
+        <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Category</th><th>Description</th><th>Supplier</th><th>Payment method</th><th>Amount</th><th>Approval</th></tr></thead><tbody>{expenses.map(item=><tr key={item.id}><td>{item.expense_date}</td><td>{item.division_name}</td><td>{item.category}</td><td>{item.description}</td><td>{item.supplier_name||"—"}</td><td>{item.payment_method}</td><td>{money(item.amount)}</td><td>{item.approval_status==="pending"?(can("finance.expense.approve")?<button className="secondary" onClick={()=>{setApprovalTarget(item.id);setApprovalReason("");}}>Review</button>:<span className="status status-pending">Pending Founder</span>):<span className="status">{item.approval_status}</span>}</td></tr>)}</tbody></table>{!expenses.length&&<div className="empty">No expenses recorded.</div>}</div>
+        {approvalTarget&&<div className="panel"><h4>Founder expense decision</h4><label>Decision reason<textarea required value={approvalReason} onChange={e=>setApprovalReason(e.target.value)} placeholder="Explain the approval or rejection decision"/></label><div className="form-actions"><button className="secondary" onClick={()=>setApprovalTarget("")}>Cancel</button><button className="secondary" disabled={saving||!approvalReason.trim()} onClick={()=>decideExpense("rejected")}>Reject</button><button className="primary" disabled={saving||!approvalReason.trim()} onClick={()=>decideExpense("approved")}>Approve</button></div></div>}
       </div>
     </>}
   </div>;
