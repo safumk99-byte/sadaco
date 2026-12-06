@@ -26,7 +26,7 @@ from .permissions import IsActiveStaff, active_staff_profile, has_permission, is
 from .qc_models import QCInspection
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
-from .job_costing_models import JobLabourRate, JobCostAdjustment
+from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate
 from .job_costing_services import calculate_job_cost
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
@@ -145,6 +145,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
         if request.method == "POST":
             if not (is_founder(profile) or has_permission(profile, "finance.expense.record", division_id=job.division_id)):
                 raise PermissionDenied("You do not have permission to record job cost entries.")
+            record_type = str(request.data.get("record_type", "actual")).strip()
             cost_type = str(request.data.get("cost_type", "")).strip()
             description = str(request.data.get("description", "")).strip()
             reference = str(request.data.get("source_reference", "")).strip()
@@ -152,19 +153,39 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 amount = Decimal(str(request.data.get("amount", "")))
             except Exception:
                 raise APIValidationError({"amount": "Enter a valid cost amount."})
-            if cost_type not in JobCostAdjustment.CostType.values:
-                raise APIValidationError({"cost_type": "Select a valid cost category."})
             if not description or amount <= 0:
                 raise APIValidationError({"detail": "A description and positive amount are required."})
-            entry = JobCostAdjustment.objects.create(
-                job_card=job, cost_type=cost_type, description=description,
-                amount=amount, source_reference=reference, created_by=profile,
-            )
+            if record_type == "estimate":
+                if cost_type not in JobCostEstimate.CostType.values:
+                    raise APIValidationError({"cost_type": "Select a valid estimate category."})
+                latest = JobCostEstimate.objects.filter(job_card=job).order_by("-revision").values_list("revision", flat=True).first() or 0
+                try:
+                    revision = int(request.data.get("revision", latest or 1))
+                except (TypeError, ValueError):
+                    raise APIValidationError({"revision": "Revision must be a positive integer."})
+                if revision < 1 or revision not in {max(1, latest), latest + 1}:
+                    raise APIValidationError({"revision": "Add to the current estimate revision or start the next revision."})
+                entry = JobCostEstimate.objects.create(
+                    job_card=job, cost_type=cost_type, description=description,
+                    amount=amount, revision=revision, source_reference=reference,
+                    created_by=profile,
+                )
+                entity_type, action = "JobCostEstimate", "estimate_recorded"
+            elif record_type == "actual":
+                if cost_type not in JobCostAdjustment.CostType.values:
+                    raise APIValidationError({"cost_type": "Select a valid actual cost category."})
+                entry = JobCostAdjustment.objects.create(
+                    job_card=job, cost_type=cost_type, description=description,
+                    amount=amount, source_reference=reference, created_by=profile,
+                )
+                entity_type, action = "JobCostAdjustment", "recorded"
+            else:
+                raise APIValidationError({"record_type": "Record type must be estimate or actual."})
             AuditEvent.objects.create(
-                actor=profile, entity_type="JobCostAdjustment", entity_id=entry.pk,
-                action="recorded", after_data={"job_card_id": str(job.pk),
-                "cost_type": entry.cost_type, "amount": str(entry.amount),
-                "source_reference": entry.source_reference},
+                actor=profile, entity_type=entity_type, entity_id=entry.pk,
+                action=action, after_data={"job_card_id": str(job.pk),
+                "record_type": record_type, "cost_type": entry.cost_type,
+                "amount": str(entry.amount), "source_reference": entry.source_reference},
             )
 
         summary = calculate_job_cost(job)
@@ -186,6 +207,16 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 for row in adjustment_rows
             ]},
             "known_cost_subtotal": str(summary["known_cost_subtotal"]),
+            "estimate_revision": summary["estimate_revision"],
+            "estimated_cost": str(summary["estimated_cost"]) if summary["estimated_cost"] is not None else None,
+            "estimated_cost_by_type": {key: str(value) for key, value in summary["estimated_cost_by_type"].items()},
+            "actual_cost_by_type": {key: str(value) for key, value in summary["actual_cost_by_type"].items()} if summary["actual_cost_by_type"] is not None else None,
+            "cost_variance": str(summary["cost_variance"]) if summary["cost_variance"] is not None else None,
+            "cost_variance_status": summary["cost_variance_status"],
+            "estimates": [{"id": str(row.pk), "cost_type": row.cost_type, "description": row.description,
+                "amount": str(row.amount), "revision": row.revision, "source_reference": row.source_reference,
+                "created_by": row.created_by.display_name, "created_at": row.created_at.isoformat()}
+                for row in summary["estimates"]],
             "actual_cost": str(summary["actual_cost"]) if summary["actual_cost"] is not None else None,
             "cost_status": "complete" if summary["complete"] else "incomplete",
             "incomplete_reasons": [
