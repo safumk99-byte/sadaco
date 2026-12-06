@@ -140,3 +140,59 @@ class ExpenseApproval(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Expense approval history cannot be deleted.")
+
+
+class FinanceAccountQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Finance account changes must use the audited account configuration workflow.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Finance account changes must use the audited account configuration workflow.")
+
+    def delete(self):
+        raise ValidationError("Finance accounts cannot be deleted; deactivate or correct through an audited workflow.")
+
+
+class FinanceAccountManager(models.Manager.from_queryset(FinanceAccountQuerySet)):
+    pass
+
+
+class FinanceAccount(UUIDModel):
+    class AccountType(models.TextChoices):
+        CASH = "cash", "Cash"
+        BANK = "bank", "Bank"
+        UPI = "upi", "UPI"
+
+    division = models.ForeignKey(Division, on_delete=models.PROTECT, related_name="finance_accounts")
+    account_type = models.CharField(max_length=12, choices=AccountType.choices)
+    account_name = models.CharField(max_length=120)
+    opening_balance = models.DecimalField(max_digits=16, decimal_places=2)
+    opening_date = models.DateField()
+    is_active = models.BooleanField(default=True)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="created_finance_accounts")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = FinanceAccountManager()
+
+    class Meta:
+        ordering = ["division__name", "account_type"]
+        constraints = [
+            models.UniqueConstraint(fields=["division", "account_type"], name="uq_finance_account_div_type"),
+        ]
+
+    def clean(self):
+        if self.created_by_id and self.division_id and not staff_has_division_access(self.created_by_id, self.division_id):
+            from .permissions import is_founder
+            if not is_founder(self.created_by):
+                raise ValidationError({"created_by": "Account author must have access to the division."})
+        if not self.account_name.strip():
+            raise ValidationError({"account_name": "Account name is required."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Finance accounts cannot be deleted.")
