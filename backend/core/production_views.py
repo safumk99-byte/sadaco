@@ -22,6 +22,7 @@ from .models import (
     DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
+from .qc_models import QCInspection
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
     ProductionStageAssignmentSerializer, ProductionStageSerializer,
@@ -286,6 +287,10 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
                 ).get(pk=stage.pk)
                 if locked.status == ProductionStage.Status.COMPLETED:
                     raise APIValidationError({"status": "Completed stages cannot be changed."})
+                if locked.stage_code == "packing-installation" and new_status == ProductionStage.Status.COMPLETED:
+                    latest_qc = QCInspection.objects.filter(job_card=locked.job_card).order_by("-inspection_number").first()
+                    if latest_qc is None or latest_qc.status != QCInspection.Status.PASSED:
+                        raise APIValidationError({"status": "Packing and delivery cannot be completed until the latest QC inspection has passed."})
                 before = {"status": locked.status}
                 now = timezone.now()
                 if new_status == ProductionStage.Status.IN_PROGRESS and locked.actual_start is None:
