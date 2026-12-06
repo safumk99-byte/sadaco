@@ -61,6 +61,21 @@ class InventoryMaterial(UUIDModel, TimeStampedModel):
         return f"{self.material_code} — {self.name}"
 
 
+class MaterialRateQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Material rate history is append-only; add a new effective-dated rate.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Material rate history is append-only; add a new effective-dated rate.")
+
+    def delete(self):
+        raise ValidationError("Material rate history cannot be deleted.")
+
+
+class MaterialRateManager(models.Manager.from_queryset(MaterialRateQuerySet)):
+    pass
+
+
 class MaterialRate(UUIDModel):
     """Append-only, effective-dated rate history; existing movements retain their snapshots."""
 
@@ -76,6 +91,8 @@ class MaterialRate(UUIDModel):
     notes = models.TextField(blank=True)
     created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="created_material_rates")
     created_at = models.DateTimeField(default=timezone.now)
+
+    objects = MaterialRateManager()
 
     class Meta:
         ordering = ["-effective_from", "-created_at"]
