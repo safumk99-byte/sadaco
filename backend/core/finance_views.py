@@ -44,7 +44,8 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def create(self,request,*args,**kwargs):
         profile = active_staff_profile(request.user)
-        if not is_founder(profile) and not permission_scope_division_ids(profile,"finance.expense.record"):
+        expense_scope = permission_scope_division_ids(profile,"finance.expense.record")
+        if not is_founder(profile) and expense_scope == []:
             raise ValidationError({"permission":"Expense recording permission is not configured for your role."})
         serializer = ExpenseCreateSerializer(
             data=request.data,context={"request":request,"profile":profile,"is_founder":is_founder(profile)}
@@ -52,7 +53,7 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         division = data["division"]
-        if not (is_founder(profile) or division.pk in permission_scope_division_ids(profile,"finance.expense.record")):
+        if not is_founder(profile) and expense_scope is not None and division.pk not in expense_scope:
             raise ValidationError({"division":"You cannot record expenses for this division."})
         try:
             expense = ExpenseRecord.objects.create(created_by=profile,**data)
