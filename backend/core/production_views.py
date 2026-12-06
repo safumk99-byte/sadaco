@@ -58,13 +58,14 @@ class JobCardViewSet(viewsets.ModelViewSet):
             return JobCard.objects.select_related(
                 "sales_order", "approved_design_revision", "division"
             ).prefetch_related("stages")
-        manager_divisions = set()
         from .permissions import permission_scope_division_ids
-        scoped = permission_scope_division_ids(profile, "production.jobcard.view")
-        if scoped is None:
-            manager_divisions = set(JobCard.objects.values_list("division_id", flat=True))
-        else:
-            manager_divisions = set(scoped)
+        manager_divisions = set()
+        for permission_code in (
+            "production.jobcard.view", "production.qc.inspect", "production.machine.record",
+        ):
+            scoped = permission_scope_division_ids(profile, permission_code)
+            if scoped:
+                manager_divisions.update(scoped)
         assigned_ids = ProductionStage.objects.filter(
             assigned_to=profile
         ).values_list("job_card_id", flat=True)
