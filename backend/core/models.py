@@ -1378,3 +1378,7 @@ from .qc_models import QCInspection  # noqa: E402,F401
 
 # Phase 2 delivery and installation workflow.
 from .delivery_models import DeliveryJob, DeliveryEvent  # noqa: E402,F401
+
+
+# Phase 2 cashbook and operating expense records.
+from .finance_models import ExpenseRecord  # noqa: E402,F401
