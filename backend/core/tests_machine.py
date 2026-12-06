@@ -5,7 +5,7 @@ from django.test import TestCase
 
 from .machine_models import MachineOperation, MachineRate
 from .machine_services import record_machine_operation, seed_supplied_machine_rates
-from .models import Permission, Role, RolePermission, StaffRole
+from .models import JobCard, Permission, Role, RolePermission, StaffRole
 from .tests_production_api import ProductionAPITests
 
 
@@ -14,7 +14,7 @@ class MachineOperationTests(TestCase):
         ProductionAPITests.setUp(self)
         response = ProductionAPITests.create_job_card(self, "MACHINE-TEST-JOB")
         self.assertEqual(response.status_code, 201, response.data)
-        self.job = __import__("core.models", fromlist=["JobCard"]).JobCard.objects.get(pk=response.data["id"])
+        self.job = JobCard.objects.get(pk=response.data["id"])
         role = Role.objects.get(code="manager")
         permission, _ = Permission.objects.get_or_create(
             code="production.machine.record",
