@@ -7,25 +7,6 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
     dependencies = [
         ("core", "0055_finance_database_guard_reconciliation"),
-
-        migrations.CreateModel(
-            name="JobCostAdjustment",
-            fields=[
-                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
-                ("cost_type", models.CharField(choices=[("finishing", "Finishing"), ("packing", "Packing"), ("delivery", "Delivery"), ("installation", "Installation"), ("other", "Other")], max_length=20)),
-                ("description", models.CharField(max_length=240)),
-                ("amount", models.DecimalField(decimal_places=4, max_digits=16)),
-                ("source_reference", models.CharField(blank=True, max_length=180)),
-                ("created_at", models.DateTimeField(auto_now_add=True)),
-                ("created_by", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="job_cost_adjustments", to="core.staffprofile")),
-                ("job_card", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="cost_adjustments", to="core.jobcard")),
-            ],
-            options={"ordering": ["created_at"]},
-        ),
-        migrations.AddConstraint(
-            model_name="jobcostadjustment",
-            constraint=models.CheckConstraint(condition=models.Q(("amount__gt", 0)), name="ck_job_cost_adjustment_positive"),
-        ),
     ]
 
     operations = [
@@ -63,5 +44,23 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="joblabourrate",
             constraint=models.UniqueConstraint(condition=models.Q(("staff__isnull", True)), fields=("division", "effective_from"), name="uq_job_labour_rate_div_date"),
+        ),
+        migrations.CreateModel(
+            name="JobCostAdjustment",
+            fields=[
+                ("id", models.UUIDField(default=uuid.uuid4, editable=False, primary_key=True, serialize=False)),
+                ("cost_type", models.CharField(choices=[("finishing", "Finishing"), ("packing", "Packing"), ("delivery", "Delivery"), ("installation", "Installation"), ("other", "Other")], max_length=20)),
+                ("description", models.CharField(max_length=240)),
+                ("amount", models.DecimalField(decimal_places=4, max_digits=16)),
+                ("source_reference", models.CharField(blank=True, max_length=180)),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("created_by", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="job_cost_adjustments", to="core.staffprofile")),
+                ("job_card", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="cost_adjustments", to="core.jobcard")),
+            ],
+            options={"ordering": ["created_at"]},
+        ),
+        migrations.AddConstraint(
+            model_name="jobcostadjustment",
+            constraint=models.CheckConstraint(condition=models.Q(("amount__gt", 0)), name="ck_job_cost_adjustment_positive"),
         ),
     ]
