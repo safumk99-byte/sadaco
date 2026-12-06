@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.db.models import Q, Sum
+from django.db.models.functions import TruncDate, TruncMonth
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -79,6 +80,36 @@ class FinanceReportsView(APIView):
         ) if job_cost_complete else None
         gross_profit = sales_total - job_cost_total if job_cost_total is not None else None
 
+        def period_summary(truncator, formatter):
+            buckets = {}
+            sources = [
+                (orders, "order_date", "sales", "grand_total"),
+                (receipts, "recorded_at", "receipts", "amount"),
+                (expenses, "expense_date", "expenses", "amount"),
+                (supplier_payments, "payment_date", "supplier_payments", "amount"),
+            ]
+            for queryset, field, key, amount_field in sources:
+                grouped = queryset.annotate(period=truncator(field)).values("period").annotate(total=Sum(amount_field))
+                for row in grouped:
+                    period = row["period"]
+                    if period is None:
+                        continue
+                    bucket_key = formatter(period)
+                    item = buckets.setdefault(bucket_key, {
+                        "sales": Decimal("0"), "receipts": Decimal("0"),
+                        "expenses": Decimal("0"), "supplier_payments": Decimal("0"),
+                    })
+                    item[key] += row["total"] or Decimal("0")
+            output = []
+            for bucket_key in sorted(buckets):
+                item = buckets[bucket_key]
+                item["net_cash_movement"] = item["receipts"] - item["expenses"] - item["supplier_payments"]
+                output.append({"period": bucket_key, **{key: str(value) for key, value in item.items()}})
+            return output
+
+        daily_summary = period_summary(TruncDate, lambda value: value.isoformat())
+        monthly_summary = period_summary(TruncMonth, lambda value: value.strftime("%Y-%m"))
+
         division_rows=[]
         divisions=Division.objects.filter(pk__in=ids) if ids is not None else Division.objects.all()
         if division:
@@ -112,4 +143,6 @@ class FinanceReportsView(APIView):
             "profit_status":"gross_profit_ready_net_profit_pending" if gross_profit is not None else "pending_job_costing_integration",
             "profit_note":"Gross profit is reported only when every in-period order has job cards and every job has complete material, labour, machine and additional cost capture. Net profit remains pending until all overhead and operating-cost allocations are verified; salary is not double-counted.",
             "division_summary":division_rows,
+            "daily_summary":daily_summary,
+            "monthly_summary":monthly_summary,
         })
