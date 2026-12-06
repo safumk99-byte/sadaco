@@ -1,0 +1,94 @@
+from decimal import Decimal
+
+from django.db.models import Sum
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .finance_models import ExpenseRecord
+from .models import Division, PaymentRecord, SalesOrder
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .purchasing_models import SupplierInvoice, SupplierPayment
+
+
+class FinanceReportsView(APIView):
+    permission_classes = [IsActiveStaff]
+
+    def get(self,request):
+        profile=active_staff_profile(request.user)
+        ids=permission_scope_division_ids(profile,"finance.cashbook.view")
+        if ids == []:
+            ids=permission_scope_division_ids(profile,"finance.expense.record")
+        if ids == []:
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Finance reporting access is not configured for your role.")
+
+        orders=SalesOrder.objects.exclude(status=SalesOrder.Status.CANCELLED)
+        receipts=PaymentRecord.objects.select_related("sales_order")
+        expenses=ExpenseRecord.objects.all()
+        invoices=SupplierInvoice.objects.select_related("purchase_order","supplier").prefetch_related("payments")
+        supplier_payments=SupplierPayment.objects.select_related("supplier_invoice","supplier_invoice__purchase_order")
+        if ids is not None:
+            orders=orders.filter(division_id__in=ids)
+            receipts=receipts.filter(sales_order__division_id__in=ids)
+            expenses=expenses.filter(division_id__in=ids)
+            invoices=invoices.filter(purchase_order__division_id__in=ids)
+            supplier_payments=supplier_payments.filter(supplier_invoice__purchase_order__division_id__in=ids)
+        division=request.query_params.get("division")
+        if division:
+            orders=orders.filter(division_id=division)
+            receipts=receipts.filter(sales_order__division_id=division)
+            expenses=expenses.filter(division_id=division)
+            invoices=invoices.filter(purchase_order__division_id=division)
+            supplier_payments=supplier_payments.filter(supplier_invoice__purchase_order__division_id=division)
+        date_from=request.query_params.get("date_from")
+        date_to=request.query_params.get("date_to")
+        if date_from:
+            orders=orders.filter(order_date__gte=date_from)
+            receipts=receipts.filter(recorded_at__date__gte=date_from)
+            expenses=expenses.filter(expense_date__gte=date_from)
+            invoices=invoices.filter(invoice_date__gte=date_from)
+            supplier_payments=supplier_payments.filter(payment_date__gte=date_from)
+        if date_to:
+            orders=orders.filter(order_date__lte=date_to)
+            receipts=receipts.filter(recorded_at__date__lte=date_to)
+            expenses=expenses.filter(expense_date__lte=date_to)
+            invoices=invoices.filter(invoice_date__lte=date_to)
+            supplier_payments=supplier_payments.filter(payment_date__lte=date_to)
+
+        sales_total=orders.aggregate(total=Sum("grand_total"))["total"] or Decimal("0")
+        receivables=orders.filter(balance_due__gt=0).aggregate(total=Sum("balance_due"))["total"] or Decimal("0")
+        receipts_total=receipts.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        expenses_total=expenses.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        supplier_payments_total=supplier_payments.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        supplier_payables=Decimal("0")
+        for invoice in invoices:
+            supplier_payables += invoice.total_amount - sum((payment.amount for payment in invoice.payments.all()),Decimal("0"))
+
+        division_rows=[]
+        divisions=Division.objects.filter(pk__in=ids) if ids is not None else Division.objects.all()
+        if division:
+            divisions=divisions.filter(pk=division)
+        for item in divisions.order_by("name"):
+            scoped_orders=orders.filter(division=item)
+            division_rows.append({
+                "division_id":str(item.pk),"division_name":item.name,
+                "sales_total":str(scoped_orders.aggregate(total=Sum("grand_total"))["total"] or Decimal("0")),
+                "customer_receivables":str(scoped_orders.filter(balance_due__gt=0).aggregate(total=Sum("balance_due"))["total"] or Decimal("0")),
+                "expenses":str(expenses.filter(division=item).aggregate(total=Sum("amount"))["total"] or Decimal("0")),
+                "supplier_payments":str(supplier_payments.filter(supplier_invoice__purchase_order__division=item).aggregate(total=Sum("amount"))["total"] or Decimal("0")),
+            })
+        return Response({
+            "sales_total":str(sales_total),
+            "customer_receivables":str(receivables),
+            "supplier_payables":str(supplier_payables),
+            "customer_receipts":str(receipts_total),
+            "operating_expenses":str(expenses_total),
+            "supplier_payments":str(supplier_payments_total),
+            "net_cash_movement":str(receipts_total-expenses_total-supplier_payments_total),
+            "gross_profit":None,
+            "net_profit":None,
+            "profit_status":"pending_job_costing_integration",
+            "profit_note":"Gross and net profit are not calculated until material, labour, machine, finishing, packing and delivery job costs are fully integrated. This avoids reporting an incomplete profit figure as final.",
+            "division_summary":division_rows,
+        })
