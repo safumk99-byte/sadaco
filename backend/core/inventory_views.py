@@ -20,6 +20,7 @@ from .inventory_serializers import (
     StockMovementCreateSerializer,
     StockMovementReadSerializer,
 )
+from .inventory_catalog import seed_standard_material_catalog
 from .inventory_services import (
     consume_offcut,
     post_stock_movement,
@@ -130,6 +131,21 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
                 | Q(variant_colour__icontains=search)
             )
         return queryset.distinct()
+
+    @action(detail=False, methods=["post"], url_path="seed-standard-catalog")
+    @transaction.atomic
+    def seed_standard_catalog(self, request):
+        profile = active_staff_profile(request.user)
+        if not is_founder(profile):
+            raise PermissionDenied("Only the Founder can load the SADACO standard material catalogue.")
+        division_id = request.data.get("division")
+        if not division_id:
+            raise ValidationError({"division": "Select a division."})
+        try:
+            result = seed_standard_material_catalog(division_id=division_id, actor=profile)
+        except DjangoValidationError as exc:
+            _api_validation_error(exc)
+        return Response(result, status=status.HTTP_200_OK)
 
     @transaction.atomic
     def perform_create(self, serializer):
