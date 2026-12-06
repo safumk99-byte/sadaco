@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db.models import Q, Sum
+from django.db.models import F, Q, Sum
 from django.db.models.functions import TruncDate, TruncMonth
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -89,7 +89,9 @@ class FinanceReportsView(APIView):
                 (supplier_payments, "payment_date", "supplier_payments", "amount"),
             ]
             for queryset, field, key, amount_field in sources:
-                grouped = queryset.annotate(period=truncator(field)).values("period").annotate(total=Sum(amount_field))
+                field_type = queryset.model._meta.get_field(field).get_internal_type()
+                period_expression = F(field) if truncator is TruncDate and field_type == "DateField" else truncator(field)
+                grouped = queryset.annotate(period=period_expression).values("period").annotate(total=Sum(amount_field))
                 for row in grouped:
                     period = row["period"]
                     if period is None:
