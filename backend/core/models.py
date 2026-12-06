@@ -1366,3 +1366,7 @@ from .machine_models import MachineRate, MachineOperation  # noqa: E402,F401
 
 # Phase 2 quality-control inspection history.
 from .qc_models import QCInspection  # noqa: E402,F401
+
+
+# Phase 2 delivery and installation workflow.
+from .delivery_models import DeliveryJob, DeliveryEvent  # noqa: E402,F401
