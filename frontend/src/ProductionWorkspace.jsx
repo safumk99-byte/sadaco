@@ -14,6 +14,11 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [jobForm,setJobForm]=useState({job_number:"",sales_order:"",approved_design_revision:"",division:"",department:"",planned_start:"",planned_completion:"",requirements:"",notes:""});
  const [timerForm,setTimerForm]=useState({production_stage:"",work_description:""});
  const [materials,setMaterials]=useState([]);
+ const [machineRates,setMachineRates]=useState([]);
+ const [machineOperations,setMachineOperations]=useState([]);
+ const [machineForm,setMachineForm]=useState({job_card:"",operation_type:"laser_cutting",duration_minutes:"",area_sq_ft:"",description:""});
+ const [machineDivision,setMachineDivision]=useState("");
+ const canRecordMachine=user.is_founder||(user.permissions||[]).includes("production.machine.record");
  const load=useCallback(async()=>{
   setLoading(true);onError("");
   try{
@@ -31,6 +36,16 @@ export default function ProductionWorkspace({user,options,onError}) {
   finally{setLoading(false);}
  },[onError,user]);
  useEffect(()=>{load();},[load]);
+ const loadMachineData=useCallback(async()=>{
+  if(!canRecordMachine)return;
+  const [ratesResult,opsResult]=await Promise.allSettled([
+   api.get("/production/machine-rates/"),api.get("/production/machine-operations/")
+  ]);
+  setMachineRates(ratesResult.status==="fulfilled"?rows(ratesResult.value):[]);
+  setMachineOperations(opsResult.status==="fulfilled"?rows(opsResult.value):[]);
+ },[canRecordMachine]);
+ useEffect(()=>{loadMachineData();},[loadMachineData]);
+ useEffect(()=>{if(!machineDivision&&options.divisions?.length)setMachineDivision(options.divisions[0].id);},[machineDivision,options.divisions]);
  const visible=useMemo(()=>jobs.filter(j=>!search||[j.job_number,j.status,j.department_name].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase()))),[jobs,search]);
  const approvedRevisions=revisions.filter(r=>r.status==="approved"&&r.locked_at);
  const staff=(division)=> (options.staff||[]).filter(s=>(s.division_ids||[]).includes(division));
@@ -81,6 +96,22 @@ export default function ProductionWorkspace({user,options,onError}) {
   try{await api.post("/work-time/start/",{job_card:selected.id,production_stage:timerForm.production_stage||null,work_description:timerForm.work_description});await load();}
   catch(e){onError(e.message);}
  }
+ async function seedMachineRates(){
+  if(!machineDivision)return;
+  try{const result=await api.post("/production/machine-rates/seed-supplied/",{division:machineDivision});onError("");await loadMachineData();window.alert(`Machine rates loaded: ${result.created_rates} new, ${result.existing_rates} already present.`);}
+  catch(e){onError(e.message);}
+ }
+ async function recordMachine(e){
+  e.preventDefault();
+  try{
+   const payload={job_card:machineForm.job_card,operation_type:machineForm.operation_type,description:machineForm.description};
+   if(machineForm.operation_type==="cnc")payload.area_sq_ft=machineForm.area_sq_ft;
+   else payload.duration_minutes=machineForm.duration_minutes;
+   await api.post("/production/machine-operations/",payload);
+   setMachineForm(v=>({...v,duration_minutes:"",area_sq_ft:"",description:""}));
+   await loadMachineData();
+  }catch(e){onError(e.message);}
+ }
  async function stopTimer(entry){
   try{await api.post(`/work-time/${entry.id}/stop/`,{});await load();}
   catch(e){onError(e.message);}
@@ -88,6 +119,19 @@ export default function ProductionWorkspace({user,options,onError}) {
  const activeTimer=timers.find(t=>!t.ended_at);
  return <div className="operations-workspace">
   <div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder="Search job cards" value={search} onChange={e=>setSearch(e.target.value)}/></div>{(user.is_founder||(user.permissions||[]).includes("production.jobcard.create"))&&<button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Create job card</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+  {canRecordMachine&&<div className="panel create-form">
+   <div className="panel-head"><div><h3>Laser & CNC operations</h3><p className="muted">Record actual machine minutes or CNC processed area against a production job. Rates are captured with each operation.</p></div></div>
+   {user.is_founder&&<div className="form-grid"><label>Rate division<select value={machineDivision} onChange={e=>setMachineDivision(e.target.value)}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><button type="button" className="secondary" onClick={seedMachineRates} disabled={!machineDivision}>Load supplied laser/CNC rates</button></div>}
+   <form className="form-grid" onSubmit={recordMachine}>
+    <label>Job card<select required value={machineForm.job_card} onChange={e=>setMachineForm(v=>({...v,job_card:e.target.value}))}><option value="">Select job</option>{jobs.map(j=><option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>
+    <label>Machine operation<select value={machineForm.operation_type} onChange={e=>setMachineForm(v=>({...v,operation_type:e.target.value,duration_minutes:"",area_sq_ft:""}))}><option value="laser_cutting">Laser cutting</option><option value="laser_engraving">Laser engraving</option><option value="cnc">CNC</option></select></label>
+    {machineForm.operation_type==="cnc"?<label>Processed area (sq ft)<input type="number" min="0.001" step="0.0001" required value={machineForm.area_sq_ft} onChange={e=>setMachineForm(v=>({...v,area_sq_ft:e.target.value}))}/></label>:<label>Actual minutes<input type="number" min="0.001" step="0.001" required value={machineForm.duration_minutes} onChange={e=>setMachineForm(v=>({...v,duration_minutes:e.target.value}))}/></label>}
+    <label>Description<input value={machineForm.description} onChange={e=>setMachineForm(v=>({...v,description:e.target.value}))}/></label>
+    <button className="primary">Record machine operation</button>
+   </form>
+   <div className="table-scroll"><table><thead><tr><th>Job</th><th>Operation</th><th>Basis</th><th>Rate</th><th>Cost</th><th>Recorded</th></tr></thead><tbody>{machineOperations.map(op=><tr key={op.id}><td>{op.job_number}</td><td>{op.operation_type.replaceAll("_"," ")}</td><td>{op.duration_minutes?op.duration_minutes+" min":op.area_sq_ft+" sq ft"}</td><td>₹{op.rate_snapshot} / {op.rate_unit_snapshot}</td><td><strong>₹{op.total_cost}</strong></td><td>{when(op.performed_at)}</td></tr>)}</tbody></table>{!machineOperations.length&&<div className="empty">No machine operations recorded.</div>}</div>
+   <div className="muted">Configured rates: {machineRates.length ? machineRates.map(r=>`${r.rate_code}: ₹${r.rate}/${r.unit}`).join(" · ") : "No rates configured yet."}</div>
+  </div>}
   {showCreate&&<form className="panel create-form" onSubmit={createJob}><div className="panel-head"><div><h3>Create production job card</h3><p className="muted">Only a locked, approved design revision can be used. Eight standard production stages are generated by the backend.</p></div></div>
    <div className="form-grid">
     <label>Job number<input required value={jobForm.job_number} onChange={e=>setJobForm({...jobForm,job_number:e.target.value})}/></label>
