@@ -27,7 +27,9 @@ def _audit(actor, obj, action, before=None, after=None, reason=""):
 def create_purchase_request(*, division_id, supplier_id, request_number, required_by, notes, lines, actor):
     division = Division.objects.select_for_update().get(pk=division_id, is_active=True)
     _require(actor, "purchasing.request.create", division.pk)
-    supplier = Supplier.objects.get(pk=supplier_id, division=division, is_active=True)
+    supplier = Supplier.objects.filter(pk=supplier_id, division=division, is_active=True).first()
+    if supplier is None:
+        raise ValidationError({"supplier": "Select an active supplier belonging to the selected division."})
     request = PurchaseRequest.objects.create(division=division, supplier=supplier,
         request_number=request_number.strip(), requested_by=actor, required_by=required_by, notes=notes.strip())
     for row in lines:
