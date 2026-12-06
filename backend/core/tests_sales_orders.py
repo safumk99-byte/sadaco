@@ -100,7 +100,7 @@ class SalesOrderAPITests(TestCase):
         order_id = create.data["id"]
         self.client.post(
             f"/api/sales-orders/{order_id}/record-advance/",
-            {"amount": "500.00"}, format="json",
+            {"amount": "500.00", "payment_method": "cash"}, format="json",
         )
 
         hold = self.client.post(
@@ -157,14 +157,14 @@ class SalesOrderAPITests(TestCase):
         order_id = create.data["id"]
         partial = self.client.post(
             f"/api/sales-orders/{order_id}/record-advance/",
-            {"amount": "200.00"}, format="json",
+            {"amount": "200.00", "payment_method": "cash"}, format="json",
         )
         self.assertEqual(partial.status_code, 200, partial.data)
         self.assertEqual(partial.data["status"], SalesOrder.Status.ADVANCE_PENDING)
         self.assertEqual(partial.data["balance_due"], "800.00")
         complete = self.client.post(
             f"/api/sales-orders/{order_id}/record-advance/",
-            {"amount": "300.00"}, format="json",
+            {"amount": "300.00", "payment_method": "cash"}, format="json",
         )
         self.assertEqual(complete.status_code, 200, complete.data)
         self.assertEqual(complete.data["status"], SalesOrder.Status.DESIGN)
@@ -180,13 +180,13 @@ class SalesOrderAPITests(TestCase):
         order_id = create.data["id"]
         advance = self.client.post(
             f"/api/sales-orders/{order_id}/record-advance/",
-            {"amount": "500.00"}, format="json",
+            {"amount": "500.00", "payment_method": "cash"}, format="json",
         )
         self.assertEqual(advance.status_code, 200, advance.data)
         self.assertEqual(advance.data["status"], SalesOrder.Status.DESIGN)
         payment = self.client.post(
             f"/api/sales-orders/{order_id}/record-payment/",
-            {"amount": "500.00"}, format="json",
+            {"amount": "500.00", "payment_method": "cash"}, format="json",
         )
         self.assertEqual(payment.status_code, 200, payment.data)
         self.assertEqual(payment.data["balance_due"], "0.00")
@@ -212,7 +212,7 @@ class SalesOrderAPITests(TestCase):
         order = SalesOrder.objects.get(pk=create.data["id"])
         self.client.post(
             f"/api/sales-orders/{order.pk}/record-advance/",
-            {"amount": "500.00"}, format="json",
+            {"amount": "500.00", "payment_method": "cash"}, format="json",
         )
         design = DesignRecord.objects.create(
             sales_order=order, title="Design approval test"
@@ -272,7 +272,7 @@ class SalesOrderAPITests(TestCase):
         order = SalesOrder.objects.get(pk=create.data["id"])
         self.client.post(
             f"/api/sales-orders/{order.pk}/record-advance/",
-            {"amount": "500.00"}, format="json",
+            {"amount": "500.00", "payment_method": "cash"}, format="json",
         )
         design = DesignRecord.objects.create(sales_order=order, title="Stage gate design")
         revision = DesignRevision.objects.create(
@@ -361,7 +361,7 @@ class SalesOrderAPITests(TestCase):
 
         payment = self.client.post(
             f"/api/sales-orders/{order.pk}/record-payment/",
-            {"amount": "500.00"}, format="json",
+            {"amount": "500.00", "payment_method": "cash"}, format="json",
         )
         self.assertEqual(payment.status_code, 200, payment.data)
         blocked_delivery = self.client.post(
