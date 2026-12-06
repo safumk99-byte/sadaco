@@ -13,6 +13,7 @@ export default function DeliveryWorkspace({ options, onError }) {
   const [form,setForm]=useState({job_card:"",delivery_address:"",contact_name:"",contact_phone:"",installation_required:false});
   const [schedules,setSchedules]=useState({});
   const [confirmations,setConfirmations]=useState({});
+  const [evidenceFiles,setEvidenceFiles]=useState({});
 
   const load=useCallback(async()=>{
     setLoading(true);
@@ -43,7 +44,15 @@ export default function DeliveryWorkspace({ options, onError }) {
         data.assigned_staff=schedules[item.id]?.assigned_staff;
       }
       if(status==="delivered"||status==="installation_completed")data.customer_confirmation=confirmations[item.id]||"";
+      if(evidenceFiles[item.id]){
+        const job=jobs.find(record=>record.id===item.job_card);
+        const packingStage=job?.stages?.find(stage=>stage.stage_code==="packing-installation");
+        if(!packingStage)throw new Error("This job has no Packing / Installation stage.");
+        const body=new FormData();body.append("file",evidenceFiles[item.id]);body.append("context_type","production_stage");body.append("context_id",packingStage.id);
+        const uploaded=await api.upload("/files/upload/",body);data.evidence_file=uploaded.id;
+      }
       await api.post(`/production/deliveries/${item.id}/transition/`,data);
+      setEvidenceFiles(current=>({...current,[item.id]:null}));
       await load();
     }catch(error){onError(error.message);}
     finally{setSaving(false);}
@@ -80,6 +89,7 @@ export default function DeliveryWorkspace({ options, onError }) {
             <button className="secondary" disabled={saving||!schedules[item.id]?.scheduled_at||!schedules[item.id]?.assigned_staff} onClick={()=>transition(item,"scheduled")}>Schedule</button>
           </>}
           {item.status==="scheduled"&&<button className="primary" disabled={saving} onClick={()=>transition(item,"out_for_delivery")}>Dispatch</button>}
+          {(item.status==="out_for_delivery"||item.status==="installation_pending")&&<input aria-label="Delivery or installation evidence" type="file" accept="image/*,.pdf" onChange={e=>setEvidenceFiles(v=>({...v,[item.id]:e.target.files?.[0]||null}))}/>}
           {item.status==="out_for_delivery"&&<>
             <input aria-label="Customer delivery confirmation" placeholder="Customer confirmation" value={confirmations[item.id]||""} onChange={e=>setConfirmations(v=>({...v,[item.id]:e.target.value}))}/>
             <button className="primary" disabled={saving} onClick={()=>transition(item,"delivered")}>Mark delivered</button>
