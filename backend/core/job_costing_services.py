@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from django.db.models import Sum
+
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
 from .models import WorkTimeEntry
