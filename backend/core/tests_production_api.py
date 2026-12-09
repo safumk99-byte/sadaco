@@ -528,6 +528,27 @@ class ProductionAPITests(TestCase):
         self.assertTrue(summary["over_estimate"])
         self.assertEqual(summary["cost_variance_by_type"]["finishing"], Decimal("3.0000"))
 
+    def test_job_cost_estimate_accepts_distinct_laser_and_cnc_categories(self):
+        created = self.create_job_card("PRODUCTION-COST-MACHINE-CATEGORIES-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        for category, amount in (
+            (JobCostEstimate.CostType.LASER_CUTTING, "20.0000"),
+            (JobCostEstimate.CostType.LASER_ENGRAVING, "25.0000"),
+            (JobCostEstimate.CostType.CNC, "50.0000"),
+        ):
+            response = self.client.post(
+                f"/api/job-cards/{job.pk}/costing/",
+                {"record_type": "estimate", "cost_type": category,
+                 "description": f"Planned {category}", "amount": amount, "revision": 1},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+        summary = calculate_job_cost(job)
+        self.assertEqual(summary["estimated_cost_by_type"]["laser_cutting"], Decimal("20.0000"))
+        self.assertEqual(summary["estimated_cost_by_type"]["laser_engraving"], Decimal("25.0000"))
+        self.assertEqual(summary["estimated_cost_by_type"]["cnc"], Decimal("50.0000"))
+
     def test_assigned_employee_can_start_and_stop_own_work_timer(self):
         created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
         self.assertEqual(created.status_code, 201, created.data)
