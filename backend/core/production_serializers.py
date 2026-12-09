@@ -83,8 +83,9 @@ class JobCardMaterialLineSerializer(serializers.ModelSerializer):
         model = JobCardMaterialLine
         fields = [
             "id", "job_card", "line_number", "material_name", "brand", "specification",
-            "colour_or_variant", "unit", "planned_quantity", "actual_quantity",
-            "estimated_area_sq_ft", "actual_area_sq_ft", "sheets_used", "layout_notes",
+            "colour_or_variant", "inventory_material", "source_issue", "unit",
+            "planned_quantity", "actual_quantity", "estimated_area_sq_ft",
+            "actual_area_sq_ft", "sheets_used", "layout_notes",
             "notes", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "job_card", "created_at", "updated_at"]
