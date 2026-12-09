@@ -367,8 +367,9 @@ class ProductionAPITests(TestCase):
         self.assertEqual(assigned.status_code, 200, assigned.data)
         material_response = self.client.post(
             f"/api/job-cards/{job_id}/materials/",
-            {"line_number": 1, "material_name": "Acrylic", "unit": "sheet",
-             "planned_quantity": "2.000"},
+            {"line_number": 1, "material_name": "Acrylic", "brand": "Astari", "specification": "3mm",
+             "unit": "sheet", "planned_quantity": "2.000", "estimated_area_sq_ft": "64.0000",
+             "layout_notes": "Two-sheet nesting plan"},
             format="json",
         )
         self.assertEqual(material_response.status_code, 201, material_response.data)
@@ -377,12 +378,18 @@ class ProductionAPITests(TestCase):
         self.client.force_authenticate(self.staff.user)
         update = self.client.patch(
             f"/api/job-cards/{job_id}/materials/{material_id}/",
-            {"actual_quantity": "1.500", "notes": "Used on assigned job"},
+            {"actual_quantity": "1.500", "actual_area_sq_ft": "42.5000", "sheets_used": "1.500",
+             "layout_notes": "Nested 3 panels; retained reusable offcut", "notes": "Used on assigned job"},
             format="json",
         )
         self.assertEqual(update.status_code, 200, update.data)
         self.assertEqual(update.data["actual_quantity"], "1.500")
         self.assertEqual(update.data["planned_quantity"], "2.000")
+        self.assertEqual(update.data["brand"], "Astari")
+        self.assertEqual(Decimal(update.data["estimated_area_sq_ft"]), Decimal("64.0000"))
+        self.assertEqual(Decimal(update.data["actual_area_sq_ft"]), Decimal("42.5000"))
+        self.assertEqual(Decimal(update.data["sheets_used"]), Decimal("1.500"))
+        self.assertIn("reusable offcut", update.data["layout_notes"])
 
     def test_assigned_employee_can_start_and_stop_own_work_timer(self):
         created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
