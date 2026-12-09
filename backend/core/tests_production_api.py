@@ -847,6 +847,43 @@ class ProductionDataModelTests(TestCase):
             estimate.delete()
 
 
+    def test_job_costing_supports_consumables_and_explicit_overhead_without_fixed_percentage(self):
+        job_url = f"/api/job-cards/{self.job_card.pk}/costing/"
+        for cost_type, amount in (("consumables", "300.00"), ("overhead", "200.00")):
+            estimate = self.client.post(
+                job_url,
+                {"record_type": "estimate", "cost_type": cost_type,
+                 "description": f"Estimated {cost_type}", "amount": amount, "revision": 1},
+                format="json",
+            )
+            self.assertEqual(estimate.status_code, 200, estimate.data)
+
+        for cost_type, amount in (("consumables", "350.00"), ("overhead", "225.00")):
+            actual = self.client.post(
+                job_url,
+                {"record_type": "actual", "cost_type": cost_type,
+                 "description": f"Actual {cost_type}", "amount": amount},
+                format="json",
+            )
+            self.assertEqual(actual.status_code, 200, actual.data)
+
+        closed = self.client.post(
+            job_url, {"record_type": "close", "notes": "Reviewed explicit costs"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(Decimal(closed.data["estimated_cost"]), Decimal("500.0000"))
+        self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("575.0000"))
+        self.assertEqual(Decimal(closed.data["cost_variance"]), Decimal("75.0000"))
+        self.assertEqual(
+            Decimal(closed.data["actual_cost_by_type"]["consumables"]),
+            Decimal("350.0000"),
+        )
+        self.assertEqual(
+            Decimal(closed.data["actual_cost_by_type"]["overhead"]),
+            Decimal("225.0000"),
+        )
+        self.assertEqual(closed.data["cost_variance_status"], "available")
+
     def test_job_cost_closure_is_immutable_and_audited(self):
         closed = self.client.post(
             f"/api/job-cards/{self.job_card.pk}/costing/",
