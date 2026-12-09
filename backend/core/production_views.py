@@ -174,6 +174,12 @@ class JobCardViewSet(viewsets.ModelViewSet):
             record_type = str(request.data.get("record_type", "actual")).strip()
             if record_type == "close":
                 notes = str(request.data.get("notes", "")).strip()
+                current_cost = calculate_job_cost(job)
+                if current_cost["incomplete_material_reconciliation"]:
+                    raise APIValidationError({
+                        "material_reconciliation": current_cost["incomplete_material_reconciliation"],
+                        "detail": "Resolve every linked material issue before closing job costing.",
+                    })
                 closure = JobCostClosure.objects.create(job_card=job, closed_by=profile, notes=notes)
                 entry = closure
                 entity_type, action = "JobCostClosure", "job_cost_closed"
@@ -250,6 +256,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
             "actual_cost_by_type": {key: str(value) for key, value in summary["actual_cost_by_type"].items()} if summary["actual_cost_by_type"] is not None else None,
             "cost_variance": str(summary["cost_variance"]) if summary["cost_variance"] is not None else None,
             "cost_variance_status": summary["cost_variance_status"],
+            "material_reconciliation": [{**row, "issued_quantity": str(row["issued_quantity"]), "actual_quantity": str(row["actual_quantity"]) if row["actual_quantity"] is not None else None, "wastage_quantity": str(row["wastage_quantity"]), "reusable_offcut_quantity": str(row["reusable_offcut_quantity"]), "unallocated_quantity": str(row["unallocated_quantity"]) if row["unallocated_quantity"] is not None else None} for row in summary["material_reconciliation"]],
             "closure": {"closed": summary["closure_current"], "closed_by": summary["closure"].closed_by.display_name if summary["closure"] else None,
                 "closed_at": summary["closure"].created_at.isoformat() if summary["closure"] else None,
                 "notes": summary["closure"].notes if summary["closure"] else ""},
@@ -264,6 +271,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 *([ "Material movements are missing captured unit rates." ] if summary["missing_material_rate_count"] else []),
                 *([ "Work-time entries are missing configured labour-rate snapshots." ] if summary["missing_labour_rate_count"] else []),
                 *([ "One or more employee timers are still running." ] if summary["open_timers"] else []),
+                *([ "One or more linked material issues are not fully reconciled (actual consumption, wastage and reusable offcut must account for the issued quantity)." ] if summary["incomplete_material_reconciliation"] else []),
             ],
             "revenue_allocation": "not_allocated",
             "note": "Order revenue is not assigned to an individual job when an order may contain multiple job cards.",
