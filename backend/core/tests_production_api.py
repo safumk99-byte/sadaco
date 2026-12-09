@@ -16,6 +16,8 @@ from .models import (
     SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure,
 )
 from .services import record_design_approval
+from .inventory_models import InventoryMaterial, OffcutRecord, StockMovement
+from .inventory_services import record_offcut_return
 
 
 class ProductionAPITests(TestCase):
@@ -66,6 +68,7 @@ class ProductionAPITests(TestCase):
             "production.jobcard.create", "production.jobcard.view",
             "production.stage.view", "production.stage.assign",
             "production.stage.manage", "task.manage", "design.manage", "finance.cashbook.view", "finance.expense.record",
+            "inventory.offcut.manage", "inventory.stock.post",
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": f"Production API test grant: {code}"}
@@ -857,3 +860,36 @@ class ProductionDataModelTests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="JobCostClosure", entity_id=closure.pk, action="job_cost_closed",
         ).exists())
+
+    def test_offcut_reuse_can_be_attributed_to_destination_job_for_costing(self):
+        job_response = self.create_job_card(job_number="PRODUCTION-OFFCUT-REUSE")
+        self.assertEqual(job_response.status_code, 201, job_response.data)
+        job = JobCard.objects.get(pk=job_response.data["id"])
+        material = InventoryMaterial.objects.create(
+            division=self.division,
+            material_code="OFFCUT-ACR-3MM",
+            name="Acrylic offcut test material",
+            category="Acrylic",
+            unit="sheet",
+        )
+        offcut, receipt = record_offcut_return(
+            material_id=material.pk,
+            offcut_code="OFFCUT-DESTINATION-001",
+            width_mm=Decimal("300"),
+            height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("50000"),
+            quantity=Decimal("0.5"),
+            actor=self.manager,
+        )
+        response = self.client.post(
+            f"/api/inventory/offcuts/{offcut.pk}/consume/",
+            {"job_card": str(job.pk), "reason": "Reuse for destination job"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        movement = StockMovement.objects.get(pk=response.data["id"])
+        self.assertEqual(movement.movement_type, StockMovement.MovementType.OFFCUT_ISSUE)
+        self.assertEqual(movement.job_card_id, job.pk)
+        self.assertEqual(movement.sales_order_id, job.sales_order_id)
+        offcut.refresh_from_db()
+        self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)
