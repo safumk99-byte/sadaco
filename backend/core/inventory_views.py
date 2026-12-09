@@ -299,6 +299,7 @@ class StockMovementViewSet(viewsets.ReadOnlyModelViewSet):
                 job_card_id=data["job_card"].pk if data.get("job_card") else None,
                 sales_order_id=data["sales_order"].pk if data.get("sales_order") else None,
                 employee_id=data["employee"].pk if data.get("employee") else None,
+                source_issue_id=data["source_issue"].pk if data.get("source_issue") else None,
                 unit_rate=data.get("unit_rate"),
                 reference=data.get("reference", ""),
                 reason=data.get("reason", ""),
@@ -360,6 +361,7 @@ class OffcutRecordViewSet(viewsets.ReadOnlyModelViewSet):
                 quantity=data["quantity"],
                 actor=profile,
                 source_job_card_id=data["source_job_card"].pk if data.get("source_job_card") else None,
+                source_issue_id=data["source_issue"].pk if data.get("source_issue") else None,
                 storage_location=data.get("storage_location", ""),
                 notes=data.get("notes", ""),
             )
