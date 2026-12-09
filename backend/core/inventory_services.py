@@ -27,7 +27,7 @@ OUTBOUND_TYPES = {
 
 def stock_balance(material, *, lock=False):
     """Return the signed ledger balance in the material's configured stock unit."""
-    movements = StockMovement.objects.filter(material=material)
+    movements = StockMovement.objects.filter(material=material).exclude(movement_type=StockMovement.MovementType.WASTAGE)
     value = movements.aggregate(
         balance=Sum(
             Case(
@@ -102,7 +102,7 @@ def post_stock_movement(
     reason="",
 ):
     """Post one ledger movement under a material row lock; never mutate an existing row."""
-    if movement_type not in INBOUND_TYPES | OUTBOUND_TYPES:
+    if movement_type not in INBOUND_TYPES | OUTBOUND_TYPES | {StockMovement.MovementType.WASTAGE}:
         raise ValidationError({"movement_type": "Use the dedicated offcut or reversal workflow for this movement."})
     quantity = Decimal(str(quantity))
     if quantity <= 0:
