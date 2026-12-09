@@ -99,7 +99,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  }
  async function recordJobCost(e){
   e.preventDefault();if(!selected)return;setSaving(true);
-  try{await api.post(`/job-cards/${selected.id}/costing/`,{...costForm,amount:costForm.amount,revision:Number(costForm.revision)});setCostForm(v=>({...v,description:"",amount:"",source_reference:""}));await loadCosting();}
+  try{await api.post(`/job-cards/${selected.id}/costing/`,{...costForm,amount:costForm.amount,revision:Number(costForm.revision)});setCostForm(v=>({...v,description:"",amount:"",source_reference:"",planned_quantity:"",planned_unit:"",planned_minutes:"",planned_area_sq_ft:"",planned_hours:"",planned_rate:"",planned_staff:"",planned_layout_notes:""}));await loadCosting();}
   catch(e){onError(e.message);}finally{setSaving(false);}
  }
  async function assign(stage){
@@ -268,7 +268,7 @@ export default function ProductionWorkspace({user,options,onError}) {
      {["material","wastage"].includes(costForm.cost_type)&&<><label>Planned quantity<input type="number" min="0" step="0.0001" value={costForm.planned_quantity} onChange={e=>setCostForm(v=>({...v,planned_quantity:e.target.value}))}/></label><label>Unit<input value={costForm.planned_unit} onChange={e=>setCostForm(v=>({...v,planned_unit:e.target.value}))}/></label></>}
      {["laser_cutting","laser_engraving"].includes(costForm.cost_type)&&<label>Planned minutes<input type="number" min="0" step="0.001" value={costForm.planned_minutes} onChange={e=>setCostForm(v=>({...v,planned_minutes:e.target.value}))}/></label>}
      {["material","cnc"].includes(costForm.cost_type)&&<label>Planned area (sq ft)<input type="number" min="0" step="0.0001" value={costForm.planned_area_sq_ft} onChange={e=>setCostForm(v=>({...v,planned_area_sq_ft:e.target.value}))}/></label>}
-     {costForm.cost_type==="labour"&&<label>Planned hours<input type="number" min="0" step="0.0001" value={costForm.planned_hours} onChange={e=>setCostForm(v=>({...v,planned_hours:e.target.value}))}/></label>}
+     {costForm.cost_type==="labour"&&<><label>Planned hours<input type="number" min="0" step="0.0001" value={costForm.planned_hours} onChange={e=>setCostForm(v=>({...v,planned_hours:e.target.value}))}/></label><label>Planned employee<select value={costForm.planned_staff||""} onChange={e=>setCostForm(v=>({...v,planned_staff:e.target.value}))}><option value="">Division-wide / unassigned</option>{staff(selected.division).map(person=><option key={person.id} value={person.id}>{person.name}</option>)}</select></label></>}
      {["material","wastage","labour","laser_cutting","laser_engraving","cnc"].includes(costForm.cost_type)&&<label>Planned unit rate<input type="number" min="0" step="0.0001" value={costForm.planned_rate} onChange={e=>setCostForm(v=>({...v,planned_rate:e.target.value}))}/></label>}
      {costForm.cost_type==="wastage"&&<label>Planned layout / allowance notes<input value={costForm.planned_layout_notes} onChange={e=>setCostForm(v=>({...v,planned_layout_notes:e.target.value}))}/></label>}
     </>}
