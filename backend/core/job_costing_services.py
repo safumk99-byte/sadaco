@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from django.db.models import Q
+
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
 from .models import WorkTimeEntry
@@ -12,7 +14,7 @@ def calculate_job_cost(job):
         StockMovement.MovementType.OFFCUT_RETURN, StockMovement.MovementType.OFFCUT_ISSUE,
         StockMovement.MovementType.REVERSAL,
     ]
-    movements = list(StockMovement.objects.filter(job_card=job, movement_type__in=movement_types))
+    movements = list(StockMovement.objects.filter(job_card=job, movement_type__in=movement_types).exclude(reversal_of__movement_type=StockMovement.MovementType.WASTAGE))
     wastage_rows = list(StockMovement.objects.filter(
         job_card=job,
         movement_type=StockMovement.MovementType.WASTAGE,
