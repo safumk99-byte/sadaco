@@ -299,18 +299,27 @@ def record_offcut_return(
 
 
 @transaction.atomic
-def consume_offcut(*, offcut_id, actor, reason=""):
+def consume_offcut(*, offcut_id, actor, job_card_id=None, reason=""):
     offcut_snapshot = OffcutRecord.objects.select_related("material").get(pk=offcut_id)
     InventoryMaterial.objects.select_for_update().get(pk=offcut_snapshot.material_id)
     offcut = OffcutRecord.objects.select_for_update().select_related("material").get(pk=offcut_id)
     if offcut.status != OffcutRecord.Status.AVAILABLE:
         raise ValidationError({"offcut": "Only available offcuts can be issued."})
+    destination_job = None
+    if job_card_id:
+        destination_job = JobCard.objects.select_related("sales_order").filter(pk=job_card_id).first()
+        if destination_job is None or destination_job.division_id != offcut.division_id:
+            raise ValidationError({"job_card": "Destination job must belong to the offcut division."})
+        if destination_job.status in {"cancelled", "closed"}:
+            raise ValidationError({"job_card": "Offcuts cannot be issued to a closed or cancelled job."})
     movement = post_stock_movement(
         material_id=offcut.material_id,
         movement_type=StockMovement.MovementType.OFFCUT_ISSUE,
         quantity=offcut.quantity,
         actor=actor,
         offcut_id=offcut.pk,
+        job_card_id=destination_job.pk if destination_job else None,
+        sales_order_id=destination_job.sales_order_id if destination_job else None,
         reason=reason or f"Offcut {offcut.offcut_code} issued for reuse.",
     )
     offcut.status = OffcutRecord.Status.CONSUMED
