@@ -290,10 +290,15 @@ class JobCardViewSet(viewsets.ModelViewSet):
         if not (can_manage or assigned):
             raise PermissionDenied("Only assigned production staff or an authorized manager may update job materials.")
         allowed = set(request.data.keys())
-        if not can_manage and not allowed.issubset({"actual_quantity", "notes"}):
+        if not can_manage and not allowed.issubset({"actual_quantity", "actual_area_sq_ft", "sheets_used", "layout_notes", "notes"}):
             raise PermissionDenied("Assigned staff may update actual usage and notes only.")
-        before = {"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
-                  "notes": line.notes}
+        before = {
+            "actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+            "actual_area_sq_ft": str(line.actual_area_sq_ft) if line.actual_area_sq_ft is not None else None,
+            "sheets_used": str(line.sheets_used) if line.sheets_used is not None else None,
+            "layout_notes": line.layout_notes,
+            "notes": line.notes,
+        }
         serializer = JobCardMaterialLineSerializer(
             line, data=request.data, partial=True
         )
@@ -305,8 +310,13 @@ class JobCardViewSet(viewsets.ModelViewSet):
         AuditEvent.objects.create(
             actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
             action="updated", before_data=before,
-            after_data={"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
-                        "notes": line.notes},
+            after_data={
+                "actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+                "actual_area_sq_ft": str(line.actual_area_sq_ft) if line.actual_area_sq_ft is not None else None,
+                "sheets_used": str(line.sheets_used) if line.sheets_used is not None else None,
+                "layout_notes": line.layout_notes,
+                "notes": line.notes,
+            },
         )
         return Response(JobCardMaterialLineSerializer(line).data)
 
