@@ -1,6 +1,10 @@
 from rest_framework import serializers
+from django.db.models import Sum
 
-from .models import Department, JobCard, ProductionStage, ProductionUpdate
+from decimal import Decimal
+
+from .inventory_models import StockMovement
+from .models import Department, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate
 
 
 class ProductionUpdateReadSerializer(serializers.ModelSerializer):
@@ -79,6 +83,57 @@ from .models import JobCardMaterialLine, WorkTimeEntry
 
 
 class JobCardMaterialLineSerializer(serializers.ModelSerializer):
+    issued_quantity = serializers.SerializerMethodField()
+    recorded_wastage_quantity = serializers.SerializerMethodField()
+    reusable_offcut_quantity = serializers.SerializerMethodField()
+    unallocated_issue_quantity = serializers.SerializerMethodField()
+    issue_reconciliation_status = serializers.SerializerMethodField()
+
+    def _source_issue(self, obj):
+        return obj.source_issue if obj.source_issue_id else None
+
+    def _derived_issue_quantity(self, obj, movement_type):
+        issue = self._source_issue(obj)
+        if issue is None:
+            return None
+        return StockMovement.objects.filter(
+            source_issue=issue,
+            movement_type=movement_type,
+            reversal_of__isnull=True,
+            reversed_by__isnull=True,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+
+    def get_issued_quantity(self, obj):
+        issue = self._source_issue(obj)
+        return str(issue.quantity) if issue else None
+
+    def get_recorded_wastage_quantity(self, obj):
+        value = self._derived_issue_quantity(obj, StockMovement.MovementType.WASTAGE)
+        return str(value) if value is not None else None
+
+    def get_reusable_offcut_quantity(self, obj):
+        value = self._derived_issue_quantity(obj, StockMovement.MovementType.OFFCUT_RETURN)
+        return str(value) if value is not None else None
+
+    def get_unallocated_issue_quantity(self, obj):
+        issue = self._source_issue(obj)
+        if issue is None or obj.actual_quantity is None:
+            return None
+        wastage = self._derived_issue_quantity(obj, StockMovement.MovementType.WASTAGE) or Decimal("0")
+        offcuts = self._derived_issue_quantity(obj, StockMovement.MovementType.OFFCUT_RETURN) or Decimal("0")
+        return str(issue.quantity - obj.actual_quantity - wastage - offcuts)
+
+    def get_issue_reconciliation_status(self, obj):
+        issue = self._source_issue(obj)
+        if issue is None:
+            return "not_linked"
+        if obj.actual_quantity is None:
+            return "awaiting_actual"
+        remaining = Decimal(self.get_unallocated_issue_quantity(obj))
+        if remaining < 0:
+            return "over_allocated"
+        return "balanced" if remaining == 0 else "remaining"
+
     class Meta:
         model = JobCardMaterialLine
         fields = [
@@ -86,9 +141,15 @@ class JobCardMaterialLineSerializer(serializers.ModelSerializer):
             "colour_or_variant", "inventory_material", "source_issue", "unit",
             "planned_quantity", "actual_quantity", "estimated_area_sq_ft",
             "actual_area_sq_ft", "sheets_used", "layout_notes",
+            "issued_quantity", "recorded_wastage_quantity", "reusable_offcut_quantity",
+            "unallocated_issue_quantity", "issue_reconciliation_status",
             "notes", "created_at", "updated_at",
         ]
-        read_only_fields = ["id", "job_card", "created_at", "updated_at"]
+        read_only_fields = [
+            "id", "job_card", "issued_quantity", "recorded_wastage_quantity",
+            "reusable_offcut_quantity", "unallocated_issue_quantity",
+            "issue_reconciliation_status", "created_at", "updated_at",
+        ]
 
 
 class WorkTimeEntrySerializer(serializers.ModelSerializer):
