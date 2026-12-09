@@ -480,6 +480,54 @@ class ProductionAPITests(TestCase):
         self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("35.0000"))
         self.assertEqual(closed.data["material_reconciliation"][0]["status"], "balanced")
 
+    def test_job_costing_reports_category_and_total_over_estimate_variance(self):
+        created = self.create_job_card("PRODUCTION-COST-VARIANCE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        JobCostEstimate.objects.create(
+            job_card=job, cost_type=JobCostEstimate.CostType.MATERIAL,
+            description="Planned material", amount=Decimal("10.0000"),
+            revision=1, created_by=self.manager,
+        )
+        JobCostEstimate.objects.create(
+            job_card=job, cost_type=JobCostEstimate.CostType.FINISHING,
+            description="Planned finishing", amount=Decimal("5.0000"),
+            revision=1, created_by=self.manager,
+        )
+        JobCostAdjustment.objects.create(
+            job_card=job, cost_type=JobCostAdjustment.CostType.FINISHING,
+            description="Actual finishing", amount=Decimal("8.0000"),
+            created_by=self.manager,
+        )
+        JobCostClosure.objects.create(job_card=job, closed_by=self.manager)
+        summary = calculate_job_cost(job)
+        self.assertEqual(summary["estimated_cost"], Decimal("15.0000"))
+        self.assertEqual(summary["actual_cost"], Decimal("8.0000"))
+        self.assertEqual(summary["cost_variance"], Decimal("-7.0000"))
+        self.assertFalse(summary["over_estimate"])
+        self.assertEqual(summary["cost_variance_by_type"]["finishing"], Decimal("3.0000"))
+        self.assertEqual(summary["cost_variance_by_type"]["material"], Decimal("-10.0000"))
+
+    def test_job_costing_flags_actual_cost_above_latest_estimate(self):
+        created = self.create_job_card("PRODUCTION-COST-OVER-ESTIMATE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        JobCostEstimate.objects.create(
+            job_card=job, cost_type=JobCostEstimate.CostType.FINISHING,
+            description="Planned finishing", amount=Decimal("5.0000"),
+            revision=1, created_by=self.manager,
+        )
+        JobCostAdjustment.objects.create(
+            job_card=job, cost_type=JobCostAdjustment.CostType.FINISHING,
+            description="Actual finishing", amount=Decimal("8.0000"),
+            created_by=self.manager,
+        )
+        JobCostClosure.objects.create(job_card=job, closed_by=self.manager)
+        summary = calculate_job_cost(job)
+        self.assertEqual(summary["cost_variance"], Decimal("3.0000"))
+        self.assertTrue(summary["over_estimate"])
+        self.assertEqual(summary["cost_variance_by_type"]["finishing"], Decimal("3.0000"))
+
     def test_assigned_employee_can_start_and_stop_own_work_timer(self):
         created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
         self.assertEqual(created.status_code, 201, created.data)
