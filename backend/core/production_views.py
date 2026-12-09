@@ -205,6 +205,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
             "division_id": str(job.division_id), "currency": "INR",
             "material": {"cost": str(summary["material_cost"]), "movement_count": summary["movement_count"],
                          "missing_rate_count": summary["missing_material_rate_count"]},
+            "wastage": {"cost": str(summary["wastage_cost"]), "movement_count": summary["wastage_movement_count"]},
             "machine": {"cost": str(summary["machine_cost"]), "operation_count": summary["machine_operation_count"]},
             "labour": {"cost": str(summary["labour_cost"]) if summary["labour_cost"] is not None else None,
                        "hours": str(summary["labour_hours"]), "entry_count": summary["work_time_entry_count"],
