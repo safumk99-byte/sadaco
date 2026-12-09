@@ -1,7 +1,5 @@
 from decimal import Decimal
 
-from django.db.models import Q
-
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
 from .models import WorkTimeEntry
@@ -66,6 +64,7 @@ def calculate_job_cost(job):
     adjustment_total = sum((row.amount for row in adjustments), Decimal("0"))
     closure = JobCostClosure.objects.filter(job_card=job).select_related("closed_by").first()
     source_timestamps = [row.created_at for row in movements]
+    source_timestamps += [row.created_at for row in wastage_rows]
     source_timestamps += [row.performed_at for row in machine_rows]
     source_timestamps += [row.updated_at for row in work_rows]
     source_timestamps += [row.created_at for row in adjustments]
