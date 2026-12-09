@@ -201,3 +201,8 @@ class OffcutCreateSerializer(serializers.Serializer):
         if attrs["usable_area_sq_mm"] > attrs["width_mm"] * attrs["height_mm"]:
             raise serializers.ValidationError({"usable_area_sq_mm": "Usable area cannot exceed the offcut's full area."})
         return attrs
+
+
+class OffcutConsumeSerializer(serializers.Serializer):
+    job_card = serializers.PrimaryKeyRelatedField(queryset=JobCard.objects.all(), required=False, allow_null=True)
+    reason = serializers.CharField(required=False, allow_blank=True)
