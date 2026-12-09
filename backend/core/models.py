@@ -1277,6 +1277,14 @@ class JobCardMaterialLine(UUIDModel, TimeStampedModel):
     brand = models.CharField(max_length=120, blank=True)
     specification = models.CharField(max_length=240, blank=True)
     colour_or_variant = models.CharField(max_length=120, blank=True)
+    inventory_material = models.ForeignKey(
+        "core.InventoryMaterial", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="job_material_lines",
+    )
+    source_issue = models.OneToOneField(
+        "core.StockMovement", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="job_material_line",
+    )
     unit = models.CharField(max_length=30)
     planned_quantity = models.DecimalField(max_digits=14, decimal_places=3)
     actual_quantity = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
@@ -1298,8 +1306,22 @@ class JobCardMaterialLine(UUIDModel, TimeStampedModel):
         ordering = ["line_number"]
 
     def clean(self):
+        errors = {}
         if self.job_card_id and self.job_card.status in {"cancelled", "closed"}:
-            raise ValidationError({"job_card": "Material requirements cannot be changed on a closed or cancelled job."})
+            errors["job_card"] = "Material requirements cannot be changed on a closed or cancelled job."
+        if self.inventory_material_id and self.job_card_id:
+            if self.inventory_material.division_id != self.job_card.division_id:
+                errors["inventory_material"] = "Inventory material must belong to the job card division."
+        if self.source_issue_id:
+            issue = self.source_issue
+            if issue.movement_type != "job_issue" or issue.direction != "out":
+                errors["source_issue"] = "Material line must link to a JOB_ISSUE movement."
+            elif not self.job_card_id or issue.job_card_id != self.job_card_id:
+                errors["source_issue"] = "Source issue must belong to this exact job card."
+            elif not self.inventory_material_id or issue.material_id != self.inventory_material_id:
+                errors["source_issue"] = "Source issue material must match the selected inventory material."
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         self.full_clean()
