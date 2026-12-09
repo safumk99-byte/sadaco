@@ -424,6 +424,35 @@ class ProductionAPITests(TestCase):
         self.assertEqual(Decimal(update.data["actual_area_sq_ft"]), Decimal("42.5000"))
         self.assertEqual(Decimal(update.data["sheets_used"]), Decimal("1.500"))
         self.assertIn("reusable offcut", update.data["layout_notes"])
+        self.assertEqual(update.data["issued_quantity"], "2.000")
+        self.assertEqual(update.data["unallocated_issue_quantity"], "0.500")
+        self.assertEqual(update.data["issue_reconciliation_status"], "remaining")
+
+        post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.WASTAGE,
+            quantity=Decimal("0.250"), actor=self.manager, job_card_id=job_id,
+            source_issue_id=source_issue.pk,
+        )
+        record_offcut_return(
+            material_id=inventory_material.pk, offcut_code="PROD-LINE-OFFCUT-01",
+            width_mm=Decimal("300"), height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("60000"), quantity=Decimal("0.250"),
+            actor=self.manager, source_job_card_id=job_id,
+            source_issue_id=source_issue.pk,
+        )
+        reconciled = self.client.get(f"/api/job-cards/{job_id}/materials/")
+        self.assertEqual(reconciled.status_code, 200, reconciled.data)
+        row = reconciled.data[0]
+        self.assertEqual(row["recorded_wastage_quantity"], "0.250")
+        self.assertEqual(row["reusable_offcut_quantity"], "0.250")
+        self.assertEqual(row["unallocated_issue_quantity"], "0.000")
+        self.assertEqual(row["issue_reconciliation_status"], "balanced")
+        over_allocated = self.client.patch(
+            f"/api/job-cards/{job_id}/materials/{material_id}/",
+            {"actual_quantity": "1.600"}, format="json",
+        )
+        self.assertEqual(over_allocated.status_code, 400, over_allocated.data)
 
     def test_assigned_employee_can_start_and_stop_own_work_timer(self):
         created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
