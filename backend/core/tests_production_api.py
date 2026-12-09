@@ -1000,6 +1000,55 @@ class ProductionDataModelTests(TestCase):
             entity_type="JobCostEstimate", action="estimate_recorded",
         ).exists())
 
+    def test_section_40_dimension_comparison_reports_material_and_labour_plan_vs_actual(self):
+        from datetime import timedelta
+
+        JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            unit="sheet", planned_quantity=Decimal("2.000"),
+            actual_quantity=Decimal("1.500"),
+            estimated_area_sq_ft=Decimal("16.0000"),
+            actual_area_sq_ft=Decimal("12.0000"),
+        )
+        JobCostEstimate.objects.create(
+            job_card=self.job_card, cost_type="material",
+            description="Planned acrylic", amount=Decimal("1000.0000"),
+            planned_quantity=Decimal("2.0000"), planned_unit="sheet",
+            planned_area_sq_ft=Decimal("16.0000"),
+            planned_rate=Decimal("500.0000"), created_by=self.manager,
+        )
+        JobCostEstimate.objects.create(
+            job_card=self.job_card, cost_type="labour",
+            description="Planned assembly", amount=Decimal("500.0000"),
+            planned_hours=Decimal("4.0000"),
+            planned_rate=Decimal("125.0000"),
+            planned_staff=self.staff, created_by=self.manager,
+        )
+        started = timezone.now() - timedelta(hours=1)
+        JobLabourRate.objects.create(
+            division=self.division, staff=self.staff,
+            hourly_rate=Decimal("100.0000"),
+            effective_from=timezone.localdate(started), created_by=self.manager,
+        )
+        WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card,
+            started_at=started, ended_at=started + timedelta(hours=1),
+            work_description="Assembly",
+        )
+
+        response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(response.status_code, 200, response.data)
+        dimensions = response.data["dimension_comparison"]
+        self.assertEqual(Decimal(dimensions["material"]["planned_quantity"]), Decimal("2.0000"))
+        self.assertEqual(Decimal(dimensions["material"]["actual_quantity"]), Decimal("1.5000"))
+        self.assertEqual(Decimal(dimensions["material"]["planned_area_sq_ft"]), Decimal("16.0000"))
+        self.assertEqual(Decimal(dimensions["material"]["actual_area_sq_ft"]), Decimal("12.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["planned_hours"]), Decimal("4.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["actual_hours"]), Decimal("1.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["planned_rate"]), Decimal("125.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["actual_rate"]), Decimal("100.0000"))
+        self.assertEqual(dimensions["labour"]["planned_staff"], ["Production API Staff"])
+
     def test_job_cost_estimate_history_is_immutable(self):
         estimate = JobCostEstimate.objects.create(
             job_card=self.job_card, cost_type="material",
