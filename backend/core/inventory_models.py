@@ -247,6 +247,7 @@ class StockMovement(UUIDModel):
     goods_receipt_note = models.ForeignKey("core.GoodsReceiptNote", on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
     employee = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
     offcut = models.ForeignKey(OffcutRecord, on_delete=models.PROTECT, null=True, blank=True, related_name="stock_movements")
+    source_issue = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="derived_wastage_and_offcut_returns")
     reference = models.CharField(max_length=180, blank=True)
     reason = models.TextField(blank=True)
     created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="created_stock_movements")
@@ -323,6 +324,22 @@ class StockMovement(UUIDModel):
             errors["job_card"] = "A job issue must be linked to a job card."
         if self.movement_type in {self.MovementType.OFFCUT_RETURN, self.MovementType.OFFCUT_ISSUE} and not self.offcut_id:
             errors["offcut"] = "Offcut movements must reference an offcut record."
+        if self.source_issue_id:
+            source = self.source_issue
+            if (
+                source.movement_type != self.MovementType.JOB_ISSUE
+                or source.direction != self.Direction.OUT
+                or source.material_id != self.material_id
+                or source.division_id != self.division_id
+                or not source.job_card_id
+            ):
+                errors["source_issue"] = "Source issue must be a JOB_ISSUE for the same material and division."
+            elif self.job_card_id and source.job_card_id != self.job_card_id:
+                errors["source_issue"] = "Source issue must belong to the same job card."
+        if self.movement_type in {self.MovementType.WASTAGE, self.MovementType.OFFCUT_RETURN} and self.job_card_id and not self.source_issue_id:
+            errors["source_issue"] = "Select the exact JOB_ISSUE that produced this wastage or offcut."
+        if self.movement_type == self.MovementType.WASTAGE and self.source_issue_id is None:
+            errors["source_issue"] = "Wastage must be linked to its source JOB_ISSUE."
         if self.offcut_id and (self.offcut.material_id != self.material_id or self.offcut.division_id != self.division_id):
             errors["offcut"] = "Offcut must match the movement material and division."
         if self.movement_type == self.MovementType.REVERSAL:
