@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import OrderAssignment, OrderItem, Quotation, SalesOrder
+from .models import OrderAssignment, OrderItem, PaymentRecord, Quotation, SalesOrder
 
 
 class OrderItemReadSerializer(serializers.ModelSerializer):
@@ -33,8 +33,18 @@ class OrderAssignmentReadSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class PaymentRecordReadSerializer(serializers.ModelSerializer):
+    recorded_by_name = serializers.CharField(source="recorded_by.display_name", read_only=True)
+
+    class Meta:
+        model = PaymentRecord
+        fields = ["id","payment_type","amount","payment_method","recorded_by","recorded_by_name","recorded_at","notes"]
+        read_only_fields = fields
+
+
 class SalesOrderSerializer(serializers.ModelSerializer):
     items = OrderItemReadSerializer(many=True, read_only=True)
+    payment_records = PaymentRecordReadSerializer(many=True, read_only=True)
     assignments = OrderAssignmentReadSerializer(many=True, read_only=True)
     resume_status = serializers.SerializerMethodField()
 
@@ -52,7 +62,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             "installation_address", "subtotal", "discount_amount", "tax_amount",
             "grand_total", "advance_required", "advance_received", "balance_due",
             "approved_credit", "confirmed_at", "closed_at", "created_by",
-            "items", "assignments", "resume_status", "created_at", "updated_at",
+            "items", "assignments", "payment_records", "resume_status", "created_at", "updated_at",
         ]
         read_only_fields = fields
 

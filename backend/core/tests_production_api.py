@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.db import IntegrityError, transaction
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.files.storage import default_storage
 import tempfile
@@ -12,9 +13,13 @@ from rest_framework.test import APIClient
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard,
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
-    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry,
+    SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure,
 )
 from .services import record_design_approval
+from .job_costing_services import calculate_job_cost
+from .machine_models import MachineRate, MachineOperation
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
+from .inventory_services import post_stock_movement, record_offcut_return, stock_balance
 
 
 class ProductionAPITests(TestCase):
@@ -64,7 +69,8 @@ class ProductionAPITests(TestCase):
         for code in (
             "production.jobcard.create", "production.jobcard.view",
             "production.stage.view", "production.stage.assign",
-            "production.stage.manage", "task.manage", "design.manage",
+            "production.stage.manage", "task.manage", "design.manage", "finance.cashbook.view", "finance.expense.record",
+            "inventory.offcut.manage", "inventory.stock.post",
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": f"Production API test grant: {code}"}
@@ -353,6 +359,26 @@ class ProductionAPITests(TestCase):
         created = self.create_job_card("PRODUCTION-MATERIAL-API-001")
         self.assertEqual(created.status_code, 201, created.data)
         job_id = created.data["id"]
+        inventory_material = InventoryMaterial.objects.create(
+            division=self.division, material_code="PRODUCTION-LINE-ACRYLIC",
+            name="Acrylic Sheet", category="Acrylic", brand="Astari",
+            thickness_specification="3mm", variant_colour="Clear", unit="sheet",
+        )
+        post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"), unit_rate=Decimal("20"), actor=self.manager,
+        )
+        MaterialRate.objects.create(
+            material=inventory_material, rate_type=MaterialRate.RateType.PURCHASE,
+            rate=Decimal("20.0000"), effective_from=timezone.localdate(),
+            created_by=self.manager,
+        )
+        source_issue = post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"), actor=self.manager, job_card_id=job_id,
+        )
         stage = ProductionStage.objects.get(job_card_id=job_id, sequence_number=1)
         assigned = self.client.post(
             f"/api/production-stages/{stage.pk}/assign/",
@@ -362,22 +388,167 @@ class ProductionAPITests(TestCase):
         self.assertEqual(assigned.status_code, 200, assigned.data)
         material_response = self.client.post(
             f"/api/job-cards/{job_id}/materials/",
-            {"line_number": 1, "material_name": "Acrylic", "unit": "sheet",
-             "planned_quantity": "2.000"},
+            {"line_number": 1, "material_name": "Acrylic", "brand": "Astari", "specification": "3mm",
+             "inventory_material": str(inventory_material.pk), "source_issue": str(source_issue.pk),
+             "unit": "sheet", "planned_quantity": "2.000", "estimated_area_sq_ft": "64.0000",
+             "layout_notes": "Two-sheet nesting plan"},
             format="json",
         )
         self.assertEqual(material_response.status_code, 201, material_response.data)
         material_id = material_response.data["id"]
+        self.assertEqual(material_response.data["inventory_material"], inventory_material.pk)
+        self.assertEqual(material_response.data["source_issue"], source_issue.pk)
+
+        other_job = self.create_job_card("PRODUCTION-MATERIAL-OTHER-JOB")
+        self.assertEqual(other_job.status_code, 201, other_job.data)
+        other_issue = post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("1"), actor=self.manager, job_card_id=other_job.data["id"],
+        )
+        mismatched = self.client.post(
+            f"/api/job-cards/{job_id}/materials/",
+            {"line_number": 2, "material_name": "Acrylic", "unit": "sheet",
+             "planned_quantity": "1.000", "inventory_material": str(inventory_material.pk),
+             "source_issue": str(other_issue.pk)},
+            format="json",
+        )
+        self.assertEqual(mismatched.status_code, 400, mismatched.data)
 
         self.client.force_authenticate(self.staff.user)
         update = self.client.patch(
             f"/api/job-cards/{job_id}/materials/{material_id}/",
-            {"actual_quantity": "1.500", "notes": "Used on assigned job"},
+            {"actual_quantity": "1.500", "actual_area_sq_ft": "42.5000", "sheets_used": "1.500",
+             "layout_notes": "Nested 3 panels; retained reusable offcut", "notes": "Used on assigned job"},
             format="json",
         )
         self.assertEqual(update.status_code, 200, update.data)
         self.assertEqual(update.data["actual_quantity"], "1.500")
         self.assertEqual(update.data["planned_quantity"], "2.000")
+        self.assertEqual(update.data["brand"], "Astari")
+        self.assertEqual(Decimal(update.data["estimated_area_sq_ft"]), Decimal("64.0000"))
+        self.assertEqual(Decimal(update.data["actual_area_sq_ft"]), Decimal("42.5000"))
+        self.assertEqual(Decimal(update.data["sheets_used"]), Decimal("1.500"))
+        self.assertIn("reusable offcut", update.data["layout_notes"])
+        self.assertEqual(update.data["issued_quantity"], "2.000")
+        self.assertEqual(update.data["unallocated_issue_quantity"], "0.500")
+        self.assertEqual(update.data["issue_reconciliation_status"], "remaining")
+        self.client.force_authenticate(self.manager.user)
+        blocked_close = self.client.post(
+            f"/api/job-cards/{job_id}/costing/", {"record_type": "close"}, format="json"
+        )
+        self.assertEqual(blocked_close.status_code, 400, blocked_close.data)
+        self.assertIn("material_reconciliation", blocked_close.data)
+
+        post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.WASTAGE,
+            quantity=Decimal("0.250"), actor=self.manager, job_card_id=job_id,
+            source_issue_id=source_issue.pk,
+        )
+        record_offcut_return(
+            material_id=inventory_material.pk, offcut_code="PROD-LINE-OFFCUT-01",
+            width_mm=Decimal("300"), height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("60000"), quantity=Decimal("0.250"),
+            actor=self.manager, source_job_card_id=job_id,
+            source_issue_id=source_issue.pk,
+        )
+        reconciled = self.client.get(f"/api/job-cards/{job_id}/materials/")
+        self.assertEqual(reconciled.status_code, 200, reconciled.data)
+        row = reconciled.data[0]
+        self.assertEqual(Decimal(row["recorded_wastage_quantity"]), Decimal("0.250"))
+        self.assertEqual(Decimal(row["reusable_offcut_quantity"]), Decimal("0.250"))
+        self.assertEqual(Decimal(row["unallocated_issue_quantity"]), Decimal("0.000"))
+        self.assertEqual(row["issue_reconciliation_status"], "balanced")
+        self.assertEqual(row["issue_unit_rate"], "20.0000")
+        self.assertEqual(row["actual_consumption_cost"], "30.0000")
+        self.assertEqual(row["recorded_wastage_cost"], "5.0000")
+        self.assertEqual(row["reusable_offcut_credit"], "5.0000")
+        self.assertEqual(row["unallocated_issue_value"], "0.0000")
+        over_allocated = self.client.patch(
+            f"/api/job-cards/{job_id}/materials/{material_id}/",
+            {"actual_quantity": "1.600"}, format="json",
+        )
+        self.assertEqual(over_allocated.status_code, 400, over_allocated.data)
+        self.client.force_authenticate(self.manager.user)
+        closed = self.client.post(
+            f"/api/job-cards/{job_id}/costing/", {"record_type": "close", "notes": "Material reconciliation verified"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(closed.data["cost_status"], "complete")
+        self.assertEqual(Decimal(closed.data["material"]["cost"]), Decimal("30.0000"))
+        self.assertEqual(Decimal(closed.data["wastage"]["cost"]), Decimal("5.0000"))
+        self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("35.0000"))
+        self.assertEqual(closed.data["material_reconciliation"][0]["status"], "balanced")
+
+    def test_job_costing_reports_category_and_total_over_estimate_variance(self):
+        created = self.create_job_card("PRODUCTION-COST-VARIANCE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        JobCostEstimate.objects.create(
+            job_card=job, cost_type=JobCostEstimate.CostType.MATERIAL,
+            description="Planned material", amount=Decimal("10.0000"),
+            revision=1, created_by=self.manager,
+        )
+        JobCostEstimate.objects.create(
+            job_card=job, cost_type=JobCostEstimate.CostType.FINISHING,
+            description="Planned finishing", amount=Decimal("5.0000"),
+            revision=1, created_by=self.manager,
+        )
+        JobCostAdjustment.objects.create(
+            job_card=job, cost_type=JobCostAdjustment.CostType.FINISHING,
+            description="Actual finishing", amount=Decimal("8.0000"),
+            created_by=self.manager,
+        )
+        JobCostClosure.objects.create(job_card=job, closed_by=self.manager)
+        summary = calculate_job_cost(job)
+        self.assertEqual(summary["estimated_cost"], Decimal("15.0000"))
+        self.assertEqual(summary["actual_cost"], Decimal("8.0000"))
+        self.assertEqual(summary["cost_variance"], Decimal("-7.0000"))
+        self.assertFalse(summary["over_estimate"])
+        self.assertEqual(summary["cost_variance_by_type"]["finishing"], Decimal("3.0000"))
+        self.assertEqual(summary["cost_variance_by_type"]["material"], Decimal("-10.0000"))
+
+    def test_job_costing_flags_actual_cost_above_latest_estimate(self):
+        created = self.create_job_card("PRODUCTION-COST-OVER-ESTIMATE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        JobCostEstimate.objects.create(
+            job_card=job, cost_type=JobCostEstimate.CostType.FINISHING,
+            description="Planned finishing", amount=Decimal("5.0000"),
+            revision=1, created_by=self.manager,
+        )
+        JobCostAdjustment.objects.create(
+            job_card=job, cost_type=JobCostAdjustment.CostType.FINISHING,
+            description="Actual finishing", amount=Decimal("8.0000"),
+            created_by=self.manager,
+        )
+        JobCostClosure.objects.create(job_card=job, closed_by=self.manager)
+        summary = calculate_job_cost(job)
+        self.assertEqual(summary["cost_variance"], Decimal("3.0000"))
+        self.assertTrue(summary["over_estimate"])
+        self.assertEqual(summary["cost_variance_by_type"]["finishing"], Decimal("3.0000"))
+
+    def test_job_cost_estimate_accepts_distinct_laser_and_cnc_categories(self):
+        created = self.create_job_card("PRODUCTION-COST-MACHINE-CATEGORIES-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        for category, amount in (
+            (JobCostEstimate.CostType.LASER_CUTTING, "20.0000"),
+            (JobCostEstimate.CostType.LASER_ENGRAVING, "25.0000"),
+            (JobCostEstimate.CostType.CNC, "50.0000"),
+        ):
+            response = self.client.post(
+                f"/api/job-cards/{job.pk}/costing/",
+                {"record_type": "estimate", "cost_type": category,
+                 "description": f"Planned {category}", "amount": amount, "revision": 1},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+        summary = calculate_job_cost(job)
+        self.assertEqual(summary["estimated_cost_by_type"]["laser_cutting"], Decimal("20.0000"))
+        self.assertEqual(summary["estimated_cost_by_type"]["laser_engraving"], Decimal("25.0000"))
+        self.assertEqual(summary["estimated_cost_by_type"]["cnc"], Decimal("50.0000"))
 
     def test_assigned_employee_can_start_and_stop_own_work_timer(self):
         created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
@@ -738,3 +909,365 @@ class ProductionDataModelTests(TestCase):
         )
         with self.assertRaises(ValidationError):
             entry.full_clean()
+
+
+    def test_stopped_work_timer_snapshots_configured_division_labour_rate(self):
+        from datetime import timedelta
+        from decimal import Decimal
+        from django.utils import timezone
+
+        job = self.job_card
+        started = timezone.now() - timedelta(hours=2)
+        JobLabourRate.objects.create(
+            division=self.division, hourly_rate=Decimal("150.0000"),
+            effective_from=timezone.localdate(started), created_by=self.manager,
+        )
+        entry = WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=job, started_at=started,
+            work_description="Assembly work",
+        )
+        entry.ended_at = started + timedelta(hours=2)
+        entry.save()
+        entry.refresh_from_db()
+        self.assertEqual(entry.hourly_rate_snapshot, Decimal("150.0000"))
+        self.assertEqual(entry.labour_cost_snapshot, Decimal("300.0000"))
+
+    def test_job_costing_endpoint_records_audited_additional_cost(self):
+        job_id = str(self.job_card.pk)
+        result = self.client.post(
+            f"/api/job-cards/{job_id}/costing/",
+            {"cost_type": "finishing", "description": "Polishing materials",
+             "amount": "250.00", "source_reference": "FIN-001"},
+            format="json",
+        )
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["additional"]["cost"], "250.0000")
+        self.assertEqual(result.data["cost_status"], "incomplete")
+        self.assertIsNone(result.data["actual_cost"])
+        closed = self.client.post(
+            f"/api/job-cards/{job_id}/costing/", {"record_type": "close", "notes": "Reviewed"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(closed.data["cost_status"], "complete")
+        self.assertEqual(closed.data["actual_cost"], "250.0000")
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="JobCostAdjustment", entity_id=result.data["additional"]["entries"][0]["id"],
+            action="recorded",
+        ).exists())
+
+
+    def test_finance_report_uses_complete_job_costs_for_gross_profit(self):
+        JobCostAdjustment.objects.create(
+            job_card=self.job_card, cost_type="finishing",
+            description="Finishing cost", amount=Decimal("25.0000"),
+            created_by=self.manager,
+        )
+        JobCostClosure.objects.create(job_card=self.job_card, closed_by=self.manager, notes="Reviewed")
+        response = self.client.get("/api/finance/reports/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(Decimal(response.data["job_cost_total"]), Decimal("25.0000"))
+        self.assertEqual(Decimal(response.data["gross_profit"]), Decimal("75.0000"))
+        self.assertEqual(response.data["profit_status"], "gross_profit_ready_net_profit_pending")
+        self.assertIsNone(response.data["net_profit"])
+
+
+    def test_job_costing_estimate_revision_and_actual_variance(self):
+        response = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "estimate", "cost_type": "material",
+             "description": "Planned material", "amount": "1000.00", "revision": 1},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["estimated_cost"], "1000.0000")
+        self.assertEqual(response.data["cost_variance_status"], "actual_cost_incomplete")
+        actual = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "actual", "cost_type": "finishing",
+             "description": "Actual finishing", "amount": "1200.00"},
+            format="json",
+        )
+        self.assertEqual(actual.status_code, 200, actual.data)
+        self.assertIsNone(actual.data["actual_cost"])
+        self.assertEqual(actual.data["cost_variance_status"], "actual_cost_incomplete")
+        closed = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/", {"record_type": "close"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(closed.data["actual_cost"], "1200.0000")
+        self.assertEqual(closed.data["cost_variance"], "200.0000")
+        self.assertEqual(closed.data["cost_variance_status"], "available")
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="JobCostEstimate", action="estimate_recorded",
+        ).exists())
+
+    def test_section_40_dimension_comparison_reports_material_and_labour_plan_vs_actual(self):
+        from datetime import timedelta
+
+        JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            unit="sheet", planned_quantity=Decimal("2.000"),
+            actual_quantity=Decimal("1.500"),
+            estimated_area_sq_ft=Decimal("16.0000"),
+            actual_area_sq_ft=Decimal("12.0000"),
+        )
+        JobCostEstimate.objects.create(
+            job_card=self.job_card, cost_type="material",
+            description="Planned acrylic", amount=Decimal("1000.0000"),
+            planned_quantity=Decimal("2.0000"), planned_unit="sheet",
+            planned_area_sq_ft=Decimal("16.0000"),
+            planned_rate=Decimal("500.0000"), created_by=self.manager,
+        )
+        JobCostEstimate.objects.create(
+            job_card=self.job_card, cost_type="labour",
+            description="Planned assembly", amount=Decimal("500.0000"),
+            planned_hours=Decimal("4.0000"),
+            planned_rate=Decimal("125.0000"),
+            planned_staff=self.staff, created_by=self.manager,
+        )
+        started = timezone.now() - timedelta(hours=1)
+        JobLabourRate.objects.create(
+            division=self.division, staff=self.staff,
+            hourly_rate=Decimal("100.0000"),
+            effective_from=timezone.localdate(started), created_by=self.manager,
+        )
+        timer = WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=self.job_card,
+            started_at=started, work_description="Assembly",
+        )
+        timer.ended_at = started + timedelta(hours=1)
+        timer.save()
+
+        response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(response.status_code, 200, response.data)
+        dimensions = response.data["dimension_comparison"]
+        self.assertEqual(Decimal(dimensions["material"]["planned_quantity"]), Decimal("2.0000"))
+        self.assertEqual(Decimal(dimensions["material"]["actual_quantity"]), Decimal("1.5000"))
+        self.assertEqual(Decimal(dimensions["material"]["planned_area_sq_ft"]), Decimal("16.0000"))
+        self.assertEqual(Decimal(dimensions["material"]["actual_area_sq_ft"]), Decimal("12.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["planned_hours"]), Decimal("4.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["actual_hours"]), Decimal("1.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["planned_rate"]), Decimal("125.0000"))
+        self.assertEqual(Decimal(dimensions["labour"]["actual_rate"]), Decimal("100.0000"))
+        self.assertEqual(dimensions["labour"]["planned_staff"], ["Production API Staff"])
+
+    def test_section_40_laser_cnc_and_wastage_dimensions_use_recorded_actuals(self):
+        laser_rate = MachineRate.objects.create(
+            division=self.division, machine_type="laser_cutting",
+            rate_code="S40-LASER", unit="minute",
+            rate=Decimal("20.0000"), effective_from=timezone.localdate(),
+            created_by=self.manager,
+        )
+        cnc_rate = MachineRate.objects.create(
+            division=self.division, machine_type="cnc",
+            rate_code="S40-CNC", unit="sq_ft",
+            rate=Decimal("50.0000"), effective_from=timezone.localdate(),
+            created_by=self.manager,
+        )
+        MachineOperation.objects.create(
+            division=self.division, job_card=self.job_card, rate=laser_rate,
+            operation_type="laser_cutting", duration_minutes=Decimal("5.000"),
+            performed_by=self.staff,
+        )
+        MachineOperation.objects.create(
+            division=self.division, job_card=self.job_card, rate=cnc_rate,
+            operation_type="cnc", area_sq_ft=Decimal("4.0000"),
+            performed_by=self.staff,
+        )
+        for category, amount, fields in (
+            ("laser_cutting", "200.00", {"planned_minutes": Decimal("10"), "planned_rate": Decimal("20")}),
+            ("cnc", "250.00", {"planned_area_sq_ft": Decimal("5"), "planned_rate": Decimal("50")}),
+            ("wastage", "100.00", {"planned_quantity": Decimal("1"), "planned_layout_notes": "Nesting allowance"}),
+        ):
+            JobCostEstimate.objects.create(
+                job_card=self.job_card, cost_type=category,
+                description=f"Planned {category}", amount=Decimal(amount),
+                created_by=self.manager, **fields,
+            )
+
+        response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(response.status_code, 200, response.data)
+        dimensions = response.data["dimension_comparison"]
+        self.assertEqual(Decimal(dimensions["laser_cutting"]["planned_minutes"]), Decimal("10"))
+        self.assertEqual(Decimal(dimensions["laser_cutting"]["actual_minutes"]), Decimal("5.000"))
+        self.assertEqual(Decimal(dimensions["laser_cutting"]["actual_rate"]), Decimal("20.0000"))
+        self.assertEqual(Decimal(dimensions["cnc"]["planned_area_sq_ft"]), Decimal("5"))
+        self.assertEqual(Decimal(dimensions["cnc"]["actual_area_sq_ft"]), Decimal("4.0000"))
+        self.assertEqual(Decimal(dimensions["cnc"]["actual_rate"]), Decimal("50.0000"))
+        self.assertEqual(Decimal(dimensions["wastage"]["planned_quantity"]), Decimal("1"))
+        self.assertEqual(dimensions["wastage"]["planned_layout_notes"], ["Nesting allowance"])
+        self.assertEqual(Decimal(dimensions["wastage"]["actual_unusable_waste_quantity"]), Decimal("0"))
+
+    def test_job_cost_estimate_history_is_immutable(self):
+        estimate = JobCostEstimate.objects.create(
+            job_card=self.job_card, cost_type="material",
+            description="Initial estimate", amount=Decimal("500.00"),
+            revision=1, created_by=self.manager,
+        )
+        with self.assertRaises(ValidationError):
+            JobCostEstimate.objects.filter(pk=estimate.pk).update(amount=Decimal("600.00"))
+        with self.assertRaises(ValidationError):
+            estimate.delete()
+
+
+    def test_job_costing_supports_consumables_and_explicit_overhead_without_fixed_percentage(self):
+        job_url = f"/api/job-cards/{self.job_card.pk}/costing/"
+        for cost_type, amount in (("consumables", "300.00"), ("overhead", "200.00")):
+            estimate = self.client.post(
+                job_url,
+                {"record_type": "estimate", "cost_type": cost_type,
+                 "description": f"Estimated {cost_type}", "amount": amount, "revision": 1},
+                format="json",
+            )
+            self.assertEqual(estimate.status_code, 200, estimate.data)
+
+        for cost_type, amount in (("consumables", "350.00"), ("overhead", "225.00")):
+            actual = self.client.post(
+                job_url,
+                {"record_type": "actual", "cost_type": cost_type,
+                 "description": f"Actual {cost_type}", "amount": amount},
+                format="json",
+            )
+            self.assertEqual(actual.status_code, 200, actual.data)
+
+        closed = self.client.post(
+            job_url, {"record_type": "close", "notes": "Reviewed explicit costs"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(Decimal(closed.data["estimated_cost"]), Decimal("500.0000"))
+        self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("575.0000"))
+        self.assertEqual(Decimal(closed.data["cost_variance"]), Decimal("75.0000"))
+        self.assertEqual(
+            Decimal(closed.data["actual_cost_by_type"]["consumables"]),
+            Decimal("350.0000"),
+        )
+        self.assertEqual(
+            Decimal(closed.data["actual_cost_by_type"]["overhead"]),
+            Decimal("225.0000"),
+        )
+        self.assertEqual(closed.data["cost_variance_status"], "available")
+
+    def test_job_cost_closure_is_immutable_and_audited(self):
+        closed = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "close", "notes": "Reviewed all costs"},
+            format="json",
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertTrue(closed.data["closure"]["closed"])
+        closure = JobCostClosure.objects.get(job_card=self.job_card)
+        with self.assertRaises(ValidationError):
+            closure.delete()
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="JobCostClosure", entity_id=closure.pk, action="job_cost_closed",
+        ).exists())
+
+    def test_wastage_is_linked_to_issue_and_split_without_second_stock_or_cost_charge(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="WASTE-ACR-TEST",
+            name="Wastage acrylic", category="Acrylic", unit="sheet",
+        )
+        MaterialRate.objects.create(
+            material=material, rate_type="purchase", rate=Decimal("100.0000"),
+            effective_from=timezone.localdate(), created_by=self.manager,
+        )
+        post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("10"), unit_rate=Decimal("100"), actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("10"), job_card_id=self.job_card.pk, actor=self.manager,
+        )
+        before_wastage = stock_balance(material)
+        wastage = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.WASTAGE,
+            quantity=Decimal("2"), job_card_id=self.job_card.pk,
+            source_issue_id=issue.pk, actor=self.manager,
+        )
+        self.assertEqual(wastage.unit_rate, issue.unit_rate)
+        self.assertEqual(stock_balance(material), before_wastage)
+        self.assertEqual(stock_balance(material), Decimal("0"))
+        result = calculate_job_cost(self.job_card)
+        self.assertEqual(result["material_cost"], Decimal("800.0000"))
+        self.assertEqual(result["wastage_cost"], Decimal("200.0000"))
+        self.assertEqual(result["known_cost_subtotal"], Decimal("1000.0000"))
+        costing_response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(costing_response.status_code, 200, costing_response.data)
+        self.assertEqual(Decimal(costing_response.data["material"]["cost"]), Decimal("800.0000"))
+        self.assertEqual(Decimal(costing_response.data["wastage"]["cost"]), Decimal("200.0000"))
+        self.assertEqual(costing_response.data["wastage"]["movement_count"], 1)
+        with self.assertRaises(ValidationError):
+            record_offcut_return(
+                material_id=material.pk, offcut_code="WASTE-OFFCUT-OVER-ISSUE",
+                width_mm=Decimal("100"), height_mm=Decimal("100"),
+                usable_area_sq_mm=Decimal("9000"), quantity=Decimal("9"),
+                actor=self.manager, source_job_card_id=self.job_card.pk,
+                source_issue_id=issue.pk,
+            )
+
+    def test_offcut_return_uses_selected_issue_historical_rate_not_latest_rate(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="OFFCUT-RATE-TEST",
+            name="Offcut rate acrylic", category="Acrylic", unit="sheet",
+        )
+        MaterialRate.objects.create(
+            material=material, rate_type="purchase", rate=Decimal("125.0000"),
+            effective_from=timezone.localdate(), created_by=self.manager,
+        )
+        post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"), unit_rate=Decimal("125"), actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"), job_card_id=self.job_card.pk, actor=self.manager,
+        )
+        MaterialRate.objects.create(
+            material=material, rate_type="purchase", rate=Decimal("250.0000"),
+            effective_from=timezone.localdate() + timezone.timedelta(days=1),
+            created_by=self.manager,
+        )
+        offcut, receipt = record_offcut_return(
+            material_id=material.pk, offcut_code="OFFCUT-HISTORIC-RATE",
+            width_mm=Decimal("100"), height_mm=Decimal("100"),
+            usable_area_sq_mm=Decimal("9000"), quantity=Decimal("0.5"),
+            actor=self.manager, source_job_card_id=self.job_card.pk,
+            source_issue_id=issue.pk,
+        )
+        self.assertEqual(receipt.source_issue_id, issue.pk)
+        self.assertEqual(receipt.unit_rate, Decimal("125.0000"))
+        self.assertEqual(offcut.unit_rate_snapshot, Decimal("125.0000"))
+
+    def test_offcut_reuse_can_be_attributed_to_destination_job_for_costing(self):
+        job_response = ProductionAPITests.create_job_card(self, job_number="PRODUCTION-OFFCUT-REUSE")
+        self.assertEqual(job_response.status_code, 201, job_response.data)
+        job = JobCard.objects.get(pk=job_response.data["id"])
+        material = InventoryMaterial.objects.create(
+            division=self.division,
+            material_code="OFFCUT-ACR-3MM",
+            name="Acrylic offcut test material",
+            category="Acrylic",
+            unit="sheet",
+        )
+        offcut, receipt = record_offcut_return(
+            material_id=material.pk,
+            offcut_code="OFFCUT-DESTINATION-001",
+            width_mm=Decimal("300"),
+            height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("50000"),
+            quantity=Decimal("0.5"),
+            actor=self.manager,
+        )
+        response = self.client.post(
+            f"/api/inventory/offcuts/{offcut.pk}/consume/",
+            {"job_card": str(job.pk), "reason": "Reuse for destination job"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        movement = StockMovement.objects.get(pk=response.data["id"])
+        self.assertEqual(movement.movement_type, StockMovement.MovementType.OFFCUT_ISSUE)
+        self.assertEqual(movement.job_card_id, job.pk)
+        self.assertEqual(movement.sales_order_id, job.sales_order_id)
+        offcut.refresh_from_db()
+        self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)

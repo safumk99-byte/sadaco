@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -35,6 +36,10 @@ class Division(UUIDModel, TimeStampedModel):
     advance_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     # Founder-configured maximum discount a non-Founder may apply without special approval.
     manager_discount_limit_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    # Null means no Manager purchasing authority is configured; Founder approval remains required.
+    manager_purchase_limit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    # Null means Manager expenses require Founder approval; no default threshold is assumed.
+    manager_expense_limit = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     logo_url = models.URLField(blank=True)
     logo_file = models.ForeignKey("StoredFile", on_delete=models.SET_NULL, null=True, blank=True, related_name="division_logos")
     is_active = models.BooleanField(default=True)
@@ -47,6 +52,10 @@ class Division(UUIDModel, TimeStampedModel):
             raise ValidationError({"advance_percentage": "Advance percentage must be between 0 and 100."})
         if self.manager_discount_limit_percentage is not None and not (0 <= self.manager_discount_limit_percentage <= 100):
             raise ValidationError({"manager_discount_limit_percentage": "Manager discount limit must be between 0 and 100."})
+        if self.manager_purchase_limit is not None and self.manager_purchase_limit < 0:
+            raise ValidationError({"manager_purchase_limit": "Manager purchase limit cannot be negative."})
+        if self.manager_expense_limit is not None and self.manager_expense_limit < 0:
+            raise ValidationError({"manager_expense_limit": "Manager expense limit cannot be negative."})
 
     def __str__(self):
         return self.name
@@ -575,6 +584,13 @@ class PaymentRecordManager(models.Manager.from_queryset(PaymentRecordQuerySet)):
 
 
 class PaymentRecord(UUIDModel):
+    class PaymentMethod(models.TextChoices):
+        CASH = "cash", "Cash"
+        BANK = "bank", "Bank"
+        UPI = "upi", "UPI"
+        OTHER = "other", "Other"
+        UNCLASSIFIED = "unclassified", "Unclassified legacy payment"
+
     class PaymentType(models.TextChoices):
         ADVANCE = "advance", "Advance"
         PAYMENT = "payment", "Payment"
@@ -582,6 +598,7 @@ class PaymentRecord(UUIDModel):
     sales_order = models.ForeignKey(SalesOrder, on_delete=models.PROTECT, related_name="payment_records")
     payment_type = models.CharField(max_length=20, choices=PaymentType.choices)
     amount = models.DecimalField(max_digits=14, decimal_places=2)
+    payment_method = models.CharField(max_length=16, choices=PaymentMethod.choices, default=PaymentMethod.UNCLASSIFIED)
     recorded_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT)
     recorded_at = models.DateTimeField(default=timezone.now)
     notes = models.TextField(blank=True)
@@ -1257,11 +1274,24 @@ class JobCardMaterialLine(UUIDModel, TimeStampedModel):
     job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="material_lines")
     line_number = models.PositiveIntegerField()
     material_name = models.CharField(max_length=180)
+    brand = models.CharField(max_length=120, blank=True)
     specification = models.CharField(max_length=240, blank=True)
     colour_or_variant = models.CharField(max_length=120, blank=True)
+    inventory_material = models.ForeignKey(
+        "core.InventoryMaterial", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="job_material_lines",
+    )
+    source_issue = models.OneToOneField(
+        "core.StockMovement", on_delete=models.PROTECT, null=True, blank=True,
+        related_name="job_material_line",
+    )
     unit = models.CharField(max_length=30)
     planned_quantity = models.DecimalField(max_digits=14, decimal_places=3)
     actual_quantity = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    estimated_area_sq_ft = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    actual_area_sq_ft = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    sheets_used = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    layout_notes = models.TextField(blank=True)
     notes = models.TextField(blank=True)
 
     class Meta:
@@ -1269,12 +1299,29 @@ class JobCardMaterialLine(UUIDModel, TimeStampedModel):
             models.UniqueConstraint(fields=["job_card", "line_number"], name="uq_job_material_line"),
             models.CheckConstraint(condition=Q(planned_quantity__gt=0), name="ck_job_material_planned_positive"),
             models.CheckConstraint(condition=Q(actual_quantity__isnull=True) | Q(actual_quantity__gte=0), name="ck_job_material_actual_nonnegative"),
+            models.CheckConstraint(condition=Q(estimated_area_sq_ft__isnull=True) | Q(estimated_area_sq_ft__gte=0), name="ck_job_mat_est_area_nonneg"),
+            models.CheckConstraint(condition=Q(actual_area_sq_ft__isnull=True) | Q(actual_area_sq_ft__gte=0), name="ck_job_mat_actual_area_nonneg"),
+            models.CheckConstraint(condition=Q(sheets_used__isnull=True) | Q(sheets_used__gte=0), name="ck_job_mat_sheets_nonneg"),
         ]
         ordering = ["line_number"]
 
     def clean(self):
+        errors = {}
         if self.job_card_id and self.job_card.status in {"cancelled", "closed"}:
-            raise ValidationError({"job_card": "Material requirements cannot be changed on a closed or cancelled job."})
+            errors["job_card"] = "Material requirements cannot be changed on a closed or cancelled job."
+        if self.inventory_material_id and self.job_card_id:
+            if self.inventory_material.division_id != self.job_card.division_id:
+                errors["inventory_material"] = "Inventory material must belong to the job card division."
+        if self.source_issue_id:
+            issue = self.source_issue
+            if issue.movement_type != "job_issue" or issue.direction != "out":
+                errors["source_issue"] = "Material line must link to a JOB_ISSUE movement."
+            elif not self.job_card_id or issue.job_card_id != self.job_card_id:
+                errors["source_issue"] = "Source issue must belong to this exact job card."
+            elif not self.inventory_material_id or issue.material_id != self.inventory_material_id:
+                errors["source_issue"] = "Source issue material must match the selected inventory material."
+        if errors:
+            raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
         self.full_clean()
@@ -1291,6 +1338,8 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
     )
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(null=True, blank=True)
+    hourly_rate_snapshot = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    labour_cost_snapshot = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
     work_description = models.TextField(blank=True)
 
     class Meta:
@@ -1341,5 +1390,51 @@ class WorkTimeEntry(UUIDModel, TimeStampedModel):
             raise ValidationError(errors)
 
     def save(self, *args, **kwargs):
+        if self.pk:
+            previous = type(self).objects.filter(pk=self.pk).first()
+            if previous and previous.ended_at is None and self.ended_at is not None:
+                from .job_costing_models import JobLabourRate
+                rate = JobLabourRate.objects.filter(
+                    division_id=self.job_card.division_id,
+                    effective_from__lte=timezone.localdate(self.started_at),
+                ).filter(Q(staff=self.staff) | Q(staff__isnull=True)).order_by(
+                    models.Case(models.When(staff=self.staff, then=0), default=1),
+                    "-effective_from",
+                ).first()
+                if rate:
+                    self.hourly_rate_snapshot = rate.hourly_rate
+                    seconds = (self.ended_at - self.started_at).total_seconds()
+                    self.labour_cost_snapshot = (rate.hourly_rate * Decimal(str(seconds / 3600))).quantize(Decimal("0.0001"))
         self.full_clean()
         super().save(*args, **kwargs)
+
+
+# Import Phase 2 models after the core domain models to avoid circular imports.
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement  # noqa: E402,F401
+
+
+# Phase 2 purchasing domain models.
+from .purchasing_models import (  # noqa: E402,F401
+    Supplier, PurchaseRequest, PurchaseRequestLine, PurchaseOrder, PurchaseOrderLine,
+    SupplierInvoice, GoodsReceiptNote, GoodsReceiptLine, SupplierPayment,
+)
+
+
+# Phase 2 machine operation and rate history models.
+from .machine_models import MachineRate, MachineOperation  # noqa: E402,F401
+
+
+# Phase 2 quality-control inspection history.
+from .qc_models import QCInspection  # noqa: E402,F401
+
+
+# Phase 2 delivery and installation workflow.
+from .delivery_models import DeliveryJob, DeliveryEvent  # noqa: E402,F401
+
+
+# Phase 2 cashbook and operating expense records.
+from .finance_models import ExpenseRecord, ExpenseApproval, FinanceAccount  # noqa: E402,F401
+
+
+# Phase 2 job-costing rate history.
+from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure  # noqa: E402,F401

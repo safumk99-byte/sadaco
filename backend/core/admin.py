@@ -35,3 +35,54 @@ class DesignApprovalAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+class InventoryReadOnlyAdmin(admin.ModelAdmin):
+    def get_readonly_fields(self, request, obj=None):
+        return [field.name for field in self.model._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+for inventory_model in (
+    models.InventoryMaterial,
+    models.MaterialRate,
+    models.OffcutRecord,
+    models.StockMovement,
+):
+    admin.site.register(inventory_model, InventoryReadOnlyAdmin)
+
+
+for purchasing_model in (
+    models.Supplier,
+    models.PurchaseRequest,
+    models.PurchaseRequestLine,
+    models.PurchaseOrder,
+    models.PurchaseOrderLine,
+    models.SupplierInvoice,
+    models.GoodsReceiptNote,
+    models.GoodsReceiptLine,
+    models.SupplierPayment,
+):
+    admin.site.register(purchasing_model, InventoryReadOnlyAdmin)
+
+
+for machine_model in (models.MachineRate, models.MachineOperation):
+    admin.site.register(machine_model, InventoryReadOnlyAdmin)
+
+
+admin.site.register(models.QCInspection, InventoryReadOnlyAdmin)
+
+
+for delivery_model in (models.DeliveryJob, models.DeliveryEvent):
+    admin.site.register(delivery_model, InventoryReadOnlyAdmin)
+
+
+admin.site.register(models.ExpenseRecord, InventoryReadOnlyAdmin)

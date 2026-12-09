@@ -10,10 +10,22 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[showCreate,setShowCreate]=useState(false),[search,setSearch]=useState("");
  const [selected,setSelected]=useState(null),[stageForm,setStageForm]=useState({assigned_to:"",expected_completion:"",remarks:""});
  const [progress,setProgress]=useState({status:"in_progress",note:"",evidence_file:""}),[progressFile,setProgressFile]=useState(null);
- const [materialForm,setMaterialForm]=useState({line_number:"1",material_name:"",specification:"",colour_or_variant:"",unit:"pcs",planned_quantity:"",notes:""});
+ const [materialForm,setMaterialForm]=useState({line_number:"1",material_name:"",brand:"",specification:"",colour_or_variant:"",inventory_material:"",source_issue:"",unit:"pcs",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""});
  const [jobForm,setJobForm]=useState({job_number:"",sales_order:"",approved_design_revision:"",division:"",department:"",planned_start:"",planned_completion:"",requirements:"",notes:""});
  const [timerForm,setTimerForm]=useState({production_stage:"",work_description:""});
  const [materials,setMaterials]=useState([]);
+ const [inventoryMaterials,setInventoryMaterials]=useState([]);
+ const [jobIssues,setJobIssues]=useState([]);
+ const [costing,setCosting]=useState(null);
+ const [costForm,setCostForm]=useState({record_type:"estimate",cost_type:"material",description:"",amount:"",source_reference:"",revision:1,planned_quantity:"",planned_unit:"",planned_minutes:"",planned_area_sq_ft:"",planned_hours:"",planned_rate:"",planned_layout_notes:""});
+ const [machineRates,setMachineRates]=useState([]);
+ const [labourRates,setLabourRates]=useState([]);
+ const [labourRateForm,setLabourRateForm]=useState({division:"",staff:"",hourly_rate:"",effective_from:new Date().toISOString().slice(0,10),notes:""});
+ const [machineOperations,setMachineOperations]=useState([]);
+ const [machineForm,setMachineForm]=useState({job_card:"",operation_type:"laser_cutting",duration_minutes:"",area_sq_ft:"",material_name:"",thickness_specification:"",description:""});
+ const [machineDivision,setMachineDivision]=useState("");
+ const canRecordMachine=user.is_founder||(user.permissions||[]).includes("production.machine.record");
+ const canConfigureLabour=user.is_founder;
  const load=useCallback(async()=>{
   setLoading(true);onError("");
   try{
@@ -31,6 +43,17 @@ export default function ProductionWorkspace({user,options,onError}) {
   finally{setLoading(false);}
  },[onError,user]);
  useEffect(()=>{load();},[load]);
+ const loadMachineData=useCallback(async()=>{
+  if(!canRecordMachine)return;
+  const [ratesResult,opsResult]=await Promise.allSettled([
+   api.get("/production/machine-rates/"),api.get("/production/machine-operations/")
+  ]);
+  setMachineRates(ratesResult.status==="fulfilled"?rows(ratesResult.value):[]);
+  setMachineOperations(opsResult.status==="fulfilled"?rows(opsResult.value):[]);
+ },[canRecordMachine]);
+ useEffect(()=>{loadMachineData();},[loadMachineData]);
+ useEffect(()=>{if(canConfigureLabour)api.get("/finance/job-labour-rates/").then(data=>setLabourRates(rows(data))).catch(e=>onError(e.message));},[canConfigureLabour,onError]);
+ useEffect(()=>{if(!machineDivision&&options.divisions?.length)setMachineDivision(options.divisions[0].id);},[machineDivision,options.divisions]);
  const visible=useMemo(()=>jobs.filter(j=>!search||[j.job_number,j.status,j.department_name].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase()))),[jobs,search]);
  const approvedRevisions=revisions.filter(r=>r.status==="approved"&&r.locked_at);
  const staff=(division)=> (options.staff||[]).filter(s=>(s.division_ids||[]).includes(division));
@@ -46,8 +69,38 @@ export default function ProductionWorkspace({user,options,onError}) {
   }catch(err){onError(err.message);}finally{setSaving(false);}
  }
  async function openJob(job){
-  setSelected(job);setMaterials([]);
-  try{setMaterials(rows(await api.get(`/job-cards/${job.id}/materials/`)));}catch(e){onError(e.message);}
+  setMaterials([]);setCosting(null);setInventoryMaterials([]);setJobIssues([]);
+  const [materialResult,costResult,inventoryResult,issueResult]=await Promise.allSettled([
+   api.get(`/job-cards/${job.id}/materials/`),api.get(`/job-cards/${job.id}/costing/`),
+   api.get(`/inventory/materials/?division=${job.division}`),
+   api.get(`/inventory/stock-movements/?job_card=${job.id}&movement_type=job_issue`)
+  ]);
+  if(materialResult.status==="fulfilled")setMaterials(rows(materialResult.value));
+  else onError(materialResult.reason.message);
+  setInventoryMaterials(inventoryResult.status==="fulfilled"?rows(inventoryResult.value).filter(x=>x.is_active):[]);
+  setJobIssues(issueResult.status==="fulfilled"?rows(issueResult.value):[]);
+  if(costResult.status==="fulfilled"&&costResult.value?.material){
+   setCosting(costResult.value);
+   setCostForm(v=>({...v,revision:costResult.value.estimate_revision||1}));
+  }
+  setSelected(job);
+ }
+ async function loadCosting(){
+  if(!selected)return;
+  try{const data=await api.get(`/job-cards/${selected.id}/costing/`);setCosting(data);setCostForm(v=>({...v,revision:data.estimate_revision||1}));}
+  catch(e){onError(e.message);}
+ }
+ async function closeJobCosts(){
+  if(!selected)return;
+  if(!window.confirm("Confirm that all actual costs for this job have been reviewed and recorded?"))return;
+  setSaving(true);
+  try{await api.post(`/job-cards/${selected.id}/costing/`,{record_type:"close",notes:"Actual job costs reviewed and closed."});await loadCosting();}
+  catch(e){onError(e.message);}finally{setSaving(false);}
+ }
+ async function recordJobCost(e){
+  e.preventDefault();if(!selected)return;setSaving(true);
+  try{await api.post(`/job-cards/${selected.id}/costing/`,{...costForm,amount:costForm.amount,revision:Number(costForm.revision)});setCostForm(v=>({...v,description:"",amount:"",source_reference:"",planned_quantity:"",planned_unit:"",planned_minutes:"",planned_area_sq_ft:"",planned_hours:"",planned_rate:"",planned_staff:"",planned_layout_notes:""}));await loadCosting();}
+  catch(e){onError(e.message);}finally{setSaving(false);}
  }
  async function assign(stage){
   try{await api.post(`/production-stages/${stage.id}/assign/`,{assigned_to:stageForm.assigned_to,expected_completion:stageForm.expected_completion?new Date(stageForm.expected_completion).toISOString():null,remarks:stageForm.remarks});await load();const refreshed=rows(await api.get("/job-cards/"));setJobs(refreshed);const j=refreshed.find(x=>x.id===selected.id);if(j)setSelected(j);}
@@ -68,18 +121,52 @@ export default function ProductionWorkspace({user,options,onError}) {
  }
  async function addMaterial(e){
   e.preventDefault();
-  try{await api.post(`/job-cards/${selected.id}/materials/`,{...materialForm,line_number:Number(materialForm.line_number),planned_quantity:materialForm.planned_quantity});setMaterialForm({...materialForm,line_number:String(Number(materialForm.line_number)+1),material_name:"",specification:"",colour_or_variant:"",planned_quantity:"",notes:""});setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));}
-  catch(e){onError(e.message);}
+  try{
+   await api.post(`/job-cards/${selected.id}/materials/`,{...materialForm,line_number:Number(materialForm.line_number),inventory_material:materialForm.inventory_material||null,source_issue:materialForm.source_issue||null,planned_quantity:materialForm.planned_quantity,estimated_area_sq_ft:materialForm.estimated_area_sq_ft||null});
+   setMaterialForm(v=>({...v,line_number:String(Number(v.line_number)+1),material_name:"",brand:"",specification:"",colour_or_variant:"",inventory_material:"",source_issue:"",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""}));
+   setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));
+  }catch(e){onError(e.message);}
  }
  async function updateUsage(item){
-  const actual=window.prompt("Enter actual quantity used",item.actual_quantity??"");
+  const actual=window.prompt("Actual quantity consumed",item.actual_quantity??"");
   if(actual===null)return;
-  try{await api.patch(`/job-cards/${selected.id}/materials/${item.id}/`,{actual_quantity:actual});setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));}
-  catch(e){onError(e.message);}
+  const sheets=window.prompt("Actual sheets used (optional)",item.sheets_used??"");
+  if(sheets===null)return;
+  const area=window.prompt("Actual consumed area in sq ft (optional)",item.actual_area_sq_ft??"");
+  if(area===null)return;
+  const layout=window.prompt("Nesting / cutting layout notes",item.layout_notes??"");
+  if(layout===null)return;
+  try{
+   await api.patch(`/job-cards/${selected.id}/materials/${item.id}/`,{
+    actual_quantity:actual,sheets_used:sheets||null,actual_area_sq_ft:area||null,layout_notes:layout
+   });
+   setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));
+  }catch(e){onError(e.message);}
  }
  async function startTimer(){
   try{await api.post("/work-time/start/",{job_card:selected.id,production_stage:timerForm.production_stage||null,work_description:timerForm.work_description});await load();}
   catch(e){onError(e.message);}
+ }
+ async function saveLabourRate(e){
+  e.preventDefault();
+  try{await api.post("/finance/job-labour-rates/",{...labourRateForm,staff:labourRateForm.staff||null});const data=await api.get("/finance/job-labour-rates/");setLabourRates(rows(data));setLabourRateForm(v=>({...v,staff:"",hourly_rate:"",notes:""}));}
+  catch(e){onError(e.message);}
+ }
+ async function seedMachineRates(){
+  if(!machineDivision)return;
+  try{const result=await api.post("/production/machine-rates/seed-supplied/",{division:machineDivision});onError("");await loadMachineData();window.alert(`Machine rates loaded: ${result.created_rates} new, ${result.existing_rates} already present.`);}
+  catch(e){onError(e.message);}
+ }
+ async function recordMachine(e){
+  e.preventDefault();
+  try{
+   const payload={job_card:machineForm.job_card,operation_type:machineForm.operation_type,description:machineForm.description};
+   if(machineForm.operation_type==="cnc"){payload.area_sq_ft=machineForm.area_sq_ft;payload.material_name=machineForm.material_name;payload.thickness_specification=machineForm.thickness_specification;}
+   else payload.duration_minutes=machineForm.duration_minutes;
+   await api.post("/production/machine-operations/",payload);
+   setMachineForm(v=>({...v,duration_minutes:"",area_sq_ft:"",material_name:"",thickness_specification:"",description:""}));
+   await loadMachineData();
+  }catch(e){onError(e.message);}
  }
  async function stopTimer(entry){
   try{await api.post(`/work-time/${entry.id}/stop/`,{});await load();}
@@ -88,6 +175,35 @@ export default function ProductionWorkspace({user,options,onError}) {
  const activeTimer=timers.find(t=>!t.ended_at);
  return <div className="operations-workspace">
   <div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder="Search job cards" value={search} onChange={e=>setSearch(e.target.value)}/></div>{(user.is_founder||(user.permissions||[]).includes("production.jobcard.create"))&&<button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Create job card</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+  {canConfigureLabour&&<div className="panel create-form">
+   <div className="panel-head"><div><h3>Labour rate configuration</h3><p className="muted">Founder-managed effective-dated hourly cost rates. Employee-specific rates override the division default.</p></div></div>
+   <form className="form-grid" onSubmit={saveLabourRate}>
+    <label>Division<select required value={labourRateForm.division} onChange={e=>setLabourRateForm(v=>({...v,division:e.target.value,staff:""}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    <label>Employee (optional)<select value={labourRateForm.staff} onChange={e=>setLabourRateForm(v=>({...v,staff:e.target.value}))}><option value="">Division default</option>{staff(labourRateForm.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+    <label>Hourly rate (INR)<input required type="number" min="0" step="0.0001" value={labourRateForm.hourly_rate} onChange={e=>setLabourRateForm(v=>({...v,hourly_rate:e.target.value}))}/></label>
+    <label>Effective from<input required type="date" value={labourRateForm.effective_from} onChange={e=>setLabourRateForm(v=>({...v,effective_from:e.target.value}))}/></label>
+    <label>Notes<input value={labourRateForm.notes} onChange={e=>setLabourRateForm(v=>({...v,notes:e.target.value}))}/></label>
+    <button className="primary">Add labour rate</button>
+   </form>
+   <div className="table-scroll"><table><thead><tr><th>Division</th><th>Employee</th><th>Hourly rate</th><th>Effective from</th></tr></thead><tbody>{labourRates.map(r=><tr key={r.id}><td>{r.division_name}</td><td>{r.staff_name||"Division default"}</td><td>₹{r.hourly_rate}</td><td>{r.effective_from}</td></tr>)}</tbody></table></div>
+  </div>}
+  {canRecordMachine&&<div className="panel create-form">
+   <div className="panel-head"><div><h3>Laser & CNC operations</h3><p className="muted">Record actual machine minutes or CNC processed area against a production job. Rates are captured with each operation.</p></div></div>
+   {user.is_founder&&<div className="form-grid"><label>Rate division<select value={machineDivision} onChange={e=>setMachineDivision(e.target.value)}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><button type="button" className="secondary" onClick={seedMachineRates} disabled={!machineDivision}>Load supplied laser/CNC rates</button></div>}
+   <form className="form-grid" onSubmit={recordMachine}>
+    <label>Job card<select required value={machineForm.job_card} onChange={e=>setMachineForm(v=>({...v,job_card:e.target.value}))}><option value="">Select job</option>{jobs.map(j=><option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>
+    <label>Machine operation<select value={machineForm.operation_type} onChange={e=>setMachineForm(v=>({...v,operation_type:e.target.value,duration_minutes:"",area_sq_ft:""}))}><option value="laser_cutting">Laser cutting</option><option value="laser_engraving">Laser engraving</option><option value="cnc">CNC</option></select></label>
+    {machineForm.operation_type==="cnc"?<>
+     <label>CNC material<select required value={machineForm.material_name} onChange={e=>setMachineForm(v=>({...v,material_name:e.target.value,thickness_specification:""}))}><option value="">Select material</option>{[...new Set(machineRates.filter(r=>r.machine_type==="cnc").map(r=>r.material_name))].filter(Boolean).map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+     <label>Thickness<select required value={machineForm.thickness_specification} onChange={e=>setMachineForm(v=>({...v,thickness_specification:e.target.value}))}><option value="">Select thickness</option>{[...new Set(machineRates.filter(r=>r.machine_type==="cnc"&&r.material_name===machineForm.material_name).map(r=>r.thickness_specification))].filter(Boolean).map(thickness=><option key={thickness} value={thickness}>{thickness}</option>)}</select></label>
+     <label>Processed area (sq ft)<input type="number" min="0.001" step="0.0001" required value={machineForm.area_sq_ft} onChange={e=>setMachineForm(v=>({...v,area_sq_ft:e.target.value}))}/></label>
+    </>:<label>Actual minutes<input type="number" min="0.001" step="0.001" required value={machineForm.duration_minutes} onChange={e=>setMachineForm(v=>({...v,duration_minutes:e.target.value}))}/></label>}
+    <label>Description<input value={machineForm.description} onChange={e=>setMachineForm(v=>({...v,description:e.target.value}))}/></label>
+    <button className="primary">Record machine operation</button>
+   </form>
+   <div className="table-scroll"><table><thead><tr><th>Job</th><th>Operation</th><th>Basis</th><th>Rate</th><th>Cost</th><th>Recorded</th></tr></thead><tbody>{machineOperations.map(op=><tr key={op.id}><td>{op.job_number}</td><td>{op.operation_type.replaceAll("_"," ")}</td><td>{op.duration_minutes?op.duration_minutes+" min":op.area_sq_ft+" sq ft"}</td><td>₹{op.rate_snapshot} / {op.rate_unit_snapshot}</td><td><strong>₹{op.total_cost}</strong></td><td>{when(op.performed_at)}</td></tr>)}</tbody></table>{!machineOperations.length&&<div className="empty">No machine operations recorded.</div>}</div>
+   <div className="muted">Configured rates: {machineRates.length ? machineRates.map(r=>`${r.rate_code}: ₹${r.rate}/${r.unit}`).join(" · ") : "No rates configured yet."}</div>
+  </div>}
   {showCreate&&<form className="panel create-form" onSubmit={createJob}><div className="panel-head"><div><h3>Create production job card</h3><p className="muted">Only a locked, approved design revision can be used. Eight standard production stages are generated by the backend.</p></div></div>
    <div className="form-grid">
     <label>Job number<input required value={jobForm.job_number} onChange={e=>setJobForm({...jobForm,job_number:e.target.value})}/></label>
@@ -109,9 +225,58 @@ export default function ProductionWorkspace({user,options,onError}) {
     <div className="stage-controls">{canAssignStages&&<><select value={stageForm.assigned_to} onChange={e=>setStageForm({...stageForm,assigned_to:e.target.value})}><option value="">Select assignee</option>{staff(selected.division).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select><input type="datetime-local" value={stageForm.expected_completion} onChange={e=>setStageForm({...stageForm,expected_completion:e.target.value})}/><input placeholder="Assignment remarks" value={stageForm.remarks} onChange={e=>setStageForm({...stageForm,remarks:e.target.value})}/><button className="secondary" disabled={!stageForm.assigned_to} onClick={()=>assign(s)}>Assign</button></>}
     {canReportStage(s)&&<><select value={progress.status} onChange={e=>setProgress({...progress,status:e.target.value})}><option value="in_progress">In progress</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="rework_required">Rework required</option></select><input placeholder="Progress note" value={progress.note} onChange={e=>setProgress({...progress,note:e.target.value})}/><input type="file" aria-label="Attach production evidence" onChange={e=>setProgressFile(e.target.files?.[0]||null)}/><button className="secondary" onClick={()=>updateStage(s)}>Report progress</button></>}</div>
    </div>)}</div>
-   <div className="panel-head"><div><h3>Materials used</h3><p className="muted">Record planned requirements and actual usage. Stock ledger is outside this phase.</p></div></div>
-   <div className="table-scroll"><table><thead><tr><th>Material</th><th>Specification</th><th>Planned</th><th>Actual</th><th>Notes</th><th></th></tr></thead><tbody>{materials.map(m=><tr key={m.id}><td>{m.material_name}</td><td>{m.specification||"—"}</td><td>{m.planned_quantity} {m.unit}</td><td>{m.actual_quantity??"—"}</td><td>{m.notes}</td><td>{(canManageProduction||canWorkOnJob(selected))&&<button className="secondary" onClick={()=>updateUsage(m)}>Update usage</button>}</td></tr>)}</tbody></table></div>
-   {(user.is_founder||(user.permissions||[]).includes("production.stage.manage"))&&<form className="form-grid" onSubmit={addMaterial}><label>Material<input required value={materialForm.material_name} onChange={e=>setMaterialForm({...materialForm,material_name:e.target.value})}/></label><label>Specification<input value={materialForm.specification} onChange={e=>setMaterialForm({...materialForm,specification:e.target.value})}/></label><label>Variant<input value={materialForm.colour_or_variant} onChange={e=>setMaterialForm({...materialForm,colour_or_variant:e.target.value})}/></label><label>Unit<input required value={materialForm.unit} onChange={e=>setMaterialForm({...materialForm,unit:e.target.value})}/></label><label>Planned quantity<input required type="number" min="0.001" step="0.001" value={materialForm.planned_quantity} onChange={e=>setMaterialForm({...materialForm,planned_quantity:e.target.value})}/></label><label>Notes<input value={materialForm.notes} onChange={e=>setMaterialForm({...materialForm,notes:e.target.value})}/></label><button className="primary">Add material line</button></form>}
+   <div className="panel-head"><div><h3>Materials used</h3><p className="muted">Capture material plan, actual sheet usage, measured area and nesting notes. Stock issues, reusable offcuts and wastage remain traceable in the inventory ledger.</p></div></div>
+   <div className="table-scroll"><table><thead><tr><th>Material / brand</th><th>Thickness / variant</th><th>Stock issue</th><th>Issued qty</th><th>Wastage</th><th>Reusable offcut</th><th>Unallocated</th><th>Reconciliation</th><th>Actual cost</th><th>Wastage cost</th><th>Offcut credit</th><th>Unallocated value</th><th>Planned qty / area</th><th>Actual qty</th><th>Sheets</th><th>Actual area (sq ft)</th><th>Layout</th><th>Notes</th><th></th></tr></thead><tbody>{materials.map(m=><tr key={m.id}><td>{m.material_name}<small className="muted block">{m.brand||"Brand not set"}</small></td><td>{m.specification||"—"} · {m.colour_or_variant||"—"}</td><td>{m.source_issue?String(m.source_issue).slice(0,8):"Not linked"}</td><td>{m.issued_quantity??"—"}</td><td>{m.recorded_wastage_quantity??"—"}</td><td>{m.reusable_offcut_quantity??"—"}</td><td>{m.unallocated_issue_quantity??"—"}</td><td>{m.issue_reconciliation_status==="balanced"?"Balanced":m.issue_reconciliation_status==="remaining"?"Remaining":m.issue_reconciliation_status==="awaiting_actual"?"Awaiting actual":m.issue_reconciliation_status==="not_linked"?"Not linked":m.issue_reconciliation_status||"—"}</td><td>{m.actual_consumption_cost!=null?`₹${m.actual_consumption_cost}`:"—"}</td><td>{m.recorded_wastage_cost!=null?`₹${m.recorded_wastage_cost}`:"—"}</td><td>{m.reusable_offcut_credit!=null?`₹${m.reusable_offcut_credit}`:"—"}</td><td>{m.unallocated_issue_value!=null?`₹${m.unallocated_issue_value}`:"—"}</td><td>{m.planned_quantity} {m.unit}<small className="muted block">{m.estimated_area_sq_ft?m.estimated_area_sq_ft+" sq ft planned":"Area not entered"}</small></td><td>{m.actual_quantity??"—"}</td><td>{m.sheets_used??"—"}</td><td>{m.actual_area_sq_ft??"—"}</td><td>{m.layout_notes||"—"}</td><td>{m.notes}</td><td>{(canManageProduction||canWorkOnJob(selected))&&<button className="secondary" onClick={()=>updateUsage(m)}>Update usage</button>}</td></tr>)}</tbody></table></div>
+   {(user.is_founder||(user.permissions||[]).includes("production.stage.manage"))&&<form className="form-grid" onSubmit={addMaterial}><label>Material<input required value={materialForm.material_name} onChange={e=>setMaterialForm({...materialForm,material_name:e.target.value})}/></label><label>Brand<input value={materialForm.brand} onChange={e=>setMaterialForm({...materialForm,brand:e.target.value})}/></label><label>Thickness / specification<input value={materialForm.specification} onChange={e=>setMaterialForm({...materialForm,specification:e.target.value})}/></label><label>Colour / variant<input value={materialForm.colour_or_variant} onChange={e=>setMaterialForm({...materialForm,colour_or_variant:e.target.value})}/></label><label>Inventory material (optional)<select value={materialForm.inventory_material} onChange={e=>{const m=inventoryMaterials.find(x=>x.id===e.target.value);setMaterialForm(v=>({...v,inventory_material:e.target.value,source_issue:"",material_name:m?.name||v.material_name,brand:m?.brand||v.brand,specification:m?.thickness_specification||v.specification,colour_or_variant:m?.variant_colour||v.colour_or_variant,unit:m?.unit||v.unit}));}}><option value="">Not linked to inventory master</option>{inventoryMaterials.map(m=><option key={m.id} value={m.id}>{m.material_code} · {m.name} · {m.brand||"No brand"} · {m.thickness_specification||"No spec"}</option>)}</select></label><label>Exact job issue (optional)<select value={materialForm.source_issue} onChange={e=>setMaterialForm({...materialForm,source_issue:e.target.value})} disabled={!materialForm.inventory_material}><option value="">Not issued yet</option>{jobIssues.filter(x=>String(x.material)===String(materialForm.inventory_material)).map(x=><option key={x.id} value={x.id}>{x.movement_date} · {x.material_code} · {x.quantity} {x.direction} · {x.id.slice(0,8)}</option>)}</select></label><label>Unit<input required value={materialForm.unit} onChange={e=>setMaterialForm({...materialForm,unit:e.target.value})}/></label><label>Planned quantity<input required type="number" min="0.001" step="0.001" value={materialForm.planned_quantity} onChange={e=>setMaterialForm({...materialForm,planned_quantity:e.target.value})}/></label><label>Estimated area (sq ft)<input type="number" min="0" step="0.0001" value={materialForm.estimated_area_sq_ft} onChange={e=>setMaterialForm({...materialForm,estimated_area_sq_ft:e.target.value})}/></label><label>Layout / nesting notes<input value={materialForm.layout_notes} onChange={e=>setMaterialForm({...materialForm,layout_notes:e.target.value})}/></label><label>Notes<input value={materialForm.notes} onChange={e=>setMaterialForm({...materialForm,notes:e.target.value})}/></label><button className="primary">Add material line</button></form>}
+   <div className="panel-head"><div><h3>Job costing</h3><p className="muted">Compare the latest estimate revision with actual material, machine, labour, consumables and explicit overhead allocations. Overhead is entered as a configured amount; no fixed percentage is assumed.</p></div><button type="button" className="secondary" onClick={loadCosting}>↻ Refresh costs</button></div>
+   {costing&&<>
+    <div className="grid-cards">
+     <div className="panel metric-card"><span>Estimated cost · Rev {costing.estimate_revision||"—"}</span><strong>{costing.estimated_cost!==null?`₹${Number(costing.estimated_cost).toLocaleString("en-IN",{minimumFractionDigits:2})}`:"Not entered"}</strong><small>Latest estimate revision</small></div>
+     <div className="panel metric-card"><span>Actual cost</span><strong>{costing.actual_cost!==null?`₹${Number(costing.actual_cost).toLocaleString("en-IN",{minimumFractionDigits:2})}`:"Incomplete"}</strong><small>{costing.cost_status==="complete"?"All captured cost rates available":"Some rates or timers are unresolved"}</small></div>
+     <div className="panel metric-card"><span>Variance · Actual − Estimate</span><strong>{costing.cost_variance!==null?`₹${Number(costing.cost_variance).toLocaleString("en-IN",{minimumFractionDigits:2})}`:"Not available"}</strong><small>{costing.cost_variance_status==="available"?(Number(costing.cost_variance)>0?"Over estimate":Number(costing.cost_variance)<0?"Under estimate":"On estimate"):costing.cost_variance_status==="estimate_missing"?"Estimate not entered":"Actual cost incomplete"}</small></div>
+    </div>
+    {costing.over_estimate&&<div className="notice warning" role="alert"><strong>Over estimate:</strong> Actual job cost is higher than the latest estimate by ₹{Number(costing.cost_variance).toLocaleString("en-IN",{minimumFractionDigits:2})}.</div>}
+    <div className="table-scroll"><table><thead><tr><th>Cost category</th><th>Estimated</th><th>Actual</th><th>Variance</th></tr></thead><tbody>
+     {["material","wastage","labour","laser_cutting","laser_engraving","cnc","machine","consumables","finishing","overhead","packing","delivery","installation","other"].map(k=><tr key={k}><td>{k.replaceAll("_"," ").replace(/\\b\\w/g,ch=>ch.toUpperCase())}</td><td>{costing.estimated_cost_by_type?.[k]!==undefined?`₹${costing.estimated_cost_by_type[k]}`:"—"}</td><td>{costing.actual_cost_by_type?.[k]!==undefined?`₹${costing.actual_cost_by_type[k]}`:"—"}</td><td>{costing.cost_variance_by_type?.[k]!==undefined?`₹${costing.cost_variance_by_type[k]}`:"—"}</td></tr>)}
+    </tbody></table></div>
+    <div className="panel-head"><div><h3>Physical usage — Estimate vs actual</h3><p className="muted">Quantities and rates are compared from the planned estimate and recorded stock, machine and work-time entries.</p></div></div>
+    <div className="table-scroll"><table><thead><tr><th>Dimension</th><th>Planned</th><th>Actual</th><th>Actual rate</th></tr></thead><tbody>
+     {[
+      ["Material quantity","material","planned_quantity","actual_quantity","planned_unit"],
+      ["Material area (sq ft)","material","planned_area_sq_ft","actual_area_sq_ft",""],
+      ["Laser cutting (minutes)","laser_cutting","planned_minutes","actual_minutes",""],
+      ["Laser engraving (minutes)","laser_engraving","planned_minutes","actual_minutes",""],
+      ["CNC area (sq ft)","cnc","planned_area_sq_ft","actual_area_sq_ft",""],
+      ["Labour (hours)","labour","planned_hours","actual_hours",""],
+      ["Unusable wastage quantity","wastage","planned_quantity","actual_unusable_waste_quantity",""],
+      ["Reusable offcut quantity","wastage","planned_quantity","actual_reusable_offcut_quantity",""]
+     ].map(([label,category,planned,actual,unit])=>{const d=costing.dimension_comparison?.[category]||{};const p=d[planned];const a=d[actual];return <tr key={label}><td>{label}</td><td>{p==null?"—":String(p)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{a==null?"—":String(a)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{d.actual_rate==null?"—": "₹"+d.actual_rate}</td></tr>;})}
+    </tbody></table></div>
+    <div className="revision-row"><span>Material: ₹{costing.material.cost} · {costing.material.movement_count} movements · Missing rates: {costing.material.missing_rate_count}</span><span>Wastage: ₹{costing.wastage?.cost??"0.0000"} · {costing.wastage?.movement_count??0} movements</span></div>
+    <div className="revision-row"><span>Machine: ₹{costing.machine.cost} · {costing.machine.operation_count} operations</span><span>Reusable offcuts are tracked through material movements and are not counted as a second wastage charge.</span></div>
+    <div className="revision-row"><span>Labour: {costing.labour.cost===null?"Incomplete":`₹${costing.labour.cost}`} · {costing.labour.hours} hours</span><span>Open timers: {costing.labour.open_timers} · Missing rates: {costing.labour.missing_rate_count}</span></div>
+    {costing.closure?.closed?<p className="muted">Cost review closed by {costing.closure.closed_by} · {when(costing.closure.closed_at)}{costing.closure.notes?` · ${costing.closure.notes}`:""}</p>:<div className="form-actions"><span className="muted">After verifying all actual costs, close the costing review to finalize this job.</span><button type="button" className="primary" onClick={closeJobCosts} disabled={saving||costing.material.missing_rate_count>0||costing.labour.missing_rate_count>0||costing.labour.open_timers>0}>Confirm actual costs reviewed</button></div>}
+    {costing.incomplete_reasons?.map(reason=><p className="muted" key={reason}>{reason}</p>)}
+   </>}
+   {(user.is_founder||(user.permissions||[]).includes("finance.expense.record"))&&<form className="form-grid" onSubmit={recordJobCost}>
+    <label>Record type<select value={costForm.record_type} onChange={e=>setCostForm(v=>({...v,record_type:e.target.value,cost_type:e.target.value==="estimate"?"material":"finishing",revision:costing?.estimate_revision||1}))}><option value="estimate">Estimated cost</option><option value="actual">Additional actual cost</option></select></label>
+    {costForm.record_type==="estimate"&&<label>Estimate revision<input type="number" min="1" value={costForm.revision} onChange={e=>setCostForm(v=>({...v,revision:e.target.value}))}/></label>}
+    <label>Category<select required value={costForm.cost_type} onChange={e=>setCostForm(v=>({...v,cost_type:e.target.value}))}>{(costForm.record_type==="estimate"?["material","wastage","labour","laser_cutting","laser_engraving","cnc","machine","consumables","finishing","overhead","packing","delivery","installation","other"]:["consumables","finishing","overhead","packing","delivery","installation","other"]).map(k=><option key={k} value={k}>{k.replaceAll("_"," ").replace(/\\b\\w/g,ch=>ch.toUpperCase())}</option>)}</select></label>
+    <label>Description<input required maxLength="240" value={costForm.description} onChange={e=>setCostForm(v=>({...v,description:e.target.value}))}/></label>
+    <label>Amount (INR)<input required type="number" min="0.01" step="0.0001" value={costForm.amount} onChange={e=>setCostForm(v=>({...v,amount:e.target.value}))}/></label>
+    {costForm.record_type==="estimate"&&<>
+     {["material","wastage"].includes(costForm.cost_type)&&<><label>Planned quantity<input type="number" min="0" step="0.0001" value={costForm.planned_quantity} onChange={e=>setCostForm(v=>({...v,planned_quantity:e.target.value}))}/></label><label>Unit<input value={costForm.planned_unit} onChange={e=>setCostForm(v=>({...v,planned_unit:e.target.value}))}/></label></>}
+     {["laser_cutting","laser_engraving"].includes(costForm.cost_type)&&<label>Planned minutes<input type="number" min="0" step="0.001" value={costForm.planned_minutes} onChange={e=>setCostForm(v=>({...v,planned_minutes:e.target.value}))}/></label>}
+     {["material","cnc"].includes(costForm.cost_type)&&<label>Planned area (sq ft)<input type="number" min="0" step="0.0001" value={costForm.planned_area_sq_ft} onChange={e=>setCostForm(v=>({...v,planned_area_sq_ft:e.target.value}))}/></label>}
+     {costForm.cost_type==="labour"&&<><label>Planned hours<input type="number" min="0" step="0.0001" value={costForm.planned_hours} onChange={e=>setCostForm(v=>({...v,planned_hours:e.target.value}))}/></label><label>Planned employee<select value={costForm.planned_staff||""} onChange={e=>setCostForm(v=>({...v,planned_staff:e.target.value}))}><option value="">Division-wide / unassigned</option>{staff(selected.division).map(person=><option key={person.id} value={person.id}>{person.name}</option>)}</select></label></>}
+     {["material","wastage","labour","laser_cutting","laser_engraving","cnc"].includes(costForm.cost_type)&&<label>Planned unit rate<input type="number" min="0" step="0.0001" value={costForm.planned_rate} onChange={e=>setCostForm(v=>({...v,planned_rate:e.target.value}))}/></label>}
+     {costForm.cost_type==="wastage"&&<label>Planned layout / allowance notes<input value={costForm.planned_layout_notes} onChange={e=>setCostForm(v=>({...v,planned_layout_notes:e.target.value}))}/></label>}
+    </>}
+    <label>Source reference<input value={costForm.source_reference} onChange={e=>setCostForm(v=>({...v,source_reference:e.target.value}))}/></label>
+    <button className="primary" disabled={saving}>{saving?"Saving…":costForm.record_type==="estimate"?"Add estimate line":"Record actual cost"}</button>
+   </form>}
+   <div className="panel-head"><div><h3>Estimate history</h3><p className="muted">Prior revisions are retained; variance uses only the latest revision.</p></div></div>
+   {(costing?.estimates||[]).map(row=><div className="revision-row" key={row.id}><span>Rev {row.revision} · {row.cost_type} · {row.description}</span><strong>₹{row.amount}</strong></div>)}
    <div className="panel-head"><div><h3>Work timer</h3><p className="muted">Track staff time against this job or stage.</p></div></div>
     {activeTimer&&activeTimer.job_card===selected.id?<div className="revision-row"><div><strong>Timer running</strong><small className="muted block">{activeTimer.work_description||"Work in progress"} · Started {when(activeTimer.started_at)}</small></div><button className="secondary" onClick={()=>stopTimer(activeTimer)}>Stop timer</button></div>:canWorkOnJob(selected)?<div className="form-grid"><label>Stage<select value={timerForm.production_stage} onChange={e=>setTimerForm({...timerForm,production_stage:e.target.value})}><option value="">Whole job</option>{(selected.stages||[]).map(s=><option key={s.id} value={s.id}>{s.stage_name}</option>)}</select></label><label>Work description<input value={timerForm.work_description} onChange={e=>setTimerForm({...timerForm,work_description:e.target.value})}/></label><button className="primary" onClick={startTimer}>Start timer</button></div>:<p className="muted">Timer controls are available to assigned production staff and authorized managers.</p>}
    <div className="panel-head"><div><h3>Work time history</h3></div></div>{timers.filter(t=>t.job_card===selected.id).map(t=><div className="revision-row" key={t.id}><span>{t.staff_name} · {t.work_description||"Work"}</span><span>{when(t.started_at)} — {t.ended_at?when(t.ended_at):"Running"} · {t.duration_seconds??"—"} sec</span></div>)}

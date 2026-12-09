@@ -9,6 +9,15 @@ from .dashboard_views import FounderDashboardView
 from .founder_config_views import FounderConfigurationView
 from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
+from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, OffcutRecordViewSet, StockMovementViewSet
+from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseOrderViewSet, SupplierInvoiceViewSet, GoodsReceiptViewSet, SupplierPaymentViewSet
+from .machine_views import MachineRateViewSet, MachineOperationViewSet
+from .qc_views import QCInspectionViewSet
+from .delivery_views import DeliveryJobViewSet
+from .finance_views import ExpenseRecordViewSet, CashbookView
+from .finance_report_views import FinanceReportsView
+from .finance_account_views import FinanceAccountView
+from .job_costing_views import JobLabourRateView
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -25,6 +34,21 @@ router.register("staff-tasks", StaffTaskViewSet, basename="staff-task")
 router.register("quotations", QuotationViewSet, basename="quotation")
 router.register("quotation-items", QuotationItemViewSet, basename="quotation-item")
 router.register("sales-orders", SalesOrderViewSet, basename="sales-order")
+router.register("inventory/materials", InventoryMaterialViewSet, basename="inventory-material")
+router.register("inventory/rates", MaterialRateViewSet, basename="inventory-rate")
+router.register("inventory/stock-movements", StockMovementViewSet, basename="stock-movement")
+router.register("inventory/offcuts", OffcutRecordViewSet, basename="inventory-offcut")
+router.register("purchasing/suppliers", SupplierViewSet, basename="purchasing-supplier")
+router.register("purchasing/requests", PurchaseRequestViewSet, basename="purchase-request")
+router.register("purchasing/orders", PurchaseOrderViewSet, basename="purchase-order")
+router.register("purchasing/invoices", SupplierInvoiceViewSet, basename="supplier-invoice")
+router.register("purchasing/goods-receipts", GoodsReceiptViewSet, basename="goods-receipt")
+router.register("purchasing/payments", SupplierPaymentViewSet, basename="supplier-payment")
+router.register("production/machine-rates", MachineRateViewSet, basename="machine-rate")
+router.register("production/machine-operations", MachineOperationViewSet, basename="machine-operation")
+router.register("production/qc-inspections", QCInspectionViewSet, basename="qc-inspection")
+router.register("production/deliveries", DeliveryJobViewSet, basename="delivery-job")
+router.register("finance/expenses", ExpenseRecordViewSet, basename="finance-expense")
 
 urlpatterns = [
     path("auth/csrf/", csrf_token, name="auth-csrf"),
@@ -33,6 +57,10 @@ urlpatterns = [
     path("auth/logout/", session_logout, name="auth-logout"),
     path("auth/me/", session_me, name="auth-me"),
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
+    path("finance/cashbook/", CashbookView.as_view(), name="finance-cashbook"),
+    path("finance/accounts/", FinanceAccountView.as_view(), name="finance-accounts"),
+    path("finance/reports/", FinanceReportsView.as_view(), name="finance-reports"),
+    path("finance/job-labour-rates/", JobLabourRateView.as_view(), name="finance-job-labour-rates"),
     path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
     path("health/", health, name="api-health"),
     path("files/upload/", PrivateFileUploadView.as_view(), name="private-file-upload"),

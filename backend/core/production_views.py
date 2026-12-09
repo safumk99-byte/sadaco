@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from decimal import Decimal
 from django.core.files.storage import default_storage
 from django.http import FileResponse, Http404
 from django.utils.text import get_valid_filename
@@ -7,7 +8,7 @@ import mimetypes
 from pathlib import Path
 import uuid
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -22,6 +23,11 @@ from .models import (
     DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
+from .qc_models import QCInspection
+from .inventory_models import StockMovement
+from .machine_models import MachineOperation
+from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure
+from .job_costing_services import calculate_job_cost
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
     ProductionStageAssignmentSerializer, ProductionStageSerializer,
@@ -47,6 +53,32 @@ def _require_production_permission(profile, code, division_id):
         raise PermissionDenied("Your active role does not grant this production action.")
 
 
+def _validate_material_issue_reconciliation(line, *, actual_quantity=None):
+    if not line.source_issue_id:
+        return
+    issue = StockMovement.objects.select_for_update().get(pk=line.source_issue_id)
+    wastage = StockMovement.objects.filter(
+        source_issue=issue,
+        movement_type=StockMovement.MovementType.WASTAGE,
+        reversal_of__isnull=True,
+        reversed_by__isnull=True,
+    ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+    offcuts = StockMovement.objects.filter(
+        source_issue=issue,
+        movement_type=StockMovement.MovementType.OFFCUT_RETURN,
+        reversal_of__isnull=True,
+        reversed_by__isnull=True,
+    ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+    actual = actual_quantity if actual_quantity is not None else line.actual_quantity
+    if actual is not None and Decimal(str(actual)) + wastage + offcuts > issue.quantity:
+        raise APIValidationError({
+            "actual_quantity": (
+                "Actual consumed quantity plus recorded wastage and reusable offcut "
+                "returns cannot exceed the exact source JOB_ISSUE quantity."
+            )
+        })
+
+
 class JobCardViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
 
@@ -58,13 +90,17 @@ class JobCardViewSet(viewsets.ModelViewSet):
             return JobCard.objects.select_related(
                 "sales_order", "approved_design_revision", "division"
             ).prefetch_related("stages")
-        manager_divisions = set()
         from .permissions import permission_scope_division_ids
-        scoped = permission_scope_division_ids(profile, "production.jobcard.view")
-        if scoped is None:
-            manager_divisions = set(JobCard.objects.values_list("division_id", flat=True))
-        else:
-            manager_divisions = set(scoped)
+        manager_divisions = set()
+        for permission_code in (
+            "production.jobcard.view", "production.qc.inspect", "production.machine.record", "production.delivery.manage",
+        ):
+            scoped = permission_scope_division_ids(profile, permission_code)
+            if scoped is None:
+                manager_divisions = set(JobCard.objects.values_list("division_id", flat=True))
+                break
+            if scoped:
+                manager_divisions.update(scoped)
         assigned_ids = ProductionStage.objects.filter(
             assigned_to=profile
         ).values_list("job_card_id", flat=True)
@@ -123,6 +159,174 @@ class JobCardViewSet(viewsets.ModelViewSet):
         raise APIValidationError({"detail": "Job cards cannot be deleted; use an authorized cancellation workflow."})
 
 
+
+    @action(detail=True, methods=["get", "post"], url_path="costing")
+    @transaction.atomic
+    def costing(self, request, pk=None):
+        job = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not (is_founder(profile) or has_permission(profile, "finance.cashbook.view", division_id=job.division_id)):
+            raise PermissionDenied("Job costing is restricted to Founder and authorized finance users.")
+
+        if request.method == "POST":
+            if not (is_founder(profile) or has_permission(profile, "finance.expense.record", division_id=job.division_id)):
+                raise PermissionDenied("You do not have permission to record job cost entries.")
+            record_type = str(request.data.get("record_type", "actual")).strip()
+            if record_type == "close":
+                notes = str(request.data.get("notes", "")).strip()
+                current_cost = calculate_job_cost(job)
+                if current_cost["incomplete_material_reconciliation"]:
+                    raise APIValidationError({
+                        "material_reconciliation": current_cost["incomplete_material_reconciliation"],
+                        "detail": "Resolve every linked material issue before closing job costing.",
+                    })
+                closure = JobCostClosure.objects.create(job_card=job, closed_by=profile, notes=notes)
+                entry = closure
+                entity_type, action = "JobCostClosure", "job_cost_closed"
+            cost_type = str(request.data.get("cost_type", "")).strip()
+            description = str(request.data.get("description", "")).strip()
+            reference = str(request.data.get("source_reference", "")).strip()
+            amount = Decimal("0")
+            if record_type != "close":
+                try:
+                    amount = Decimal(str(request.data.get("amount", "")))
+                except Exception:
+                    raise APIValidationError({"amount": "Enter a valid cost amount."})
+                if not description or amount <= 0:
+                    raise APIValidationError({"detail": "A description and positive amount are required."})
+            if record_type == "close":
+                pass
+            elif record_type == "estimate":
+                if cost_type not in JobCostEstimate.CostType.values:
+                    raise APIValidationError({"cost_type": "Select a valid estimate category."})
+                latest = JobCostEstimate.objects.filter(job_card=job).order_by("-revision").values_list("revision", flat=True).first() or 0
+                try:
+                    revision = int(request.data.get("revision", latest or 1))
+                except (TypeError, ValueError):
+                    raise APIValidationError({"revision": "Revision must be a positive integer."})
+                if revision < 1 or revision not in {max(1, latest), latest + 1}:
+                    raise APIValidationError({"revision": "Add to the current estimate revision or start the next revision."})
+                dimension_fields = (
+                    "planned_quantity", "planned_minutes", "planned_area_sq_ft",
+                    "planned_hours", "planned_rate",
+                )
+                dimensions = {}
+                for field in dimension_fields:
+                    raw_value = request.data.get(field)
+                    if raw_value not in (None, ""):
+                        try:
+                            dimensions[field] = Decimal(str(raw_value))
+                        except Exception:
+                            raise APIValidationError({field: "Enter a valid non-negative number."})
+                        if dimensions[field] < 0:
+                            raise APIValidationError({field: "Value cannot be negative."})
+                planned_staff_id = request.data.get("planned_staff") or None
+                if planned_staff_id:
+                    from .models import StaffProfile
+                    planned_staff = get_object_or_404(StaffProfile, pk=planned_staff_id)
+                    if not staff_has_division_membership(planned_staff.pk, job.division_id):
+                        raise APIValidationError({"planned_staff": "Planned employee must belong to this job division."})
+                else:
+                    planned_staff = None
+                entry = JobCostEstimate.objects.create(
+                    job_card=job, cost_type=cost_type, description=description,
+                    amount=amount, revision=revision, source_reference=reference,
+                    planned_unit=str(request.data.get("planned_unit", "")).strip(),
+                    planned_staff=planned_staff,
+                    planned_layout_notes=str(request.data.get("planned_layout_notes", "")).strip(),
+                    created_by=profile, **dimensions,
+                )
+                entity_type, action = "JobCostEstimate", "estimate_recorded"
+            elif record_type == "actual":
+                if cost_type not in JobCostAdjustment.CostType.values:
+                    raise APIValidationError({"cost_type": "Select a valid actual cost category."})
+                entry = JobCostAdjustment.objects.create(
+                    job_card=job, cost_type=cost_type, description=description,
+                    amount=amount, source_reference=reference, created_by=profile,
+                )
+                entity_type, action = "JobCostAdjustment", "recorded"
+            else:
+                raise APIValidationError({"record_type": "Record type must be estimate or actual."})
+            AuditEvent.objects.create(
+                actor=profile, entity_type=entity_type, entity_id=entry.pk,
+                action=action, after_data=({"job_card_id": str(job.pk), "record_type": "close", "notes": entry.notes}
+                if record_type == "close" else {"job_card_id": str(job.pk),
+                "record_type": record_type, "cost_type": getattr(entry, "cost_type", None),
+                "amount": str(getattr(entry, "amount", "")), "source_reference": getattr(entry, "source_reference", ""),
+                **({
+                    **{field: str(getattr(entry, field)) if getattr(entry, field) is not None else None for field in
+                       ("planned_quantity", "planned_minutes", "planned_area_sq_ft", "planned_hours", "planned_rate")},
+                    "planned_unit": getattr(entry, "planned_unit", ""),
+                    "planned_staff_id": str(entry.planned_staff_id) if getattr(entry, "planned_staff_id", None) else None,
+                    "planned_layout_notes": getattr(entry, "planned_layout_notes", ""),
+                } if record_type == "estimate" else {})}),
+            )
+
+        summary = calculate_job_cost(job)
+        adjustment_rows = summary["adjustments"]
+        return Response({
+            "job_card_id": str(job.pk), "job_number": job.job_number,
+            "division_id": str(job.division_id), "currency": "INR",
+            "material": {"cost": str(summary["material_cost"]), "movement_count": summary["movement_count"],
+                         "missing_rate_count": summary["missing_material_rate_count"]},
+            "wastage": {"cost": str(summary["wastage_cost"]), "movement_count": summary["wastage_movement_count"]},
+            "machine": {"cost": str(summary["machine_cost"]), "operation_count": summary["machine_operation_count"]},
+            "labour": {"cost": str(summary["labour_cost"]) if summary["labour_cost"] is not None else None,
+                       "hours": str(summary["labour_hours"]), "entry_count": summary["work_time_entry_count"],
+                       "open_timers": summary["open_timers"],
+                       "missing_rate_count": summary["missing_labour_rate_count"]},
+            "additional": {"cost": str(summary["additional_cost"]), "entries": [
+                {"id": str(row.pk), "cost_type": row.cost_type, "description": row.description,
+                 "amount": str(row.amount), "source_reference": row.source_reference,
+                 "created_by": row.created_by.display_name, "created_at": row.created_at.isoformat()}
+                for row in adjustment_rows
+            ]},
+            "known_cost_subtotal": str(summary["known_cost_subtotal"]),
+            "estimate_revision": summary["estimate_revision"],
+            "estimated_cost": str(summary["estimated_cost"]) if summary["estimated_cost"] is not None else None,
+            "estimated_cost_by_type": {key: str(value) for key, value in summary["estimated_cost_by_type"].items()},
+            "actual_cost_by_type": {key: str(value) for key, value in summary["actual_cost_by_type"].items()} if summary["actual_cost_by_type"] is not None else None,
+            "cost_variance": str(summary["cost_variance"]) if summary["cost_variance"] is not None else None,
+            "cost_variance_by_type": {key: str(value) for key, value in summary["cost_variance_by_type"].items()} if summary["cost_variance_by_type"] is not None else None,
+            "over_estimate": summary["over_estimate"],
+            "cost_variance_status": summary["cost_variance_status"],
+            "dimension_comparison": {
+                category: {
+                    key: ([str(item) for item in value] if isinstance(value, list) else
+                          str(value) if isinstance(value, Decimal) else value)
+                    for key, value in dimensions.items()
+                }
+                for category, dimensions in summary["dimension_comparison"].items()
+            },
+            "material_reconciliation": [{**row, "issued_quantity": str(row["issued_quantity"]), "actual_quantity": str(row["actual_quantity"]) if row["actual_quantity"] is not None else None, "wastage_quantity": str(row["wastage_quantity"]), "reusable_offcut_quantity": str(row["reusable_offcut_quantity"]), "unallocated_quantity": str(row["unallocated_quantity"]) if row["unallocated_quantity"] is not None else None} for row in summary["material_reconciliation"]],
+            "closure": {"closed": summary["closure_current"], "closed_by": summary["closure"].closed_by.display_name if summary["closure"] else None,
+                "closed_at": summary["closure"].created_at.isoformat() if summary["closure"] else None,
+                "notes": summary["closure"].notes if summary["closure"] else ""},
+            "estimates": [{"id": str(row.pk), "cost_type": row.cost_type, "description": row.description,
+                "amount": str(row.amount), "revision": row.revision, "source_reference": row.source_reference,
+                "planned_quantity": str(row.planned_quantity) if row.planned_quantity is not None else None,
+                "planned_unit": row.planned_unit,
+                "planned_minutes": str(row.planned_minutes) if row.planned_minutes is not None else None,
+                "planned_area_sq_ft": str(row.planned_area_sq_ft) if row.planned_area_sq_ft is not None else None,
+                "planned_hours": str(row.planned_hours) if row.planned_hours is not None else None,
+                "planned_rate": str(row.planned_rate) if row.planned_rate is not None else None,
+                "planned_staff": row.planned_staff.display_name if row.planned_staff else None,
+                "planned_layout_notes": row.planned_layout_notes,
+                "created_by": row.created_by.display_name, "created_at": row.created_at.isoformat()}
+                for row in summary["estimates"]],
+            "actual_cost": str(summary["actual_cost"]) if summary["actual_cost"] is not None else None,
+            "cost_status": "complete" if summary["complete"] else "incomplete",
+            "incomplete_reasons": [
+                *([ "Actual job costs have not been reviewed and closed by an authorized finance user." ] if not summary["closure_current"] else []),
+                *([ "Material movements are missing captured unit rates." ] if summary["missing_material_rate_count"] else []),
+                *([ "Work-time entries are missing configured labour-rate snapshots." ] if summary["missing_labour_rate_count"] else []),
+                *([ "One or more employee timers are still running." ] if summary["open_timers"] else []),
+                *([ "One or more linked material issues are not fully reconciled (actual consumption, wastage and reusable offcut must account for the issued quantity)." ] if summary["incomplete_material_reconciliation"] else []),
+            ],
+            "revenue_allocation": "not_allocated",
+            "note": "Order revenue is not assigned to an individual job when an order may contain multiple job cards.",
+        })
+
     @action(detail=True, methods=["get", "post"], url_path="materials")
     @transaction.atomic
     def materials(self, request, pk=None):
@@ -143,6 +347,10 @@ class JobCardViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Only an authorized production manager may add planned material lines.")
         serializer = JobCardMaterialLineSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        candidate = JobCardMaterialLine(
+            job_card=job, **serializer.validated_data
+        )
+        _validate_material_issue_reconciliation(candidate)
         try:
             line = serializer.save(job_card=job)
         except ValidationError as exc:
@@ -151,7 +359,9 @@ class JobCardViewSet(viewsets.ModelViewSet):
             actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
             action="created",
             after_data={"job_card_id": str(job.pk), "material_name": line.material_name,
-                        "planned_quantity": str(line.planned_quantity)},
+                        "planned_quantity": str(line.planned_quantity),
+                        "inventory_material_id": str(line.inventory_material_id) if line.inventory_material_id else None,
+                        "source_issue_id": str(line.source_issue_id) if line.source_issue_id else None},
         )
         return Response(JobCardMaterialLineSerializer(line).data, status=status.HTTP_201_CREATED)
 
@@ -170,14 +380,27 @@ class JobCardViewSet(viewsets.ModelViewSet):
         if not (can_manage or assigned):
             raise PermissionDenied("Only assigned production staff or an authorized manager may update job materials.")
         allowed = set(request.data.keys())
-        if not can_manage and not allowed.issubset({"actual_quantity", "notes"}):
+        if not can_manage and not allowed.issubset({"actual_quantity", "actual_area_sq_ft", "sheets_used", "layout_notes", "notes"}):
             raise PermissionDenied("Assigned staff may update actual usage and notes only.")
-        before = {"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
-                  "notes": line.notes}
+        before = {
+            "inventory_material_id": str(line.inventory_material_id) if line.inventory_material_id else None,
+            "source_issue_id": str(line.source_issue_id) if line.source_issue_id else None,
+            "actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+            "actual_area_sq_ft": str(line.actual_area_sq_ft) if line.actual_area_sq_ft is not None else None,
+            "sheets_used": str(line.sheets_used) if line.sheets_used is not None else None,
+            "layout_notes": line.layout_notes,
+            "notes": line.notes,
+        }
         serializer = JobCardMaterialLineSerializer(
             line, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
+        candidate = line
+        for field, value in serializer.validated_data.items():
+            setattr(candidate, field, value)
+        _validate_material_issue_reconciliation(
+            candidate, actual_quantity=candidate.actual_quantity
+        )
         try:
             line = serializer.save()
         except ValidationError as exc:
@@ -185,8 +408,15 @@ class JobCardViewSet(viewsets.ModelViewSet):
         AuditEvent.objects.create(
             actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
             action="updated", before_data=before,
-            after_data={"actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
-                        "notes": line.notes},
+            after_data={
+                "inventory_material_id": str(line.inventory_material_id) if line.inventory_material_id else None,
+                "source_issue_id": str(line.source_issue_id) if line.source_issue_id else None,
+                "actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
+                "actual_area_sq_ft": str(line.actual_area_sq_ft) if line.actual_area_sq_ft is not None else None,
+                "sheets_used": str(line.sheets_used) if line.sheets_used is not None else None,
+                "layout_notes": line.layout_notes,
+                "notes": line.notes,
+            },
         )
         return Response(JobCardMaterialLineSerializer(line).data)
 
@@ -285,6 +515,10 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
                 ).get(pk=stage.pk)
                 if locked.status == ProductionStage.Status.COMPLETED:
                     raise APIValidationError({"status": "Completed stages cannot be changed."})
+                if locked.stage_code == "packing-installation" and new_status == ProductionStage.Status.COMPLETED:
+                    latest_qc = QCInspection.objects.filter(job_card=locked.job_card).order_by("-inspection_number").first()
+                    if latest_qc is None or latest_qc.status != QCInspection.Status.PASSED:
+                        raise APIValidationError({"status": "Packing and delivery cannot be completed until the latest QC inspection has passed."})
                 before = {"status": locked.status}
                 now = timezone.now()
                 if new_status == ProductionStage.Status.IN_PROGRESS and locked.actual_start is None:
