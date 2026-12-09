@@ -139,7 +139,10 @@ class JobCostEstimate(UUIDModel):
     class CostType(models.TextChoices):
         MATERIAL = "material", "Material"
         LABOUR = "labour", "Labour"
-        MACHINE = "machine", "Machine"
+        MACHINE = "machine", "Other machine"
+        LASER_CUTTING = "laser_cutting", "Laser cutting"
+        LASER_ENGRAVING = "laser_engraving", "Laser engraving"
+        CNC = "cnc", "CNC"
         CONSUMABLES = "consumables", "Consumables"
         FINISHING = "finishing", "Finishing"
         OVERHEAD = "overhead", "Allocated Overhead"
