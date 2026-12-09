@@ -358,6 +358,21 @@ class ProductionAPITests(TestCase):
         created = self.create_job_card("PRODUCTION-MATERIAL-API-001")
         self.assertEqual(created.status_code, 201, created.data)
         job_id = created.data["id"]
+        inventory_material = InventoryMaterial.objects.create(
+            division=self.division, material_code="PRODUCTION-LINE-ACRYLIC",
+            name="Acrylic Sheet", category="Acrylic", brand="Astari",
+            thickness_specification="3mm", variant_colour="Clear", unit="sheet",
+        )
+        post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"), unit_rate=Decimal("20"), actor=self.manager,
+        )
+        source_issue = post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"), actor=self.manager, job_card_id=job_id,
+        )
         stage = ProductionStage.objects.get(job_card_id=job_id, sequence_number=1)
         assigned = self.client.post(
             f"/api/production-stages/{stage.pk}/assign/",
@@ -368,12 +383,15 @@ class ProductionAPITests(TestCase):
         material_response = self.client.post(
             f"/api/job-cards/{job_id}/materials/",
             {"line_number": 1, "material_name": "Acrylic", "brand": "Astari", "specification": "3mm",
+             "inventory_material": str(inventory_material.pk), "source_issue": str(source_issue.pk),
              "unit": "sheet", "planned_quantity": "2.000", "estimated_area_sq_ft": "64.0000",
              "layout_notes": "Two-sheet nesting plan"},
             format="json",
         )
         self.assertEqual(material_response.status_code, 201, material_response.data)
         material_id = material_response.data["id"]
+        self.assertEqual(material_response.data["inventory_material"], str(inventory_material.pk))
+        self.assertEqual(material_response.data["source_issue"], str(source_issue.pk))
 
         self.client.force_authenticate(self.staff.user)
         update = self.client.patch(
