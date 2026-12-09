@@ -151,6 +151,8 @@ class StockMovementCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({"job_card": "Select the job card receiving the material."})
         if kind == StockMovement.MovementType.WASTAGE and not attrs.get("source_issue"):
             raise serializers.ValidationError({"source_issue": "Select the exact JOB_ISSUE for this wastage."})
+        if kind == StockMovement.MovementType.WASTAGE and not attrs.get("job_card"):
+            raise serializers.ValidationError({"job_card": "Wastage must be recorded against the source job card."})
         if kind not in {StockMovement.MovementType.PURCHASE_RECEIPT, StockMovement.MovementType.OPENING} and attrs.get("unit_rate") is not None:
             raise serializers.ValidationError({"unit_rate": "Rates are taken from effective-dated history for this movement type."})
         job = attrs.get("job_card")
