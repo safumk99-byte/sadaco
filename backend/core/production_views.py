@@ -224,7 +224,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 if planned_staff_id:
                     from .models import StaffProfile
                     planned_staff = get_object_or_404(StaffProfile, pk=planned_staff_id)
-                    if not staff_has_division_access(planned_staff.pk, job.division_id):
+                    if not staff_has_division_membership(planned_staff.pk, job.division_id):
                         raise APIValidationError({"planned_staff": "Planned employee must belong to this job division."})
                 else:
                     planned_staff = None
@@ -253,11 +253,13 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 if record_type == "close" else {"job_card_id": str(job.pk),
                 "record_type": record_type, "cost_type": getattr(entry, "cost_type", None),
                 "amount": str(getattr(entry, "amount", "")), "source_reference": getattr(entry, "source_reference", ""),
-                **({field: str(getattr(entry, field)) if getattr(entry, field) is not None else None for field in
-                    ("planned_quantity", "planned_minutes", "planned_area_sq_ft", "planned_hours", "planned_rate")},
-                   "planned_unit": getattr(entry, "planned_unit", ""),
-                   "planned_staff_id": str(entry.planned_staff_id) if getattr(entry, "planned_staff_id", None) else None,
-                   "planned_layout_notes": getattr(entry, "planned_layout_notes", "")} if record_type == "estimate" else {})}),
+                **({
+                    **{field: str(getattr(entry, field)) if getattr(entry, field) is not None else None for field in
+                       ("planned_quantity", "planned_minutes", "planned_area_sq_ft", "planned_hours", "planned_rate")},
+                    "planned_unit": getattr(entry, "planned_unit", ""),
+                    "planned_staff_id": str(entry.planned_staff_id) if getattr(entry, "planned_staff_id", None) else None,
+                    "planned_layout_notes": getattr(entry, "planned_layout_notes", ""),
+                } if record_type == "estimate" else {})}),
             )
 
         summary = calculate_job_cost(job)
