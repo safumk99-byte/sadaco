@@ -41,6 +41,14 @@ def calculate_job_cost(job):
 
     machine_rows = list(MachineOperation.objects.filter(job_card=job))
     machine_cost = sum((row.total_cost for row in machine_rows), Decimal("0"))
+    machine_cost_by_type = {"laser_cutting": Decimal("0"), "laser_engraving": Decimal("0"), "cnc": Decimal("0"), "machine": Decimal("0")}
+    for row in machine_rows:
+        category = {
+            MachineOperation.OperationType.LASER_CUTTING: "laser_cutting",
+            MachineOperation.OperationType.LASER_ENGRAVING: "laser_engraving",
+            MachineOperation.OperationType.CNC: "cnc",
+        }.get(row.operation_type, "machine")
+        machine_cost_by_type[category] += row.total_cost
     work_rows = list(WorkTimeEntry.objects.filter(job_card=job, ended_at__isnull=False))
     open_timers = WorkTimeEntry.objects.filter(job_card=job, ended_at__isnull=True).count()
     labour_hours = sum(
@@ -107,7 +115,7 @@ def calculate_job_cost(job):
     closure_current = bool(closure and (latest_source_change is None or closure.created_at >= latest_source_change))
     complete = closure_current and not missing_material_rates and not missing_labour_rates and open_timers == 0 and not incomplete_material_reconciliation
     known_total = material_cost + wastage_cost + machine_cost + labour_cost + adjustment_total
-    actual_by_type = {"material": material_cost, "wastage": wastage_cost, "machine": machine_cost, "labour": labour_cost}
+    actual_by_type = {"material": material_cost, "wastage": wastage_cost, "labour": labour_cost, **machine_cost_by_type}
     for row in adjustments:
         actual_by_type[row.cost_type] = actual_by_type.get(row.cost_type, Decimal("0")) + row.amount
     variance = known_total - estimate_total if complete and active_estimates else None
