@@ -88,6 +88,11 @@ class JobCardMaterialLineSerializer(serializers.ModelSerializer):
     reusable_offcut_quantity = serializers.SerializerMethodField()
     unallocated_issue_quantity = serializers.SerializerMethodField()
     issue_reconciliation_status = serializers.SerializerMethodField()
+    issue_unit_rate = serializers.SerializerMethodField()
+    actual_consumption_cost = serializers.SerializerMethodField()
+    recorded_wastage_cost = serializers.SerializerMethodField()
+    reusable_offcut_credit = serializers.SerializerMethodField()
+    unallocated_issue_value = serializers.SerializerMethodField()
 
     def _source_issue(self, obj):
         return obj.source_issue if obj.source_issue_id else None
@@ -134,6 +139,31 @@ class JobCardMaterialLineSerializer(serializers.ModelSerializer):
             return "over_allocated"
         return "balanced" if remaining == 0 else "remaining"
 
+    def get_issue_unit_rate(self, obj):
+        issue = self._source_issue(obj)
+        return str(issue.unit_rate) if issue and issue.unit_rate is not None else None
+
+    def _issue_value(self, obj, quantity):
+        issue = self._source_issue(obj)
+        if issue is None or issue.unit_rate is None or quantity is None:
+            return None
+        return str((Decimal(str(quantity)) * issue.unit_rate).quantize(Decimal("0.0001")))
+
+    def get_actual_consumption_cost(self, obj):
+        return self._issue_value(obj, obj.actual_quantity)
+
+    def get_recorded_wastage_cost(self, obj):
+        quantity = self._derived_issue_quantity(obj, StockMovement.MovementType.WASTAGE)
+        return self._issue_value(obj, quantity)
+
+    def get_reusable_offcut_credit(self, obj):
+        quantity = self._derived_issue_quantity(obj, StockMovement.MovementType.OFFCUT_RETURN)
+        return self._issue_value(obj, quantity)
+
+    def get_unallocated_issue_value(self, obj):
+        quantity = self.get_unallocated_issue_quantity(obj)
+        return self._issue_value(obj, quantity)
+
     class Meta:
         model = JobCardMaterialLine
         fields = [
@@ -143,12 +173,17 @@ class JobCardMaterialLineSerializer(serializers.ModelSerializer):
             "actual_area_sq_ft", "sheets_used", "layout_notes",
             "issued_quantity", "recorded_wastage_quantity", "reusable_offcut_quantity",
             "unallocated_issue_quantity", "issue_reconciliation_status",
+            "issue_unit_rate", "actual_consumption_cost", "recorded_wastage_cost",
+            "reusable_offcut_credit", "unallocated_issue_value",
             "notes", "created_at", "updated_at",
         ]
         read_only_fields = [
             "id", "job_card", "issued_quantity", "recorded_wastage_quantity",
             "reusable_offcut_quantity", "unallocated_issue_quantity",
-            "issue_reconciliation_status", "created_at", "updated_at",
+            "issue_reconciliation_status", "issue_unit_rate",
+            "actual_consumption_cost", "recorded_wastage_cost",
+            "reusable_offcut_credit", "unallocated_issue_value",
+            "created_at", "updated_at",
         ]
 
 
