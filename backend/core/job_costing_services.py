@@ -10,10 +10,17 @@ def calculate_job_cost(job):
     movement_types = [
         StockMovement.MovementType.JOB_ISSUE, StockMovement.MovementType.RETURN,
         StockMovement.MovementType.OFFCUT_RETURN, StockMovement.MovementType.OFFCUT_ISSUE,
-        StockMovement.MovementType.WASTAGE, StockMovement.MovementType.REVERSAL,
+        StockMovement.MovementType.REVERSAL,
     ]
     movements = list(StockMovement.objects.filter(job_card=job, movement_type__in=movement_types))
+    wastage_rows = list(StockMovement.objects.filter(
+        job_card=job,
+        movement_type=StockMovement.MovementType.WASTAGE,
+        reversal_of__isnull=True,
+        reversed_by__isnull=True,
+    ).select_related("source_issue"))
     material_cost = Decimal("0")
+    wastage_cost = Decimal("0")
     missing_material_rates = []
     for movement in movements:
         if movement.unit_rate is None:
@@ -21,6 +28,14 @@ def calculate_job_cost(job):
             continue
         value = movement.quantity * movement.unit_rate
         material_cost += value if movement.direction == StockMovement.Direction.OUT else -value
+    for movement in wastage_rows:
+        if movement.unit_rate is None or movement.source_issue_id is None:
+            missing_material_rates.append(str(movement.pk))
+            continue
+        wastage_cost += movement.quantity * movement.unit_rate
+    # Wastage is a cost allocation within issued material, not a second material issue.
+    material_cost -= wastage_cost
+
 
     machine_rows = list(MachineOperation.objects.filter(job_card=job))
     machine_cost = sum((row.total_cost for row in machine_rows), Decimal("0"))
@@ -55,13 +70,14 @@ def calculate_job_cost(job):
     latest_source_change = max(source_timestamps, default=None)
     closure_current = bool(closure and (latest_source_change is None or closure.created_at >= latest_source_change))
     complete = closure_current and not missing_material_rates and not missing_labour_rates and open_timers == 0
-    known_total = material_cost + machine_cost + labour_cost + adjustment_total
-    actual_by_type = {"material": material_cost, "machine": machine_cost, "labour": labour_cost}
+    known_total = material_cost + wastage_cost + machine_cost + labour_cost + adjustment_total
+    actual_by_type = {"material": material_cost, "wastage": wastage_cost, "machine": machine_cost, "labour": labour_cost}
     for row in adjustments:
         actual_by_type[row.cost_type] = actual_by_type.get(row.cost_type, Decimal("0")) + row.amount
     variance = known_total - estimate_total if complete and active_estimates else None
     return {
         "material_cost": material_cost,
+        "wastage_cost": wastage_cost,
         "machine_cost": machine_cost,
         "labour_cost": labour_cost if not missing_labour_rates else None,
         "labour_hours": labour_hours,
@@ -78,7 +94,8 @@ def calculate_job_cost(job):
         "complete": complete,
         "closure": closure,
         "closure_current": closure_current,
-        "movement_count": len(movements),
+        "movement_count": len(movements) + len(wastage_rows),
+        "wastage_movement_count": len(wastage_rows),
         "machine_operation_count": len(machine_rows),
         "work_time_entry_count": len(work_rows),
         "open_timers": open_timers,
