@@ -449,9 +449,9 @@ class ProductionAPITests(TestCase):
         reconciled = self.client.get(f"/api/job-cards/{job_id}/materials/")
         self.assertEqual(reconciled.status_code, 200, reconciled.data)
         row = reconciled.data[0]
-        self.assertEqual(row["recorded_wastage_quantity"], "0.250")
-        self.assertEqual(row["reusable_offcut_quantity"], "0.250")
-        self.assertEqual(row["unallocated_issue_quantity"], "0.000")
+        self.assertEqual(Decimal(row["recorded_wastage_quantity"]), Decimal("0.250"))
+        self.assertEqual(Decimal(row["reusable_offcut_quantity"]), Decimal("0.250"))
+        self.assertEqual(Decimal(row["unallocated_issue_quantity"]), Decimal("0.000"))
         self.assertEqual(row["issue_reconciliation_status"], "balanced")
         self.assertEqual(row["issue_unit_rate"], "20.0000")
         self.assertEqual(row["actual_consumption_cost"], "30.0000")
