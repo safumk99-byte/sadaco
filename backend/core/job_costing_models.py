@@ -79,7 +79,9 @@ class JobCostAdjustmentManager(models.Manager.from_queryset(JobCostAdjustmentQue
 
 class JobCostAdjustment(UUIDModel):
     class CostType(models.TextChoices):
+        CONSUMABLES = "consumables", "Consumables"
         FINISHING = "finishing", "Finishing"
+        OVERHEAD = "overhead", "Allocated Overhead"
         PACKING = "packing", "Packing"
         DELIVERY = "delivery", "Delivery"
         INSTALLATION = "installation", "Installation"
