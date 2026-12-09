@@ -892,6 +892,12 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(result["material_cost"], Decimal("800.0000"))
         self.assertEqual(result["wastage_cost"], Decimal("200.0000"))
         self.assertEqual(result["known_cost_subtotal"], Decimal("1000.0000"))
+        costing_response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(costing_response.status_code, 200, costing_response.data)
+        self.assertEqual(costing_response.data["material"]["cost"], "800.0000")
+        self.assertEqual(costing_response.data["wastage"], {
+            "cost": "200.0000", "movement_count": 1,
+        })
         with self.assertRaises(ValidationError):
             record_offcut_return(
                 material_id=material.pk, offcut_code="WASTE-OFFCUT-OVER-ISSUE",
