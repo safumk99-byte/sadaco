@@ -862,7 +862,7 @@ class ProductionDataModelTests(TestCase):
         ).exists())
 
     def test_offcut_reuse_can_be_attributed_to_destination_job_for_costing(self):
-        job_response = self.create_job_card(job_number="PRODUCTION-OFFCUT-REUSE")
+        job_response = ProductionAPITests.create_job_card(self, job_number="PRODUCTION-OFFCUT-REUSE")
         self.assertEqual(job_response.status_code, 201, job_response.data)
         job = JobCard.objects.get(pk=job_response.data["id"])
         material = InventoryMaterial.objects.create(
