@@ -206,10 +206,35 @@ class JobCardViewSet(viewsets.ModelViewSet):
                     raise APIValidationError({"revision": "Revision must be a positive integer."})
                 if revision < 1 or revision not in {max(1, latest), latest + 1}:
                     raise APIValidationError({"revision": "Add to the current estimate revision or start the next revision."})
+                dimension_fields = (
+                    "planned_quantity", "planned_minutes", "planned_area_sq_ft",
+                    "planned_hours", "planned_rate",
+                )
+                dimensions = {}
+                for field in dimension_fields:
+                    raw_value = request.data.get(field)
+                    if raw_value not in (None, ""):
+                        try:
+                            dimensions[field] = Decimal(str(raw_value))
+                        except Exception:
+                            raise APIValidationError({field: "Enter a valid non-negative number."})
+                        if dimensions[field] < 0:
+                            raise APIValidationError({field: "Value cannot be negative."})
+                planned_staff_id = request.data.get("planned_staff") or None
+                if planned_staff_id:
+                    from .models import StaffProfile
+                    planned_staff = get_object_or_404(StaffProfile, pk=planned_staff_id)
+                    if not staff_has_division_access(planned_staff.pk, job.division_id):
+                        raise APIValidationError({"planned_staff": "Planned employee must belong to this job division."})
+                else:
+                    planned_staff = None
                 entry = JobCostEstimate.objects.create(
                     job_card=job, cost_type=cost_type, description=description,
                     amount=amount, revision=revision, source_reference=reference,
-                    created_by=profile,
+                    planned_unit=str(request.data.get("planned_unit", "")).strip(),
+                    planned_staff=planned_staff,
+                    planned_layout_notes=str(request.data.get("planned_layout_notes", "")).strip(),
+                    created_by=profile, **dimensions,
                 )
                 entity_type, action = "JobCostEstimate", "estimate_recorded"
             elif record_type == "actual":
@@ -227,7 +252,12 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 action=action, after_data=({"job_card_id": str(job.pk), "record_type": "close", "notes": entry.notes}
                 if record_type == "close" else {"job_card_id": str(job.pk),
                 "record_type": record_type, "cost_type": getattr(entry, "cost_type", None),
-                "amount": str(getattr(entry, "amount", "")), "source_reference": getattr(entry, "source_reference", "")}),
+                "amount": str(getattr(entry, "amount", "")), "source_reference": getattr(entry, "source_reference", ""),
+                **({field: str(getattr(entry, field)) if getattr(entry, field) is not None else None for field in
+                    ("planned_quantity", "planned_minutes", "planned_area_sq_ft", "planned_hours", "planned_rate")},
+                   "planned_unit": getattr(entry, "planned_unit", ""),
+                   "planned_staff_id": str(entry.planned_staff_id) if getattr(entry, "planned_staff_id", None) else None,
+                   "planned_layout_notes": getattr(entry, "planned_layout_notes", "")} if record_type == "estimate" else {})}),
             )
 
         summary = calculate_job_cost(job)
@@ -264,6 +294,14 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 "notes": summary["closure"].notes if summary["closure"] else ""},
             "estimates": [{"id": str(row.pk), "cost_type": row.cost_type, "description": row.description,
                 "amount": str(row.amount), "revision": row.revision, "source_reference": row.source_reference,
+                "planned_quantity": str(row.planned_quantity) if row.planned_quantity is not None else None,
+                "planned_unit": row.planned_unit,
+                "planned_minutes": str(row.planned_minutes) if row.planned_minutes is not None else None,
+                "planned_area_sq_ft": str(row.planned_area_sq_ft) if row.planned_area_sq_ft is not None else None,
+                "planned_hours": str(row.planned_hours) if row.planned_hours is not None else None,
+                "planned_rate": str(row.planned_rate) if row.planned_rate is not None else None,
+                "planned_staff": row.planned_staff.display_name if row.planned_staff else None,
+                "planned_layout_notes": row.planned_layout_notes,
                 "created_by": row.created_by.display_name, "created_at": row.created_at.isoformat()}
                 for row in summary["estimates"]],
             "actual_cost": str(summary["actual_cost"]) if summary["actual_cost"] is not None else None,
