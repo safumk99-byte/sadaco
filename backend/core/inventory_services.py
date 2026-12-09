@@ -67,6 +67,7 @@ def _audit(actor, movement, action, before=None):
             "sales_order_id": str(movement.sales_order_id) if movement.sales_order_id else None,
             "employee_id": str(movement.employee_id) if movement.employee_id else None,
             "offcut_id": str(movement.offcut_id) if movement.offcut_id else None,
+            "source_issue_id": str(movement.source_issue_id) if movement.source_issue_id else None,
             "purchase_order_line_id": str(movement.purchase_order_line_id) if movement.purchase_order_line_id else None,
             "supplier_invoice_id": str(movement.supplier_invoice_id) if movement.supplier_invoice_id else None,
             "goods_receipt_note_id": str(movement.goods_receipt_note_id) if movement.goods_receipt_note_id else None,
