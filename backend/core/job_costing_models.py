@@ -188,6 +188,14 @@ class JobCostEstimate(UUIDModel):
             from .permissions import is_founder
             if not is_founder(self.created_by):
                 raise ValidationError({"created_by": "Estimate author must have access to the job division."})
+        for field in ("planned_quantity", "planned_minutes", "planned_area_sq_ft", "planned_hours", "planned_rate"):
+            value = getattr(self, field)
+            if value is not None and value < 0:
+                raise ValidationError({field: "Planned dimensions and rates cannot be negative."})
+        if self.planned_staff_id and self.job_card_id and not staff_has_division_access(self.planned_staff_id, self.job_card.division_id):
+            from .permissions import is_founder
+            if not is_founder(self.planned_staff):
+                raise ValidationError({"planned_staff": "Planned employee must have access to the job division."})
 
     def save(self, *args, **kwargs):
         self.full_clean()
