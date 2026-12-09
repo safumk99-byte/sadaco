@@ -155,8 +155,14 @@ def post_stock_movement(
             reversal_of__isnull=True,
             reversed_by__isnull=True,
         ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
-        if already_recorded + quantity > source_issue.quantity:
-            raise ValidationError({"quantity": "Recorded wastage cannot exceed the source issue quantity."})
+        returned_offcut_quantity = StockMovement.objects.filter(
+            source_issue=source_issue,
+            movement_type=StockMovement.MovementType.OFFCUT_RETURN,
+            reversal_of__isnull=True,
+            reversed_by__isnull=True,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        if already_recorded + returned_offcut_quantity + quantity > source_issue.quantity:
+            raise ValidationError({"quantity": "Wastage and reusable offcuts cannot exceed the source issue quantity."})
 
     offcut = None
     if offcut_id:
@@ -289,6 +295,20 @@ def record_offcut_return(
         if source_issue is None:
             raise ValidationError({"source_issue": "Selected source issue does not match this job and material."})
         rate_snapshot = source_issue.unit_rate
+        wastage_quantity = StockMovement.objects.filter(
+            source_issue=source_issue,
+            movement_type=StockMovement.MovementType.WASTAGE,
+            reversal_of__isnull=True,
+            reversed_by__isnull=True,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        returned_offcut_quantity = StockMovement.objects.filter(
+            source_issue=source_issue,
+            movement_type=StockMovement.MovementType.OFFCUT_RETURN,
+            reversal_of__isnull=True,
+            reversed_by__isnull=True,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        if wastage_quantity + returned_offcut_quantity + Decimal(str(quantity)) > source_issue.quantity:
+            raise ValidationError({"quantity": "Wastage and reusable offcuts cannot exceed the source issue quantity."})
 
     offcut = OffcutRecord.objects.create(
         division=material.division,
