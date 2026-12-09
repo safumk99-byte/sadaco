@@ -271,7 +271,9 @@ class JobCardViewSet(viewsets.ModelViewSet):
             actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
             action="created",
             after_data={"job_card_id": str(job.pk), "material_name": line.material_name,
-                        "planned_quantity": str(line.planned_quantity)},
+                        "planned_quantity": str(line.planned_quantity),
+                        "inventory_material_id": str(line.inventory_material_id) if line.inventory_material_id else None,
+                        "source_issue_id": str(line.source_issue_id) if line.source_issue_id else None},
         )
         return Response(JobCardMaterialLineSerializer(line).data, status=status.HTTP_201_CREATED)
 
@@ -293,6 +295,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
         if not can_manage and not allowed.issubset({"actual_quantity", "actual_area_sq_ft", "sheets_used", "layout_notes", "notes"}):
             raise PermissionDenied("Assigned staff may update actual usage and notes only.")
         before = {
+            "inventory_material_id": str(line.inventory_material_id) if line.inventory_material_id else None,
+            "source_issue_id": str(line.source_issue_id) if line.source_issue_id else None,
             "actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
             "actual_area_sq_ft": str(line.actual_area_sq_ft) if line.actual_area_sq_ft is not None else None,
             "sheets_used": str(line.sheets_used) if line.sheets_used is not None else None,
@@ -311,6 +315,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
             actor=profile, entity_type="JobCardMaterialLine", entity_id=line.pk,
             action="updated", before_data=before,
             after_data={
+                "inventory_material_id": str(line.inventory_material_id) if line.inventory_material_id else None,
+                "source_issue_id": str(line.source_issue_id) if line.source_issue_id else None,
                 "actual_quantity": str(line.actual_quantity) if line.actual_quantity is not None else None,
                 "actual_area_sq_ft": str(line.actual_area_sq_ft) if line.actual_area_sq_ft is not None else None,
                 "sheets_used": str(line.sheets_used) if line.sheets_used is not None else None,
