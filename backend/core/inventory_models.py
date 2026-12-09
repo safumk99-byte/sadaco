@@ -340,6 +340,8 @@ class StockMovement(UUIDModel):
             errors["source_issue"] = "Select the exact JOB_ISSUE that produced this wastage or offcut."
         if self.movement_type == self.MovementType.WASTAGE and self.source_issue_id is None:
             errors["source_issue"] = "Wastage must be linked to its source JOB_ISSUE."
+        if self.movement_type == self.MovementType.WASTAGE and not self.job_card_id:
+            errors["job_card"] = "Wastage must be recorded against its source job card."
         if self.offcut_id and (self.offcut.material_id != self.material_id or self.offcut.division_id != self.division_id):
             errors["offcut"] = "Offcut must match the movement material and division."
         if self.movement_type == self.MovementType.REVERSAL:
