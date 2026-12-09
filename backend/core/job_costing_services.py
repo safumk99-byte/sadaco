@@ -111,6 +111,14 @@ def calculate_job_cost(job):
     for row in adjustments:
         actual_by_type[row.cost_type] = actual_by_type.get(row.cost_type, Decimal("0")) + row.amount
     variance = known_total - estimate_total if complete and active_estimates else None
+    variance_by_type = None
+    if complete and active_estimates:
+        variance_categories = set(estimate_by_type) | set(actual_by_type)
+        variance_by_type = {
+            key: actual_by_type.get(key, Decimal("0")) - estimate_by_type.get(key, Decimal("0"))
+            for key in sorted(variance_categories)
+        }
+    over_estimate = bool(variance is not None and variance > 0)
     return {
         "material_cost": material_cost,
         "wastage_cost": wastage_cost,
@@ -123,6 +131,8 @@ def calculate_job_cost(job):
         "estimated_cost_by_type": estimate_by_type,
         "actual_cost_by_type": actual_by_type if complete else None,
         "cost_variance": variance,
+        "cost_variance_by_type": variance_by_type,
+        "over_estimate": over_estimate,
         "cost_variance_status": "available" if variance is not None else ("estimate_missing" if not active_estimates else "actual_cost_incomplete"),
         "estimates": active_estimates,
         "known_cost_subtotal": known_total,
