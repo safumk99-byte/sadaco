@@ -155,6 +155,18 @@ class JobCostEstimate(UUIDModel):
     cost_type = models.CharField(max_length=20, choices=CostType.choices)
     description = models.CharField(max_length=240)
     amount = models.DecimalField(max_digits=16, decimal_places=4)
+    # Optional physical planning dimensions required for Section 40 estimate/actual comparisons.
+    planned_quantity = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    planned_unit = models.CharField(max_length=24, blank=True)
+    planned_minutes = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    planned_area_sq_ft = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    planned_hours = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    planned_rate = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    planned_staff = models.ForeignKey(
+        StaffProfile, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="planned_job_cost_estimates",
+    )
+    planned_layout_notes = models.TextField(blank=True)
     revision = models.PositiveIntegerField(default=1)
     source_reference = models.CharField(max_length=180, blank=True)
     created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="job_cost_estimates")
