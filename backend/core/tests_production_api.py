@@ -1031,11 +1031,12 @@ class ProductionDataModelTests(TestCase):
             hourly_rate=Decimal("100.0000"),
             effective_from=timezone.localdate(started), created_by=self.manager,
         )
-        WorkTimeEntry.objects.create(
+        timer = WorkTimeEntry.objects.create(
             staff=self.staff, job_card=self.job_card,
-            started_at=started, ended_at=started + timedelta(hours=1),
-            work_description="Assembly",
+            started_at=started, work_description="Assembly",
         )
+        timer.ended_at = started + timedelta(hours=1)
+        timer.save()
 
         response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
         self.assertEqual(response.status_code, 200, response.data)
