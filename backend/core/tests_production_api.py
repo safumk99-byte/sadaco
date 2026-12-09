@@ -17,6 +17,7 @@ from .models import (
 )
 from .services import record_design_approval
 from .job_costing_services import calculate_job_cost
+from .machine_models import MachineRate, MachineOperation
 from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
 from .inventory_services import post_stock_movement, record_offcut_return, stock_balance
 
@@ -1048,6 +1049,53 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(Decimal(dimensions["labour"]["planned_rate"]), Decimal("125.0000"))
         self.assertEqual(Decimal(dimensions["labour"]["actual_rate"]), Decimal("100.0000"))
         self.assertEqual(dimensions["labour"]["planned_staff"], ["Production API Staff"])
+
+    def test_section_40_laser_cnc_and_wastage_dimensions_use_recorded_actuals(self):
+        laser_rate = MachineRate.objects.create(
+            division=self.division, machine_type="laser_cutting",
+            rate_code="S40-LASER", unit="minute",
+            rate=Decimal("20.0000"), effective_from=timezone.localdate(),
+            created_by=self.manager,
+        )
+        cnc_rate = MachineRate.objects.create(
+            division=self.division, machine_type="cnc",
+            rate_code="S40-CNC", unit="sq_ft",
+            rate=Decimal("50.0000"), effective_from=timezone.localdate(),
+            created_by=self.manager,
+        )
+        MachineOperation.objects.create(
+            division=self.division, job_card=self.job_card, rate=laser_rate,
+            operation_type="laser_cutting", duration_minutes=Decimal("5.000"),
+            performed_by=self.staff,
+        )
+        MachineOperation.objects.create(
+            division=self.division, job_card=self.job_card, rate=cnc_rate,
+            operation_type="cnc", area_sq_ft=Decimal("4.0000"),
+            performed_by=self.staff,
+        )
+        for category, amount, fields in (
+            ("laser_cutting", "200.00", {"planned_minutes": Decimal("10"), "planned_rate": Decimal("20")}),
+            ("cnc", "250.00", {"planned_area_sq_ft": Decimal("5"), "planned_rate": Decimal("50")}),
+            ("wastage", "100.00", {"planned_quantity": Decimal("1"), "planned_layout_notes": "Nesting allowance"}),
+        ):
+            JobCostEstimate.objects.create(
+                job_card=self.job_card, cost_type=category,
+                description=f"Planned {category}", amount=Decimal(amount),
+                created_by=self.manager, **fields,
+            )
+
+        response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(response.status_code, 200, response.data)
+        dimensions = response.data["dimension_comparison"]
+        self.assertEqual(Decimal(dimensions["laser_cutting"]["planned_minutes"]), Decimal("10"))
+        self.assertEqual(Decimal(dimensions["laser_cutting"]["actual_minutes"]), Decimal("5.000"))
+        self.assertEqual(Decimal(dimensions["laser_cutting"]["actual_rate"]), Decimal("20.0000"))
+        self.assertEqual(Decimal(dimensions["cnc"]["planned_area_sq_ft"]), Decimal("5"))
+        self.assertEqual(Decimal(dimensions["cnc"]["actual_area_sq_ft"]), Decimal("4.0000"))
+        self.assertEqual(Decimal(dimensions["cnc"]["actual_rate"]), Decimal("50.0000"))
+        self.assertEqual(Decimal(dimensions["wastage"]["planned_quantity"]), Decimal("1"))
+        self.assertEqual(dimensions["wastage"]["planned_layout_notes"], ["Nesting allowance"])
+        self.assertEqual(Decimal(dimensions["wastage"]["actual_unusable_waste_quantity"]), Decimal("0"))
 
     def test_job_cost_estimate_history_is_immutable(self):
         estimate = JobCostEstimate.objects.create(
