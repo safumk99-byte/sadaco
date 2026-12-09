@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import DecimalField, F, Sum, Value, When, Case
+from django.db.models import DecimalField, F, Q, Sum, Value, When, Case
 from django.utils import timezone
 
 from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
@@ -27,7 +27,7 @@ OUTBOUND_TYPES = {
 
 def stock_balance(material, *, lock=False):
     """Return the signed ledger balance in the material's configured stock unit."""
-    movements = StockMovement.objects.filter(material=material).exclude(movement_type=StockMovement.MovementType.WASTAGE)
+    movements = StockMovement.objects.filter(material=material).exclude(Q(movement_type=StockMovement.MovementType.WASTAGE) | Q(reversal_of__movement_type=StockMovement.MovementType.WASTAGE))
     value = movements.aggregate(
         balance=Sum(
             Case(
@@ -168,7 +168,7 @@ def post_stock_movement(
         else StockMovement.Direction.OUT
     )
     balance_before = stock_balance(material)
-    if direction == StockMovement.Direction.OUT and balance_before < quantity:
+    if direction == StockMovement.Direction.OUT and movement_type != StockMovement.MovementType.WASTAGE and balance_before < quantity:
         raise ValidationError({
             "quantity": f"Insufficient stock. Available: {balance_before} {material.unit}."
         })
