@@ -1274,11 +1274,16 @@ class JobCardMaterialLine(UUIDModel, TimeStampedModel):
     job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="material_lines")
     line_number = models.PositiveIntegerField()
     material_name = models.CharField(max_length=180)
+    brand = models.CharField(max_length=120, blank=True)
     specification = models.CharField(max_length=240, blank=True)
     colour_or_variant = models.CharField(max_length=120, blank=True)
     unit = models.CharField(max_length=30)
     planned_quantity = models.DecimalField(max_digits=14, decimal_places=3)
     actual_quantity = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    estimated_area_sq_ft = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    actual_area_sq_ft = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    sheets_used = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    layout_notes = models.TextField(blank=True)
     notes = models.TextField(blank=True)
 
     class Meta:
@@ -1286,6 +1291,9 @@ class JobCardMaterialLine(UUIDModel, TimeStampedModel):
             models.UniqueConstraint(fields=["job_card", "line_number"], name="uq_job_material_line"),
             models.CheckConstraint(condition=Q(planned_quantity__gt=0), name="ck_job_material_planned_positive"),
             models.CheckConstraint(condition=Q(actual_quantity__isnull=True) | Q(actual_quantity__gte=0), name="ck_job_material_actual_nonnegative"),
+            models.CheckConstraint(condition=Q(estimated_area_sq_ft__isnull=True) | Q(estimated_area_sq_ft__gte=0), name="ck_job_mat_est_area_nonneg"),
+            models.CheckConstraint(condition=Q(actual_area_sq_ft__isnull=True) | Q(actual_area_sq_ft__gte=0), name="ck_job_mat_actual_area_nonneg"),
+            models.CheckConstraint(condition=Q(sheets_used__isnull=True) | Q(sheets_used__gte=0), name="ck_job_mat_sheets_nonneg"),
         ]
         ordering = ["line_number"]
 
