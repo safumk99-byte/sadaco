@@ -17,7 +17,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [inventoryMaterials,setInventoryMaterials]=useState([]);
  const [jobIssues,setJobIssues]=useState([]);
  const [costing,setCosting]=useState(null);
- const [costForm,setCostForm]=useState({record_type:"estimate",cost_type:"material",description:"",amount:"",source_reference:"",revision:1});
+ const [costForm,setCostForm]=useState({record_type:"estimate",cost_type:"material",description:"",amount:"",source_reference:"",revision:1,planned_quantity:"",planned_unit:"",planned_minutes:"",planned_area_sq_ft:"",planned_hours:"",planned_rate:"",planned_layout_notes:""});
  const [machineRates,setMachineRates]=useState([]);
  const [labourRates,setLabourRates]=useState([]);
  const [labourRateForm,setLabourRateForm]=useState({division:"",staff:"",hourly_rate:"",effective_from:new Date().toISOString().slice(0,10),notes:""});
@@ -239,6 +239,19 @@ export default function ProductionWorkspace({user,options,onError}) {
     <div className="table-scroll"><table><thead><tr><th>Cost category</th><th>Estimated</th><th>Actual</th><th>Variance</th></tr></thead><tbody>
      {["material","wastage","labour","laser_cutting","laser_engraving","cnc","machine","consumables","finishing","overhead","packing","delivery","installation","other"].map(k=><tr key={k}><td>{k.replaceAll("_"," ").replace(/\\b\\w/g,ch=>ch.toUpperCase())}</td><td>{costing.estimated_cost_by_type?.[k]!==undefined?`₹${costing.estimated_cost_by_type[k]}`:"—"}</td><td>{costing.actual_cost_by_type?.[k]!==undefined?`₹${costing.actual_cost_by_type[k]}`:"—"}</td><td>{costing.cost_variance_by_type?.[k]!==undefined?`₹${costing.cost_variance_by_type[k]}`:"—"}</td></tr>)}
     </tbody></table></div>
+    <div className="panel-head"><div><h3>Physical usage — Estimate vs actual</h3><p className="muted">Quantities and rates are compared from the planned estimate and recorded stock, machine and work-time entries.</p></div></div>
+    <div className="table-scroll"><table><thead><tr><th>Dimension</th><th>Planned</th><th>Actual</th><th>Actual rate</th></tr></thead><tbody>
+     {[
+      ["Material quantity","material","planned_quantity","actual_quantity","planned_unit"],
+      ["Material area (sq ft)","material","planned_area_sq_ft","actual_area_sq_ft",""],
+      ["Laser cutting (minutes)","laser_cutting","planned_minutes","actual_minutes",""],
+      ["Laser engraving (minutes)","laser_engraving","planned_minutes","actual_minutes",""],
+      ["CNC area (sq ft)","cnc","planned_area_sq_ft","actual_area_sq_ft",""],
+      ["Labour (hours)","labour","planned_hours","actual_hours",""],
+      ["Unusable wastage quantity","wastage","planned_quantity","actual_unusable_waste_quantity",""],
+      ["Reusable offcut quantity","wastage","planned_quantity","actual_reusable_offcut_quantity",""]
+     ].map(([label,category,planned,actual,unit])=>{const d=costing.dimension_comparison?.[category]||{};const p=d[planned];const a=d[actual];return <tr key={label}><td>{label}</td><td>{p==null?"—":String(p)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{a==null?"—":String(a)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{d.actual_rate==null?"—": "₹"+d.actual_rate}</td></tr>;})}
+    </tbody></table></div>
     <div className="revision-row"><span>Material: ₹{costing.material.cost} · {costing.material.movement_count} movements · Missing rates: {costing.material.missing_rate_count}</span><span>Wastage: ₹{costing.wastage?.cost??"0.0000"} · {costing.wastage?.movement_count??0} movements</span></div>
     <div className="revision-row"><span>Machine: ₹{costing.machine.cost} · {costing.machine.operation_count} operations</span><span>Reusable offcuts are tracked through material movements and are not counted as a second wastage charge.</span></div>
     <div className="revision-row"><span>Labour: {costing.labour.cost===null?"Incomplete":`₹${costing.labour.cost}`} · {costing.labour.hours} hours</span><span>Open timers: {costing.labour.open_timers} · Missing rates: {costing.labour.missing_rate_count}</span></div>
@@ -248,9 +261,17 @@ export default function ProductionWorkspace({user,options,onError}) {
    {(user.is_founder||(user.permissions||[]).includes("finance.expense.record"))&&<form className="form-grid" onSubmit={recordJobCost}>
     <label>Record type<select value={costForm.record_type} onChange={e=>setCostForm(v=>({...v,record_type:e.target.value,cost_type:e.target.value==="estimate"?"material":"finishing",revision:costing?.estimate_revision||1}))}><option value="estimate">Estimated cost</option><option value="actual">Additional actual cost</option></select></label>
     {costForm.record_type==="estimate"&&<label>Estimate revision<input type="number" min="1" value={costForm.revision} onChange={e=>setCostForm(v=>({...v,revision:e.target.value}))}/></label>}
-    <label>Category<select required value={costForm.cost_type} onChange={e=>setCostForm(v=>({...v,cost_type:e.target.value}))}>{(costForm.record_type==="estimate"?["material","labour","laser_cutting","laser_engraving","cnc","machine","consumables","finishing","overhead","packing","delivery","installation","other"]:["consumables","finishing","overhead","packing","delivery","installation","other"]).map(k=><option key={k} value={k}>{k.replaceAll("_"," ").replace(/\\b\\w/g,ch=>ch.toUpperCase())}</option>)}</select></label>
+    <label>Category<select required value={costForm.cost_type} onChange={e=>setCostForm(v=>({...v,cost_type:e.target.value}))}>{(costForm.record_type==="estimate"?["material","wastage","labour","laser_cutting","laser_engraving","cnc","machine","consumables","finishing","overhead","packing","delivery","installation","other"]:["consumables","finishing","overhead","packing","delivery","installation","other"]).map(k=><option key={k} value={k}>{k.replaceAll("_"," ").replace(/\\b\\w/g,ch=>ch.toUpperCase())}</option>)}</select></label>
     <label>Description<input required maxLength="240" value={costForm.description} onChange={e=>setCostForm(v=>({...v,description:e.target.value}))}/></label>
     <label>Amount (INR)<input required type="number" min="0.01" step="0.0001" value={costForm.amount} onChange={e=>setCostForm(v=>({...v,amount:e.target.value}))}/></label>
+    {costForm.record_type==="estimate"&&<>
+     {["material","wastage"].includes(costForm.cost_type)&&<><label>Planned quantity<input type="number" min="0" step="0.0001" value={costForm.planned_quantity} onChange={e=>setCostForm(v=>({...v,planned_quantity:e.target.value}))}/></label><label>Unit<input value={costForm.planned_unit} onChange={e=>setCostForm(v=>({...v,planned_unit:e.target.value}))}/></label></>}
+     {["laser_cutting","laser_engraving"].includes(costForm.cost_type)&&<label>Planned minutes<input type="number" min="0" step="0.001" value={costForm.planned_minutes} onChange={e=>setCostForm(v=>({...v,planned_minutes:e.target.value}))}/></label>}
+     {["material","cnc"].includes(costForm.cost_type)&&<label>Planned area (sq ft)<input type="number" min="0" step="0.0001" value={costForm.planned_area_sq_ft} onChange={e=>setCostForm(v=>({...v,planned_area_sq_ft:e.target.value}))}/></label>}
+     {costForm.cost_type==="labour"&&<label>Planned hours<input type="number" min="0" step="0.0001" value={costForm.planned_hours} onChange={e=>setCostForm(v=>({...v,planned_hours:e.target.value}))}/></label>}
+     {["material","wastage","labour","laser_cutting","laser_engraving","cnc"].includes(costForm.cost_type)&&<label>Planned unit rate<input type="number" min="0" step="0.0001" value={costForm.planned_rate} onChange={e=>setCostForm(v=>({...v,planned_rate:e.target.value}))}/></label>}
+     {costForm.cost_type==="wastage"&&<label>Planned layout / allowance notes<input value={costForm.planned_layout_notes} onChange={e=>setCostForm(v=>({...v,planned_layout_notes:e.target.value}))}/></label>}
+    </>}
     <label>Source reference<input value={costForm.source_reference} onChange={e=>setCostForm(v=>({...v,source_reference:e.target.value}))}/></label>
     <button className="primary" disabled={saving}>{saving?"Saving…":costForm.record_type==="estimate"?"Add estimate line":"Record actual cost"}</button>
    </form>}
