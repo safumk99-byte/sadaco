@@ -368,6 +368,11 @@ class ProductionAPITests(TestCase):
             movement_type=StockMovement.MovementType.OPENING,
             quantity=Decimal("5"), unit_rate=Decimal("20"), actor=self.manager,
         )
+        MaterialRate.objects.create(
+            material=inventory_material, rate_type=MaterialRate.RateType.PURCHASE,
+            rate=Decimal("20.0000"), effective_from=timezone.localdate(),
+            created_by=self.manager,
+        )
         source_issue = post_stock_movement(
             material_id=inventory_material.pk,
             movement_type=StockMovement.MovementType.JOB_ISSUE,
@@ -448,6 +453,11 @@ class ProductionAPITests(TestCase):
         self.assertEqual(row["reusable_offcut_quantity"], "0.250")
         self.assertEqual(row["unallocated_issue_quantity"], "0.000")
         self.assertEqual(row["issue_reconciliation_status"], "balanced")
+        self.assertEqual(row["issue_unit_rate"], "20.0000")
+        self.assertEqual(row["actual_consumption_cost"], "30.0000")
+        self.assertEqual(row["recorded_wastage_cost"], "5.0000")
+        self.assertEqual(row["reusable_offcut_credit"], "5.0000")
+        self.assertEqual(row["unallocated_issue_value"], "0.0000")
         over_allocated = self.client.patch(
             f"/api/job-cards/{job_id}/materials/{material_id}/",
             {"actual_quantity": "1.600"}, format="json",
