@@ -20,7 +20,6 @@ INBOUND_TYPES = {
 OUTBOUND_TYPES = {
     StockMovement.MovementType.JOB_ISSUE,
     StockMovement.MovementType.OFFCUT_ISSUE,
-    StockMovement.MovementType.WASTAGE,
     StockMovement.MovementType.ADJUSTMENT_OUT,
     StockMovement.MovementType.CLOSING_OUT,
 }
@@ -94,6 +93,7 @@ def post_stock_movement(
     sales_order_id=None,
     employee_id=None,
     offcut_id=None,
+    source_issue_id=None,
     purchase_order_line_id=None,
     supplier_invoice_id=None,
     goods_receipt_note_id=None,
@@ -128,6 +128,32 @@ def post_stock_movement(
     order_id = sales_order_id or (job.sales_order_id if job else None)
     if job and order_id != job.sales_order_id:
         raise ValidationError({"sales_order": "Sales order must match the selected job card."})
+
+    source_issue = None
+    if source_issue_id:
+        source_issue = StockMovement.objects.select_for_update().filter(pk=source_issue_id).first()
+        if (
+            source_issue is None
+            or source_issue.movement_type != StockMovement.MovementType.JOB_ISSUE
+            or source_issue.material_id != material.pk
+            or source_issue.division_id != material.division_id
+        ):
+            raise ValidationError({"source_issue": "Select a valid JOB_ISSUE for this material and division."})
+        if job and source_issue.job_card_id != job.pk:
+            raise ValidationError({"source_issue": "Source issue must belong to the selected job card."})
+    if movement_type == StockMovement.MovementType.WASTAGE:
+        if source_issue is None:
+            raise ValidationError({"source_issue": "Wastage must reference its exact JOB_ISSUE."})
+        if quantity > source_issue.quantity:
+            raise ValidationError({"quantity": "Wastage cannot exceed the source issue quantity."})
+        already_recorded = StockMovement.objects.filter(
+            source_issue=source_issue,
+            movement_type=StockMovement.MovementType.WASTAGE,
+            reversal_of__isnull=True,
+            reversed_by__isnull=True,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        if already_recorded + quantity > source_issue.quantity:
+            raise ValidationError({"quantity": "Recorded wastage cannot exceed the source issue quantity."})
 
     offcut = None
     if offcut_id:
@@ -183,6 +209,8 @@ def post_stock_movement(
         rate_snapshot = original_issue.unit_rate if original_issue else None
     elif movement_type == StockMovement.MovementType.OFFCUT_ISSUE and offcut is not None:
         rate_snapshot = offcut.unit_rate_snapshot
+    elif movement_type == StockMovement.MovementType.WASTAGE and source_issue is not None:
+        rate_snapshot = source_issue.unit_rate
     else:
         rate_row = effective_purchase_rate(material, posted_date)
         rate_snapshot = rate_row.rate if rate_row else None
@@ -199,6 +227,7 @@ def post_stock_movement(
         sales_order_id=order_id,
         employee_id=employee_id,
         offcut=offcut,
+        source_issue=source_issue,
         purchase_order_line=purchase_line,
         supplier_invoice=invoice,
         goods_receipt_note=grn,
@@ -231,6 +260,7 @@ def record_offcut_return(
     quantity,
     actor,
     source_job_card_id=None,
+    source_issue_id=None,
     storage_location="",
     notes="",
     movement_date=None,
@@ -244,12 +274,18 @@ def record_offcut_return(
         source_job = JobCard.objects.select_related("sales_order").filter(pk=source_job_card_id).first()
         if source_job is None or source_job.division_id != material.division_id:
             raise ValidationError({"source_job_card": "Source job must belong to the material division."})
-        source_issue = StockMovement.objects.filter(
+        if source_issue_id is None:
+            raise ValidationError({"source_issue": "Select the exact material issue that produced this offcut."})
+        source_issue = StockMovement.objects.select_for_update().filter(
+            pk=source_issue_id,
             job_card=source_job,
             material=material,
             movement_type=StockMovement.MovementType.JOB_ISSUE,
-        ).order_by("-created_at").first()
-        rate_snapshot = source_issue.unit_rate if source_issue else None
+            direction=StockMovement.Direction.OUT,
+        ).first()
+        if source_issue is None:
+            raise ValidationError({"source_issue": "Selected source issue does not match this job and material."})
+        rate_snapshot = source_issue.unit_rate
 
     offcut = OffcutRecord.objects.create(
         division=material.division,
@@ -275,6 +311,7 @@ def record_offcut_return(
         job_card=source_job,
         sales_order=source_job.sales_order if source_job else None,
         offcut=offcut,
+        source_issue=source_issue if source_job else None,
         reason=notes.strip() or "Reusable offcut returned to stock.",
         created_by=actor,
     )
@@ -390,6 +427,7 @@ def inventory_valuation(material):
     movements = StockMovement.objects.filter(
         material=material, reversal_of__isnull=True, reversed_by__isnull=True
     )
+    movements = movements.exclude(movement_type=StockMovement.MovementType.WASTAGE)
     rows = list(movements.values_list("direction", "quantity", "unit_rate"))
     quantity = Decimal("0")
     value = Decimal("0")
