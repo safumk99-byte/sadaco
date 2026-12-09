@@ -117,7 +117,7 @@ class StockMovementReadSerializer(serializers.ModelSerializer):
             "movement_type", "direction", "quantity", "unit_rate",
             "movement_date", "job_card", "job_number", "sales_order",
             "order_number", "purchase_order_line", "supplier_invoice", "goods_receipt_note", "employee", "employee_name", "offcut",
-            "reference", "reason", "created_by", "created_by_name",
+            "source_issue", "reference", "reason", "created_by", "created_by_name",
             "created_at", "reversal_of",
         ]
         read_only_fields = fields
@@ -143,11 +143,14 @@ class StockMovementCreateSerializer(serializers.Serializer):
     unit_rate = serializers.DecimalField(max_digits=14, decimal_places=4, min_value=Decimal("0"), required=False, allow_null=True)
     reference = serializers.CharField(max_length=180, required=False, allow_blank=True)
     reason = serializers.CharField(required=False, allow_blank=True)
+    source_issue = serializers.PrimaryKeyRelatedField(queryset=StockMovement.objects.filter(movement_type=StockMovement.MovementType.JOB_ISSUE, direction=StockMovement.Direction.OUT), required=False, allow_null=True)
 
     def validate(self, attrs):
         kind = attrs["movement_type"]
         if kind == StockMovement.MovementType.JOB_ISSUE and not attrs.get("job_card"):
             raise serializers.ValidationError({"job_card": "Select the job card receiving the material."})
+        if kind == StockMovement.MovementType.WASTAGE and not attrs.get("source_issue"):
+            raise serializers.ValidationError({"source_issue": "Select the exact JOB_ISSUE for this wastage."})
         if kind not in {StockMovement.MovementType.PURCHASE_RECEIPT, StockMovement.MovementType.OPENING} and attrs.get("unit_rate") is not None:
             raise serializers.ValidationError({"unit_rate": "Rates are taken from effective-dated history for this movement type."})
         job = attrs.get("job_card")
@@ -159,6 +162,9 @@ class StockMovementCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({"sales_order": "Sales order and material must belong to the same division."})
         if job and order and job.sales_order_id != order.pk:
             raise serializers.ValidationError({"sales_order": "Sales order must match the selected job card."})
+        source = attrs.get("source_issue")
+        if source and (source.material_id != material.pk or (job and source.job_card_id != job.pk)):
+            raise serializers.ValidationError({"source_issue": "Source issue must match the selected material and job."})
         return attrs
 
 
@@ -190,6 +196,7 @@ class OffcutCreateSerializer(serializers.Serializer):
     usable_area_sq_mm = serializers.DecimalField(max_digits=16, decimal_places=3, min_value=Decimal("0.001"))
     quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
     source_job_card = serializers.PrimaryKeyRelatedField(queryset=JobCard.objects.all(), required=False, allow_null=True)
+    source_issue = serializers.PrimaryKeyRelatedField(queryset=StockMovement.objects.filter(movement_type=StockMovement.MovementType.JOB_ISSUE, direction=StockMovement.Direction.OUT), required=False, allow_null=True)
     storage_location = serializers.CharField(max_length=180, required=False, allow_blank=True)
     notes = serializers.CharField(required=False, allow_blank=True)
 
@@ -198,6 +205,11 @@ class OffcutCreateSerializer(serializers.Serializer):
         job = attrs.get("source_job_card")
         if job and job.division_id != material.division_id:
             raise serializers.ValidationError({"source_job_card": "Source job must belong to the material division."})
+        source = attrs.get("source_issue")
+        if job and not source:
+            raise serializers.ValidationError({"source_issue": "Select the exact JOB_ISSUE that produced this offcut."})
+        if source and (source.material_id != material.pk or source.division_id != material.division_id or (job and source.job_card_id != job.pk)):
+            raise serializers.ValidationError({"source_issue": "Source issue must match the selected job and material."})
         if attrs["usable_area_sq_mm"] > attrs["width_mm"] * attrs["height_mm"]:
             raise serializers.ValidationError({"usable_area_sq_mm": "Usable area cannot exceed the offcut's full area."})
         return attrs
