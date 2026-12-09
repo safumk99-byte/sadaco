@@ -34,7 +34,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
   });
   const [movementForm, setMovementForm] = useState({
     material: "", movement_type: "opening", quantity: "",
-    movement_date: today(), job_card: "", employee: "", unit_rate: "",
+    movement_date: today(), job_card: "", source_issue: "", employee: "", unit_rate: "",
     reference: "", reason: ""
   });
   const [rateForm, setRateForm] = useState({
@@ -43,7 +43,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
   });
   const [offcutForm, setOffcutForm] = useState({
     material: "", offcut_code: "", width_mm: "", height_mm: "",
-    usable_area_sq_mm: "", quantity: "1", source_job_card: "",
+    usable_area_sq_mm: "", quantity: "1", source_job_card: "", source_issue: "",
     storage_location: "", notes: ""
   });
 
@@ -80,8 +80,10 @@ export default function InventoryWorkspace({ user, options, onError }) {
   }), [materials, search]);
 
   const selectedMaterial = materials.find(item => item.id === movementForm.material);
-  const needsJob = movementForm.movement_type === "job_issue";
+  const needsJob = ["job_issue", "wastage"].includes(movementForm.movement_type);
+  const needsSourceIssue = movementForm.movement_type === "wastage";
   const needsRate = movementForm.movement_type === "opening";
+  const sourceIssueOptions = movements.filter(item => item.movement_type === "job_issue" && item.material === movementForm.material && item.job_card === movementForm.job_card);
 
   async function createMaterial(event) {
     event.preventDefault(); setSaving(true); onError("");
@@ -111,11 +113,12 @@ export default function InventoryWorkspace({ user, options, onError }) {
         ...movementForm,
         job_card: movementForm.job_card || null,
         employee: movementForm.employee || null,
+        source_issue: needsSourceIssue ? movementForm.source_issue || null : null,
         unit_rate: needsRate && movementForm.unit_rate !== "" ? movementForm.unit_rate : null
       };
       await api.post("/inventory/stock-movements/", payload);
       setShowForm(false);
-      setMovementForm({ material: "", movement_type: "opening", quantity: "", movement_date: today(), job_card: "", employee: "", unit_rate: "", reference: "", reason: "" });
+      setMovementForm({ material: "", movement_type: "opening", quantity: "", movement_date: today(), job_card: "", source_issue: "", employee: "", unit_rate: "", reference: "", reason: "" });
       await load();
     } catch (error) { onError(error.message); }
     finally { setSaving(false); }
@@ -134,8 +137,8 @@ export default function InventoryWorkspace({ user, options, onError }) {
   async function createOffcut(event) {
     event.preventDefault(); setSaving(true); onError("");
     try {
-      await api.post("/inventory/offcuts/", { ...offcutForm, source_job_card: offcutForm.source_job_card || null });
-      setShowForm(false); setOffcutForm({ material: "", offcut_code: "", width_mm: "", height_mm: "", usable_area_sq_mm: "", quantity: "1", source_job_card: "", storage_location: "", notes: "" });
+      await api.post("/inventory/offcuts/", { ...offcutForm, source_job_card: offcutForm.source_job_card || null, source_issue: offcutForm.source_issue || null });
+      setShowForm(false); setOffcutForm({ material: "", offcut_code: "", width_mm: "", height_mm: "", usable_area_sq_mm: "", quantity: "1", source_job_card: "", source_issue: "", storage_location: "", notes: "" });
       await load();
     } catch (error) { onError(error.message); }
     finally { setSaving(false); }
@@ -239,7 +242,9 @@ export default function InventoryWorkspace({ user, options, onError }) {
         <label>Movement type<select value={movementForm.movement_type} onChange={e => setMovementForm({ ...movementForm, movement_type: e.target.value, job_card: "", unit_rate: "" })}>{[["opening","Opening"],["job_issue","Job issue"],["return","Return"],["wastage","Wastage"],["adjustment_in","Adjustment in"],["adjustment_out","Adjustment out"],["closing_in","Closing in"],["closing_out","Closing out"]].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <Field label={`Quantity${selectedMaterial ? ` (${selectedMaterial.unit})` : ""}`} required type="number" value={movementForm.quantity} onChange={v => setMovementForm({ ...movementForm, quantity: v })} />
         <Field label="Movement date" type="date" required value={movementForm.movement_date} onChange={v => setMovementForm({ ...movementForm, movement_date: v })} />
-        {needsJob && <label>Job card<select required value={movementForm.job_card} onChange={e => setMovementForm({ ...movementForm, job_card: e.target.value })}><option value="">Select job card</option>{jobs.filter(j => !selectedMaterial || j.division === selectedMaterial.division).map(j => <option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>}
+        {needsJob && <label>Job card<select required value={movementForm.job_card} onChange={e => setMovementForm({ ...movementForm, job_card: e.target.value, source_issue: "" })}><option value="">Select job card</option>{jobs.filter(j => !selectedMaterial || j.division === selectedMaterial.division).map(j => <option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>}
+        {needsSourceIssue && <label>Source material issue<select required value={movementForm.source_issue} onChange={e => setMovementForm({ ...movementForm, source_issue: e.target.value })}><option value="">Select exact job issue</option>{sourceIssueOptions.map(item => <option key={item.id} value={item.id}>{item.movement_date} · {qty(item.quantity)} · {money(item.unit_rate)}</option>)}</select></label>}
+        {needsSourceIssue && <p className="muted">Wastage is allocated against the selected issue and does not deduct stock a second time.</p>}
         {needsRate && <Field label="Unit rate (optional)" type="number" value={movementForm.unit_rate} onChange={v => setMovementForm({ ...movementForm, unit_rate: v })} />}
         <Field label="Reference / invoice" value={movementForm.reference} onChange={v => setMovementForm({ ...movementForm, reference: v })} />
       </div>
@@ -269,7 +274,8 @@ export default function InventoryWorkspace({ user, options, onError }) {
         <Field label="Height (mm)" type="number" required value={offcutForm.height_mm} onChange={v => setOffcutForm({ ...offcutForm, height_mm: v })} />
         <Field label="Usable area (sq mm)" type="number" required value={offcutForm.usable_area_sq_mm} onChange={v => setOffcutForm({ ...offcutForm, usable_area_sq_mm: v })} />
         <Field label="Stock quantity" type="number" required value={offcutForm.quantity} onChange={v => setOffcutForm({ ...offcutForm, quantity: v })} />
-        <label>Source job card<select value={offcutForm.source_job_card} onChange={e => setOffcutForm({ ...offcutForm, source_job_card: e.target.value })}><option value="">Not linked</option>{jobs.map(j => <option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>
+        <label>Source job card<select value={offcutForm.source_job_card} onChange={e => setOffcutForm({ ...offcutForm, source_job_card: e.target.value, source_issue: "" })}><option value="">Not linked</option>{jobs.filter(j => !offcutForm.material || j.division === materials.find(m => m.id === offcutForm.material)?.division).map(j => <option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>
+        {offcutForm.source_job_card && <label>Source material issue<select required value={offcutForm.source_issue} onChange={e => setOffcutForm({ ...offcutForm, source_issue: e.target.value })}><option value="">Select exact job issue</option>{movements.filter(item => item.movement_type === "job_issue" && item.material === offcutForm.material && item.job_card === offcutForm.source_job_card).map(item => <option key={item.id} value={item.id}>{item.movement_date} · {qty(item.quantity)} · {money(item.unit_rate)}</option>)}</select></label>}
         <Field label="Storage location" value={offcutForm.storage_location} onChange={v => setOffcutForm({ ...offcutForm, storage_location: v })} />
       </div>
       <label>Notes<textarea value={offcutForm.notes} onChange={e => setOffcutForm({ ...offcutForm, notes: e.target.value })} /></label>
