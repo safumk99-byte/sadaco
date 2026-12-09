@@ -892,6 +892,14 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(result["material_cost"], Decimal("800.0000"))
         self.assertEqual(result["wastage_cost"], Decimal("200.0000"))
         self.assertEqual(result["known_cost_subtotal"], Decimal("1000.0000"))
+        with self.assertRaises(ValidationError):
+            record_offcut_return(
+                material_id=material.pk, offcut_code="WASTE-OFFCUT-OVER-ISSUE",
+                width_mm=Decimal("100"), height_mm=Decimal("100"),
+                usable_area_sq_mm=Decimal("9000"), quantity=Decimal("9"),
+                actor=self.manager, source_job_card_id=self.job_card.pk,
+                source_issue_id=issue.pk,
+            )
 
     def test_offcut_return_uses_selected_issue_historical_rate_not_latest_rate(self):
         material = InventoryMaterial.objects.create(
