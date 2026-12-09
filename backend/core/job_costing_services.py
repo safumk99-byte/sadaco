@@ -63,14 +63,47 @@ def calculate_job_cost(job):
         estimate_by_type[row.cost_type] = estimate_by_type.get(row.cost_type, Decimal("0")) + row.amount
     adjustment_total = sum((row.amount for row in adjustments), Decimal("0"))
     closure = JobCostClosure.objects.filter(job_card=job).select_related("closed_by").first()
+    material_reconciliation = []
+    for line in job.material_lines.select_related("source_issue").all():
+        issue = line.source_issue if line.source_issue_id else None
+        if issue is None:
+            continue
+        wastage_qty = StockMovement.objects.filter(
+            source_issue=issue, movement_type=StockMovement.MovementType.WASTAGE,
+            reversal_of__isnull=True, reversed_by__isnull=True,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        offcut_qty = StockMovement.objects.filter(
+            source_issue=issue, movement_type=StockMovement.MovementType.OFFCUT_RETURN,
+            reversal_of__isnull=True, reversed_by__isnull=True,
+        ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+        if line.actual_quantity is None:
+            status = "awaiting_actual"
+            remaining = None
+        else:
+            remaining = issue.quantity - line.actual_quantity - wastage_qty - offcut_qty
+            status = "over_allocated" if remaining < 0 else ("balanced" if remaining == 0 else "remaining")
+        material_reconciliation.append({
+            "material_line_id": str(line.pk),
+            "source_issue_id": str(issue.pk),
+            "status": status,
+            "issued_quantity": issue.quantity,
+            "actual_quantity": line.actual_quantity,
+            "wastage_quantity": wastage_qty,
+            "reusable_offcut_quantity": offcut_qty,
+            "unallocated_quantity": remaining,
+        })
+    incomplete_material_reconciliation = [
+        row for row in material_reconciliation if row["status"] != "balanced"
+    ]
     source_timestamps = [row.created_at for row in movements]
     source_timestamps += [row.created_at for row in wastage_rows]
     source_timestamps += [row.performed_at for row in machine_rows]
     source_timestamps += [row.updated_at for row in work_rows]
     source_timestamps += [row.created_at for row in adjustments]
+    source_timestamps += [row.updated_at for row in job.material_lines.all()]
     latest_source_change = max(source_timestamps, default=None)
     closure_current = bool(closure and (latest_source_change is None or closure.created_at >= latest_source_change))
-    complete = closure_current and not missing_material_rates and not missing_labour_rates and open_timers == 0
+    complete = closure_current and not missing_material_rates and not missing_labour_rates and open_timers == 0 and not incomplete_material_reconciliation
     known_total = material_cost + wastage_cost + machine_cost + labour_cost + adjustment_total
     actual_by_type = {"material": material_cost, "wastage": wastage_cost, "machine": machine_cost, "labour": labour_cost}
     for row in adjustments:
@@ -102,5 +135,7 @@ def calculate_job_cost(job):
         "open_timers": open_timers,
         "missing_material_rate_count": len(missing_material_rates),
         "missing_labour_rate_count": len(missing_labour_rates),
+        "material_reconciliation": material_reconciliation,
+        "incomplete_material_reconciliation": incomplete_material_reconciliation,
         "adjustments": adjustments,
     }
