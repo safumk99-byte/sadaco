@@ -337,7 +337,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
             line, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
-        candidate = serializer.save(commit=False) if False else line
+        candidate = line
         for field, value in serializer.validated_data.items():
             setattr(candidate, field, value)
         _validate_material_issue_reconciliation(
