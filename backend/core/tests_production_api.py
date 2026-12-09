@@ -393,6 +393,22 @@ class ProductionAPITests(TestCase):
         self.assertEqual(material_response.data["inventory_material"], str(inventory_material.pk))
         self.assertEqual(material_response.data["source_issue"], str(source_issue.pk))
 
+        other_job = self.create_job_card("PRODUCTION-MATERIAL-OTHER-JOB")
+        self.assertEqual(other_job.status_code, 201, other_job.data)
+        other_issue = post_stock_movement(
+            material_id=inventory_material.pk,
+            movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("1"), actor=self.manager, job_card_id=other_job.data["id"],
+        )
+        mismatched = self.client.post(
+            f"/api/job-cards/{job_id}/materials/",
+            {"line_number": 2, "material_name": "Acrylic", "unit": "sheet",
+             "planned_quantity": "1.000", "inventory_material": str(inventory_material.pk),
+             "source_issue": str(other_issue.pk)},
+            format="json",
+        )
+        self.assertEqual(mismatched.status_code, 400, mismatched.data)
+
         self.client.force_authenticate(self.staff.user)
         update = self.client.patch(
             f"/api/job-cards/{job_id}/materials/{material_id}/",
