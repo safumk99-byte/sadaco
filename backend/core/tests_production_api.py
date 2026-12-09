@@ -390,8 +390,8 @@ class ProductionAPITests(TestCase):
         )
         self.assertEqual(material_response.status_code, 201, material_response.data)
         material_id = material_response.data["id"]
-        self.assertEqual(material_response.data["inventory_material"], str(inventory_material.pk))
-        self.assertEqual(material_response.data["source_issue"], str(source_issue.pk))
+        self.assertEqual(material_response.data["inventory_material"], inventory_material.pk)
+        self.assertEqual(material_response.data["source_issue"], source_issue.pk)
 
         other_job = self.create_job_card("PRODUCTION-MATERIAL-OTHER-JOB")
         self.assertEqual(other_job.status_code, 201, other_job.data)
