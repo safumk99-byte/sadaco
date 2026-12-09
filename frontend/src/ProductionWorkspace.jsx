@@ -10,7 +10,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[showCreate,setShowCreate]=useState(false),[search,setSearch]=useState("");
  const [selected,setSelected]=useState(null),[stageForm,setStageForm]=useState({assigned_to:"",expected_completion:"",remarks:""});
  const [progress,setProgress]=useState({status:"in_progress",note:"",evidence_file:""}),[progressFile,setProgressFile]=useState(null);
- const [materialForm,setMaterialForm]=useState({line_number:"1",material_name:"",specification:"",colour_or_variant:"",unit:"pcs",planned_quantity:"",notes:""});
+ const [materialForm,setMaterialForm]=useState({line_number:"1",material_name:"",brand:"",specification:"",colour_or_variant:"",unit:"pcs",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""});
  const [jobForm,setJobForm]=useState({job_number:"",sales_order:"",approved_design_revision:"",division:"",department:"",planned_start:"",planned_completion:"",requirements:"",notes:""});
  const [timerForm,setTimerForm]=useState({production_stage:"",work_description:""});
  const [materials,setMaterials]=useState([]);
@@ -115,14 +115,27 @@ export default function ProductionWorkspace({user,options,onError}) {
  }
  async function addMaterial(e){
   e.preventDefault();
-  try{await api.post(`/job-cards/${selected.id}/materials/`,{...materialForm,line_number:Number(materialForm.line_number),planned_quantity:materialForm.planned_quantity});setMaterialForm({...materialForm,line_number:String(Number(materialForm.line_number)+1),material_name:"",specification:"",colour_or_variant:"",planned_quantity:"",notes:""});setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));}
-  catch(e){onError(e.message);}
+  try{
+   await api.post(`/job-cards/${selected.id}/materials/`,{...materialForm,line_number:Number(materialForm.line_number),planned_quantity:materialForm.planned_quantity,estimated_area_sq_ft:materialForm.estimated_area_sq_ft||null});
+   setMaterialForm(v=>({...v,line_number:String(Number(v.line_number)+1),material_name:"",brand:"",specification:"",colour_or_variant:"",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""}));
+   setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));
+  }catch(e){onError(e.message);}
  }
  async function updateUsage(item){
-  const actual=window.prompt("Enter actual quantity used",item.actual_quantity??"");
+  const actual=window.prompt("Actual quantity consumed",item.actual_quantity??"");
   if(actual===null)return;
-  try{await api.patch(`/job-cards/${selected.id}/materials/${item.id}/`,{actual_quantity:actual});setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));}
-  catch(e){onError(e.message);}
+  const sheets=window.prompt("Actual sheets used (optional)",item.sheets_used??"");
+  if(sheets===null)return;
+  const area=window.prompt("Actual consumed area in sq ft (optional)",item.actual_area_sq_ft??"");
+  if(area===null)return;
+  const layout=window.prompt("Nesting / cutting layout notes",item.layout_notes??"");
+  if(layout===null)return;
+  try{
+   await api.patch(`/job-cards/${selected.id}/materials/${item.id}/`,{
+    actual_quantity:actual,sheets_used:sheets||null,actual_area_sq_ft:area||null,layout_notes:layout
+   });
+   setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));
+  }catch(e){onError(e.message);}
  }
  async function startTimer(){
   try{await api.post("/work-time/start/",{job_card:selected.id,production_stage:timerForm.production_stage||null,work_description:timerForm.work_description});await load();}
@@ -207,8 +220,8 @@ export default function ProductionWorkspace({user,options,onError}) {
     {canReportStage(s)&&<><select value={progress.status} onChange={e=>setProgress({...progress,status:e.target.value})}><option value="in_progress">In progress</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="rework_required">Rework required</option></select><input placeholder="Progress note" value={progress.note} onChange={e=>setProgress({...progress,note:e.target.value})}/><input type="file" aria-label="Attach production evidence" onChange={e=>setProgressFile(e.target.files?.[0]||null)}/><button className="secondary" onClick={()=>updateStage(s)}>Report progress</button></>}</div>
    </div>)}</div>
    <div className="panel-head"><div><h3>Materials used</h3><p className="muted">Record planned requirements and actual usage. Stock ledger is outside this phase.</p></div></div>
-   <div className="table-scroll"><table><thead><tr><th>Material</th><th>Specification</th><th>Planned</th><th>Actual</th><th>Notes</th><th></th></tr></thead><tbody>{materials.map(m=><tr key={m.id}><td>{m.material_name}</td><td>{m.specification||"—"}</td><td>{m.planned_quantity} {m.unit}</td><td>{m.actual_quantity??"—"}</td><td>{m.notes}</td><td>{(canManageProduction||canWorkOnJob(selected))&&<button className="secondary" onClick={()=>updateUsage(m)}>Update usage</button>}</td></tr>)}</tbody></table></div>
-   {(user.is_founder||(user.permissions||[]).includes("production.stage.manage"))&&<form className="form-grid" onSubmit={addMaterial}><label>Material<input required value={materialForm.material_name} onChange={e=>setMaterialForm({...materialForm,material_name:e.target.value})}/></label><label>Specification<input value={materialForm.specification} onChange={e=>setMaterialForm({...materialForm,specification:e.target.value})}/></label><label>Variant<input value={materialForm.colour_or_variant} onChange={e=>setMaterialForm({...materialForm,colour_or_variant:e.target.value})}/></label><label>Unit<input required value={materialForm.unit} onChange={e=>setMaterialForm({...materialForm,unit:e.target.value})}/></label><label>Planned quantity<input required type="number" min="0.001" step="0.001" value={materialForm.planned_quantity} onChange={e=>setMaterialForm({...materialForm,planned_quantity:e.target.value})}/></label><label>Notes<input value={materialForm.notes} onChange={e=>setMaterialForm({...materialForm,notes:e.target.value})}/></label><button className="primary">Add material line</button></form>}
+   <div className="table-scroll"><table><thead><tr><th>Material / brand</th><th>Thickness / variant</th><th>Planned qty / area</th><th>Actual qty</th><th>Sheets</th><th>Actual area (sq ft)</th><th>Layout</th><th>Notes</th><th></th></tr></thead><tbody>{materials.map(m=><tr key={m.id}><td>{m.material_name}<small className="muted block">{m.brand||"Brand not set"}</small></td><td>{m.specification||"—"} · {m.colour_or_variant||"—"}</td><td>{m.planned_quantity} {m.unit}<small className="muted block">{m.estimated_area_sq_ft?m.estimated_area_sq_ft+" sq ft planned":"Area not entered"}</small></td><td>{m.actual_quantity??"—"}</td><td>{m.sheets_used??"—"}</td><td>{m.actual_area_sq_ft??"—"}</td><td>{m.layout_notes||"—"}</td><td>{m.notes}</td><td>{(canManageProduction||canWorkOnJob(selected))&&<button className="secondary" onClick={()=>updateUsage(m)}>Update usage</button>}</td></tr>)}</tbody></table></div>
+   {(user.is_founder||(user.permissions||[]).includes("production.stage.manage"))&&<form className="form-grid" onSubmit={addMaterial}><label>Material<input required value={materialForm.material_name} onChange={e=>setMaterialForm({...materialForm,material_name:e.target.value})}/></label><label>Brand<input value={materialForm.brand} onChange={e=>setMaterialForm({...materialForm,brand:e.target.value})}/></label><label>Thickness / specification<input value={materialForm.specification} onChange={e=>setMaterialForm({...materialForm,specification:e.target.value})}/></label><label>Colour / variant<input value={materialForm.colour_or_variant} onChange={e=>setMaterialForm({...materialForm,colour_or_variant:e.target.value})}/></label><label>Unit<input required value={materialForm.unit} onChange={e=>setMaterialForm({...materialForm,unit:e.target.value})}/></label><label>Planned quantity<input required type="number" min="0.001" step="0.001" value={materialForm.planned_quantity} onChange={e=>setMaterialForm({...materialForm,planned_quantity:e.target.value})}/></label><label>Estimated area (sq ft)<input type="number" min="0" step="0.0001" value={materialForm.estimated_area_sq_ft} onChange={e=>setMaterialForm({...materialForm,estimated_area_sq_ft:e.target.value})}/></label><label>Layout / nesting notes<input value={materialForm.layout_notes} onChange={e=>setMaterialForm({...materialForm,layout_notes:e.target.value})}/></label><label>Notes<input value={materialForm.notes} onChange={e=>setMaterialForm({...materialForm,notes:e.target.value})}/></label><button className="primary">Add material line</button></form>}
    <div className="panel-head"><div><h3>Job costing</h3><p className="muted">Compare the latest estimate revision with recorded actual material, machine, labour and additional costs. Missing rates remain visibly incomplete.</p></div><button type="button" className="secondary" onClick={loadCosting}>↻ Refresh costs</button></div>
    {costing&&<>
     <div className="grid-cards">
