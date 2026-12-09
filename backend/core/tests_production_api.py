@@ -432,6 +432,12 @@ class ProductionAPITests(TestCase):
         self.assertEqual(update.data["issued_quantity"], "2.000")
         self.assertEqual(update.data["unallocated_issue_quantity"], "0.500")
         self.assertEqual(update.data["issue_reconciliation_status"], "remaining")
+        self.client.force_authenticate(self.manager.user)
+        blocked_close = self.client.post(
+            f"/api/job-cards/{job_id}/costing/", {"record_type": "close"}, format="json"
+        )
+        self.assertEqual(blocked_close.status_code, 400, blocked_close.data)
+        self.assertIn("material_reconciliation", blocked_close.data)
 
         post_stock_movement(
             material_id=inventory_material.pk,
@@ -463,6 +469,16 @@ class ProductionAPITests(TestCase):
             {"actual_quantity": "1.600"}, format="json",
         )
         self.assertEqual(over_allocated.status_code, 400, over_allocated.data)
+        self.client.force_authenticate(self.manager.user)
+        closed = self.client.post(
+            f"/api/job-cards/{job_id}/costing/", {"record_type": "close", "notes": "Material reconciliation verified"}, format="json"
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(closed.data["cost_status"], "complete")
+        self.assertEqual(Decimal(closed.data["material"]["cost"]), Decimal("30.0000"))
+        self.assertEqual(Decimal(closed.data["wastage"]["cost"]), Decimal("5.0000"))
+        self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("35.0000"))
+        self.assertEqual(closed.data["material_reconciliation"][0]["status"], "balanced")
 
     def test_assigned_employee_can_start_and_stop_own_work_timer(self):
         created = self.create_job_card("PRODUCTION-WORKTIME-API-001")
