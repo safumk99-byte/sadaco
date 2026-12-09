@@ -255,6 +255,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
             "estimated_cost_by_type": {key: str(value) for key, value in summary["estimated_cost_by_type"].items()},
             "actual_cost_by_type": {key: str(value) for key, value in summary["actual_cost_by_type"].items()} if summary["actual_cost_by_type"] is not None else None,
             "cost_variance": str(summary["cost_variance"]) if summary["cost_variance"] is not None else None,
+            "cost_variance_by_type": {key: str(value) for key, value in summary["cost_variance_by_type"].items()} if summary["cost_variance_by_type"] is not None else None,
+            "over_estimate": summary["over_estimate"],
             "cost_variance_status": summary["cost_variance_status"],
             "material_reconciliation": [{**row, "issued_quantity": str(row["issued_quantity"]), "actual_quantity": str(row["actual_quantity"]) if row["actual_quantity"] is not None else None, "wastage_quantity": str(row["wastage_quantity"]), "reusable_offcut_quantity": str(row["reusable_offcut_quantity"]), "unallocated_quantity": str(row["unallocated_quantity"]) if row["unallocated_quantity"] is not None else None} for row in summary["material_reconciliation"]],
             "closure": {"closed": summary["closure_current"], "closed_by": summary["closure"].closed_by.display_name if summary["closure"] else None,
