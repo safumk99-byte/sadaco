@@ -143,6 +143,8 @@ def post_stock_movement(
         if job and source_issue.job_card_id != job.pk:
             raise ValidationError({"source_issue": "Source issue must belong to the selected job card."})
     if movement_type == StockMovement.MovementType.WASTAGE:
+        if job is None:
+            raise ValidationError({"job_card": "Wastage must be recorded against its source job card."})
         if source_issue is None:
             raise ValidationError({"source_issue": "Wastage must reference its exact JOB_ISSUE."})
         if quantity > source_issue.quantity:
