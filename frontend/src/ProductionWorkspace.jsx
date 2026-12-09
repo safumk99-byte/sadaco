@@ -10,10 +10,12 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[showCreate,setShowCreate]=useState(false),[search,setSearch]=useState("");
  const [selected,setSelected]=useState(null),[stageForm,setStageForm]=useState({assigned_to:"",expected_completion:"",remarks:""});
  const [progress,setProgress]=useState({status:"in_progress",note:"",evidence_file:""}),[progressFile,setProgressFile]=useState(null);
- const [materialForm,setMaterialForm]=useState({line_number:"1",material_name:"",brand:"",specification:"",colour_or_variant:"",unit:"pcs",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""});
+ const [materialForm,setMaterialForm]=useState({line_number:"1",material_name:"",brand:"",specification:"",colour_or_variant:"",inventory_material:"",source_issue:"",unit:"pcs",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""});
  const [jobForm,setJobForm]=useState({job_number:"",sales_order:"",approved_design_revision:"",division:"",department:"",planned_start:"",planned_completion:"",requirements:"",notes:""});
  const [timerForm,setTimerForm]=useState({production_stage:"",work_description:""});
  const [materials,setMaterials]=useState([]);
+ const [inventoryMaterials,setInventoryMaterials]=useState([]);
+ const [jobIssues,setJobIssues]=useState([]);
  const [costing,setCosting]=useState(null);
  const [costForm,setCostForm]=useState({record_type:"estimate",cost_type:"material",description:"",amount:"",source_reference:"",revision:1});
  const [machineRates,setMachineRates]=useState([]);
@@ -67,12 +69,16 @@ export default function ProductionWorkspace({user,options,onError}) {
   }catch(err){onError(err.message);}finally{setSaving(false);}
  }
  async function openJob(job){
-  setMaterials([]);setCosting(null);
-  const [materialResult,costResult]=await Promise.allSettled([
-   api.get(`/job-cards/${job.id}/materials/`),api.get(`/job-cards/${job.id}/costing/`)
+  setMaterials([]);setCosting(null);setInventoryMaterials([]);setJobIssues([]);
+  const [materialResult,costResult,inventoryResult,issueResult]=await Promise.allSettled([
+   api.get(`/job-cards/${job.id}/materials/`),api.get(`/job-cards/${job.id}/costing/`),
+   api.get(`/inventory/materials/?division=${job.division}`),
+   api.get(`/inventory/stock-movements/?job_card=${job.id}&movement_type=job_issue`)
   ]);
   if(materialResult.status==="fulfilled")setMaterials(rows(materialResult.value));
   else onError(materialResult.reason.message);
+  setInventoryMaterials(inventoryResult.status==="fulfilled"?rows(inventoryResult.value).filter(x=>x.is_active):[]);
+  setJobIssues(issueResult.status==="fulfilled"?rows(issueResult.value):[]);
   if(costResult.status==="fulfilled"&&costResult.value?.material){
    setCosting(costResult.value);
    setCostForm(v=>({...v,revision:costResult.value.estimate_revision||1}));
@@ -116,8 +122,8 @@ export default function ProductionWorkspace({user,options,onError}) {
  async function addMaterial(e){
   e.preventDefault();
   try{
-   await api.post(`/job-cards/${selected.id}/materials/`,{...materialForm,line_number:Number(materialForm.line_number),planned_quantity:materialForm.planned_quantity,estimated_area_sq_ft:materialForm.estimated_area_sq_ft||null});
-   setMaterialForm(v=>({...v,line_number:String(Number(v.line_number)+1),material_name:"",brand:"",specification:"",colour_or_variant:"",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""}));
+   await api.post(`/job-cards/${selected.id}/materials/`,{...materialForm,line_number:Number(materialForm.line_number),inventory_material:materialForm.inventory_material||null,source_issue:materialForm.source_issue||null,planned_quantity:materialForm.planned_quantity,estimated_area_sq_ft:materialForm.estimated_area_sq_ft||null});
+   setMaterialForm(v=>({...v,line_number:String(Number(v.line_number)+1),material_name:"",brand:"",specification:"",colour_or_variant:"",inventory_material:"",source_issue:"",planned_quantity:"",estimated_area_sq_ft:"",layout_notes:"",notes:""}));
    setMaterials(rows(await api.get(`/job-cards/${selected.id}/materials/`)));
   }catch(e){onError(e.message);}
  }
@@ -221,7 +227,7 @@ export default function ProductionWorkspace({user,options,onError}) {
    </div>)}</div>
    <div className="panel-head"><div><h3>Materials used</h3><p className="muted">Capture material plan, actual sheet usage, measured area and nesting notes. Stock issues, reusable offcuts and wastage remain traceable in the inventory ledger.</p></div></div>
    <div className="table-scroll"><table><thead><tr><th>Material / brand</th><th>Thickness / variant</th><th>Planned qty / area</th><th>Actual qty</th><th>Sheets</th><th>Actual area (sq ft)</th><th>Layout</th><th>Notes</th><th></th></tr></thead><tbody>{materials.map(m=><tr key={m.id}><td>{m.material_name}<small className="muted block">{m.brand||"Brand not set"}</small></td><td>{m.specification||"—"} · {m.colour_or_variant||"—"}</td><td>{m.planned_quantity} {m.unit}<small className="muted block">{m.estimated_area_sq_ft?m.estimated_area_sq_ft+" sq ft planned":"Area not entered"}</small></td><td>{m.actual_quantity??"—"}</td><td>{m.sheets_used??"—"}</td><td>{m.actual_area_sq_ft??"—"}</td><td>{m.layout_notes||"—"}</td><td>{m.notes}</td><td>{(canManageProduction||canWorkOnJob(selected))&&<button className="secondary" onClick={()=>updateUsage(m)}>Update usage</button>}</td></tr>)}</tbody></table></div>
-   {(user.is_founder||(user.permissions||[]).includes("production.stage.manage"))&&<form className="form-grid" onSubmit={addMaterial}><label>Material<input required value={materialForm.material_name} onChange={e=>setMaterialForm({...materialForm,material_name:e.target.value})}/></label><label>Brand<input value={materialForm.brand} onChange={e=>setMaterialForm({...materialForm,brand:e.target.value})}/></label><label>Thickness / specification<input value={materialForm.specification} onChange={e=>setMaterialForm({...materialForm,specification:e.target.value})}/></label><label>Colour / variant<input value={materialForm.colour_or_variant} onChange={e=>setMaterialForm({...materialForm,colour_or_variant:e.target.value})}/></label><label>Unit<input required value={materialForm.unit} onChange={e=>setMaterialForm({...materialForm,unit:e.target.value})}/></label><label>Planned quantity<input required type="number" min="0.001" step="0.001" value={materialForm.planned_quantity} onChange={e=>setMaterialForm({...materialForm,planned_quantity:e.target.value})}/></label><label>Estimated area (sq ft)<input type="number" min="0" step="0.0001" value={materialForm.estimated_area_sq_ft} onChange={e=>setMaterialForm({...materialForm,estimated_area_sq_ft:e.target.value})}/></label><label>Layout / nesting notes<input value={materialForm.layout_notes} onChange={e=>setMaterialForm({...materialForm,layout_notes:e.target.value})}/></label><label>Notes<input value={materialForm.notes} onChange={e=>setMaterialForm({...materialForm,notes:e.target.value})}/></label><button className="primary">Add material line</button></form>}
+   {(user.is_founder||(user.permissions||[]).includes("production.stage.manage"))&&<form className="form-grid" onSubmit={addMaterial}><label>Material<input required value={materialForm.material_name} onChange={e=>setMaterialForm({...materialForm,material_name:e.target.value})}/></label><label>Brand<input value={materialForm.brand} onChange={e=>setMaterialForm({...materialForm,brand:e.target.value})}/></label><label>Thickness / specification<input value={materialForm.specification} onChange={e=>setMaterialForm({...materialForm,specification:e.target.value})}/></label><label>Colour / variant<input value={materialForm.colour_or_variant} onChange={e=>setMaterialForm({...materialForm,colour_or_variant:e.target.value})}/></label><label>Inventory material (optional)<select value={materialForm.inventory_material} onChange={e=>{const m=inventoryMaterials.find(x=>x.id===e.target.value);setMaterialForm(v=>({...v,inventory_material:e.target.value,source_issue:"",material_name:m?.name||v.material_name,brand:m?.brand||v.brand,specification:m?.thickness_specification||v.specification,colour_or_variant:m?.variant_colour||v.colour_or_variant,unit:m?.unit||v.unit}));}}><option value="">Not linked to inventory master</option>{inventoryMaterials.map(m=><option key={m.id} value={m.id}>{m.material_code} · {m.name} · {m.brand||"No brand"} · {m.thickness_specification||"No spec"}</option>)}</select></label><label>Exact job issue (optional)<select value={materialForm.source_issue} onChange={e=>setMaterialForm({...materialForm,source_issue:e.target.value})} disabled={!materialForm.inventory_material}><option value="">Not issued yet</option>{jobIssues.filter(x=>String(x.material)===String(materialForm.inventory_material)).map(x=><option key={x.id} value={x.id}>{x.movement_date} · {x.material_code} · {x.quantity} {x.direction} · {x.id.slice(0,8)}</option>)}</select></label><label>Unit<input required value={materialForm.unit} onChange={e=>setMaterialForm({...materialForm,unit:e.target.value})}/></label><label>Planned quantity<input required type="number" min="0.001" step="0.001" value={materialForm.planned_quantity} onChange={e=>setMaterialForm({...materialForm,planned_quantity:e.target.value})}/></label><label>Estimated area (sq ft)<input type="number" min="0" step="0.0001" value={materialForm.estimated_area_sq_ft} onChange={e=>setMaterialForm({...materialForm,estimated_area_sq_ft:e.target.value})}/></label><label>Layout / nesting notes<input value={materialForm.layout_notes} onChange={e=>setMaterialForm({...materialForm,layout_notes:e.target.value})}/></label><label>Notes<input value={materialForm.notes} onChange={e=>setMaterialForm({...materialForm,notes:e.target.value})}/></label><button className="primary">Add material line</button></form>}
    <div className="panel-head"><div><h3>Job costing</h3><p className="muted">Compare the latest estimate revision with actual material, machine, labour, consumables and explicit overhead allocations. Overhead is entered as a configured amount; no fixed percentage is assumed.</p></div><button type="button" className="secondary" onClick={loadCosting}>↻ Refresh costs</button></div>
    {costing&&<>
     <div className="grid-cards">
