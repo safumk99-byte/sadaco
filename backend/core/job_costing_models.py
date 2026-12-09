@@ -138,6 +138,7 @@ class JobCostEstimateManager(models.Manager.from_queryset(JobCostEstimateQuerySe
 class JobCostEstimate(UUIDModel):
     class CostType(models.TextChoices):
         MATERIAL = "material", "Material"
+        WASTAGE = "wastage", "Wastage"
         LABOUR = "labour", "Labour"
         MACHINE = "machine", "Other machine"
         LASER_CUTTING = "laser_cutting", "Laser cutting"
