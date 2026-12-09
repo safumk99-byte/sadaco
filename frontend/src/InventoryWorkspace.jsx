@@ -162,9 +162,24 @@ export default function InventoryWorkspace({ user, options, onError }) {
   }
 
   async function consumeOffcut(item) {
+    const jobNumber = window.prompt("Destination job number (leave blank for a stock-only issue):") || "";
+    const destinationJob = jobNumber.trim()
+      ? jobs.find(job => job.job_number?.toLowerCase() === jobNumber.trim().toLowerCase())
+      : null;
+    if (jobNumber.trim() && !destinationJob) {
+      onError(`Job ${jobNumber.trim()} was not found in your accessible jobs.`);
+      return;
+    }
+    if (destinationJob && destinationJob.division !== item.division) {
+      onError("The destination job must belong to the same division as the offcut.");
+      return;
+    }
     const reason = window.prompt(`Reason for issuing offcut ${item.offcut_code}?`) || "";
     try {
-      await api.post(`/inventory/offcuts/${item.id}/consume/`, { reason });
+      await api.post(`/inventory/offcuts/${item.id}/consume/`, {
+        reason,
+        job_card: destinationJob?.id || null
+      });
       await load();
     } catch (error) { onError(error.message); }
   }
