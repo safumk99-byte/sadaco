@@ -8,7 +8,7 @@ import mimetypes
 from pathlib import Path
 import uuid
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -51,6 +51,32 @@ STANDARD_PRODUCTION_STAGES = (
 def _require_production_permission(profile, code, division_id):
     if not has_permission(profile, code, division_id=division_id):
         raise PermissionDenied("Your active role does not grant this production action.")
+
+
+def _validate_material_issue_reconciliation(line, *, actual_quantity=None):
+    issue = line.source_issue
+    if issue is None:
+        return
+    wastage = StockMovement.objects.filter(
+        source_issue=issue,
+        movement_type=StockMovement.MovementType.WASTAGE,
+        reversal_of__isnull=True,
+        reversed_by__isnull=True,
+    ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+    offcuts = StockMovement.objects.filter(
+        source_issue=issue,
+        movement_type=StockMovement.MovementType.OFFCUT_RETURN,
+        reversal_of__isnull=True,
+        reversed_by__isnull=True,
+    ).aggregate(total=Sum("quantity"))["total"] or Decimal("0")
+    actual = actual_quantity if actual_quantity is not None else line.actual_quantity
+    if actual is not None and Decimal(str(actual)) + wastage + offcuts > issue.quantity:
+        raise APIValidationError({
+            "actual_quantity": (
+                "Actual consumed quantity plus recorded wastage and reusable offcut "
+                "returns cannot exceed the exact source JOB_ISSUE quantity."
+            )
+        })
 
 
 class JobCardViewSet(viewsets.ModelViewSet):
@@ -263,6 +289,10 @@ class JobCardViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Only an authorized production manager may add planned material lines.")
         serializer = JobCardMaterialLineSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        candidate = JobCardMaterialLine(
+            job_card=job, **serializer.validated_data
+        )
+        _validate_material_issue_reconciliation(candidate)
         try:
             line = serializer.save(job_card=job)
         except ValidationError as exc:
@@ -307,6 +337,12 @@ class JobCardViewSet(viewsets.ModelViewSet):
             line, data=request.data, partial=True
         )
         serializer.is_valid(raise_exception=True)
+        candidate = serializer.save(commit=False) if False else line
+        for field, value in serializer.validated_data.items():
+            setattr(candidate, field, value)
+        _validate_material_issue_reconciliation(
+            candidate, actual_quantity=candidate.actual_quantity
+        )
         try:
             line = serializer.save()
         except ValidationError as exc:
