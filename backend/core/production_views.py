@@ -54,9 +54,9 @@ def _require_production_permission(profile, code, division_id):
 
 
 def _validate_material_issue_reconciliation(line, *, actual_quantity=None):
-    issue = line.source_issue
-    if issue is None:
+    if not line.source_issue_id:
         return
+    issue = StockMovement.objects.select_for_update().get(pk=line.source_issue_id)
     wastage = StockMovement.objects.filter(
         source_issue=issue,
         movement_type=StockMovement.MovementType.WASTAGE,
