@@ -16,8 +16,9 @@ from .models import (
     SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure,
 )
 from .services import record_design_approval
-from .inventory_models import InventoryMaterial, OffcutRecord, StockMovement
-from .inventory_services import record_offcut_return
+from .job_costing_services import calculate_job_cost
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
+from .inventory_services import post_stock_movement, record_offcut_return, stock_balance
 
 
 class ProductionAPITests(TestCase):
@@ -860,6 +861,70 @@ class ProductionDataModelTests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="JobCostClosure", entity_id=closure.pk, action="job_cost_closed",
         ).exists())
+
+    def test_wastage_is_linked_to_issue_and_split_without_second_stock_or_cost_charge(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="WASTE-ACR-TEST",
+            name="Wastage acrylic", category="Acrylic", unit="sheet",
+        )
+        MaterialRate.objects.create(
+            material=material, rate_type="purchase", rate=Decimal("100.0000"),
+            effective_from=timezone.localdate(), created_by=self.manager,
+        )
+        post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("10"), unit_rate=Decimal("100"), actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("10"), job_card_id=self.job_card.pk, actor=self.manager,
+        )
+        before_wastage = stock_balance(material)
+        wastage = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.WASTAGE,
+            quantity=Decimal("2"), job_card_id=self.job_card.pk,
+            source_issue_id=issue.pk, actor=self.manager,
+        )
+        self.assertEqual(wastage.unit_rate, issue.unit_rate)
+        self.assertEqual(stock_balance(material), before_wastage)
+        self.assertEqual(stock_balance(material), Decimal("0"))
+        result = calculate_job_cost(self.job_card)
+        self.assertEqual(result["material_cost"], Decimal("800.0000"))
+        self.assertEqual(result["wastage_cost"], Decimal("200.0000"))
+        self.assertEqual(result["known_cost_subtotal"], Decimal("1000.0000"))
+
+    def test_offcut_return_uses_selected_issue_historical_rate_not_latest_rate(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="OFFCUT-RATE-TEST",
+            name="Offcut rate acrylic", category="Acrylic", unit="sheet",
+        )
+        MaterialRate.objects.create(
+            material=material, rate_type="purchase", rate=Decimal("125.0000"),
+            effective_from=timezone.localdate(), created_by=self.manager,
+        )
+        post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"), unit_rate=Decimal("125"), actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"), job_card_id=self.job_card.pk, actor=self.manager,
+        )
+        MaterialRate.objects.create(
+            material=material, rate_type="purchase", rate=Decimal("250.0000"),
+            effective_from=timezone.localdate() + timezone.timedelta(days=1),
+            created_by=self.manager,
+        )
+        offcut, receipt = record_offcut_return(
+            material_id=material.pk, offcut_code="OFFCUT-HISTORIC-RATE",
+            width_mm=Decimal("100"), height_mm=Decimal("100"),
+            usable_area_sq_mm=Decimal("9000"), quantity=Decimal("0.5"),
+            actor=self.manager, source_job_card_id=self.job_card.pk,
+            source_issue_id=issue.pk,
+        )
+        self.assertEqual(receipt.source_issue_id, issue.pk)
+        self.assertEqual(receipt.unit_rate, Decimal("125.0000"))
+        self.assertEqual(offcut.unit_rate_snapshot, Decimal("125.0000"))
 
     def test_offcut_reuse_can_be_attributed_to_destination_job_for_costing(self):
         job_response = ProductionAPITests.create_job_card(self, job_number="PRODUCTION-OFFCUT-REUSE")
