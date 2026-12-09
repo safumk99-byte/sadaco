@@ -208,6 +208,8 @@ class OffcutCreateSerializer(serializers.Serializer):
         if job and job.division_id != material.division_id:
             raise serializers.ValidationError({"source_job_card": "Source job must belong to the material division."})
         source = attrs.get("source_issue")
+        if source and not job:
+            raise serializers.ValidationError({"source_job_card": "A source job is required when selecting a source issue."})
         if job and not source:
             raise serializers.ValidationError({"source_issue": "Select the exact JOB_ISSUE that produced this offcut."})
         if source and (source.material_id != material.pk or source.division_id != material.division_id or (job and source.job_card_id != job.pk)):
