@@ -16,6 +16,7 @@ from .inventory_serializers import (
     InventoryMaterialSerializer,
     MaterialRateSerializer,
     OffcutCreateSerializer,
+    OffcutConsumeSerializer,
     OffcutRecordSerializer,
     StockMovementCreateSerializer,
     StockMovementReadSerializer,
@@ -373,11 +374,15 @@ class OffcutRecordViewSet(viewsets.ReadOnlyModelViewSet):
         offcut = self.get_object()
         if not has_permission(profile, "inventory.offcut.manage", division_id=offcut.division_id):
             raise PermissionDenied("Offcut management permission is required for this division.")
+        serializer = OffcutConsumeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
         try:
             movement = consume_offcut(
                 offcut_id=offcut.pk,
                 actor=profile,
-                reason=str(request.data.get("reason", "")).strip(),
+                job_card_id=data["job_card"].pk if data.get("job_card") else None,
+                reason=data.get("reason", "").strip(),
             )
         except DjangoValidationError as exc:
             _api_validation_error(exc)
