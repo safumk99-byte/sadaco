@@ -1108,11 +1108,15 @@ class ProductionDataModelTests(TestCase):
         )
         costing = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
         self.assertEqual(costing.status_code, 200, costing.data)
-        self.assertFalse(costing.data["complete"])
+        self.assertEqual(costing.data["cost_status"], "incomplete")
         self.assertEqual(
-            costing.data["incomplete_material_reconciliation"][0]["status"],
+            costing.data["material_reconciliation"][0]["status"],
             "awaiting_issue",
         )
+        self.assertTrue(any(
+            "material lines" in reason.lower()
+            for reason in costing.data["incomplete_reasons"]
+        ))
 
         closed = self.client.post(
             f"/api/job-cards/{self.job_card.pk}/costing/",
