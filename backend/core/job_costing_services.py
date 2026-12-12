@@ -77,6 +77,16 @@ def calculate_job_cost(job):
     for line in job.material_lines.select_related("source_issue").all():
         issue = line.source_issue if line.source_issue_id else None
         if issue is None:
+            material_reconciliation.append({
+                "material_line_id": str(line.pk),
+                "source_issue_id": None,
+                "status": "awaiting_issue",
+                "issued_quantity": None,
+                "actual_quantity": line.actual_quantity,
+                "wastage_quantity": Decimal("0"),
+                "reusable_offcut_quantity": Decimal("0"),
+                "unallocated_quantity": None,
+            })
             continue
         wastage_qty = StockMovement.objects.filter(
             source_issue=issue, movement_type=StockMovement.MovementType.WASTAGE,
