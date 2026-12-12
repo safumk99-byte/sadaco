@@ -240,7 +240,7 @@ export default function ProductionWorkspace({user,options,onError}) {
      {["material","wastage","labour","laser_cutting","laser_engraving","cnc","machine","consumables","finishing","overhead","packing","delivery","installation","other"].map(k=><tr key={k}><td>{k.replaceAll("_"," ").replace(/\\b\\w/g,ch=>ch.toUpperCase())}</td><td>{costing.estimated_cost_by_type?.[k]!==undefined?`₹${costing.estimated_cost_by_type[k]}`:"—"}</td><td>{costing.actual_cost_by_type?.[k]!==undefined?`₹${costing.actual_cost_by_type[k]}`:"—"}</td><td>{costing.cost_variance_by_type?.[k]!==undefined?`₹${costing.cost_variance_by_type[k]}`:"—"}</td></tr>)}
     </tbody></table></div>
     <div className="panel-head"><div><h3>Physical usage — Estimate vs actual</h3><p className="muted">Quantities and rates are compared from the planned estimate and recorded stock, machine and work-time entries.</p></div></div>
-    <div className="table-scroll"><table><thead><tr><th>Dimension</th><th>Planned</th><th>Actual</th><th>Actual rate</th></tr></thead><tbody>
+    <div className="table-scroll"><table><thead><tr><th>Dimension</th><th>Planned</th><th>Actual</th><th>Planned rate</th><th>Actual rate</th></tr></thead><tbody>
      {[
       ["Material quantity","material","planned_quantity","actual_quantity","planned_unit"],
       ["Material area (sq ft)","material","planned_area_sq_ft","actual_area_sq_ft",""],
@@ -250,7 +250,7 @@ export default function ProductionWorkspace({user,options,onError}) {
       ["Labour (hours)","labour","planned_hours","actual_hours",""],
       ["Unusable wastage quantity","wastage","planned_quantity","actual_unusable_waste_quantity",""],
       ["Reusable offcut quantity","wastage","","actual_reusable_offcut_quantity",""]
-     ].map(([label,category,planned,actual,unit])=>{const d=costing.dimension_comparison?.[category]||{};const p=d[planned];const a=d[actual];return <tr key={label}><td>{label}</td><td>{!planned||p==null?"—":String(p)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{a==null?"—":String(a)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{d.actual_rate==null?"—": "₹"+d.actual_rate}</td></tr>;})}
+     ].map(([label,category,planned,actual,unit])=>{const d=costing.dimension_comparison?.[category]||{};const p=d[planned];const a=d[actual];return <tr key={label}><td>{label}</td><td>{!planned||p==null?"—":String(p)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{a==null?"—":String(a)+(unit&&d[unit]?" "+d[unit]:"")}</td><td>{d.planned_rate==null?"—":"₹"+d.planned_rate}</td><td>{d.actual_rate==null?"—":"₹"+d.actual_rate}</td></tr>;})}
     </tbody></table></div>
     <div className="revision-row"><span>Material: ₹{costing.material.cost} · {costing.material.movement_count} movements · Missing rates: {costing.material.missing_rate_count}</span><span>Wastage: ₹{costing.wastage?.cost??"0.0000"} · {costing.wastage?.movement_count??0} movements</span></div>
     <div className="revision-row"><span>Machine: ₹{costing.machine.cost} · {costing.machine.operation_count} operations</span><span>Reusable offcuts are tracked through material movements and are not counted as a second wastage charge.</span></div>
