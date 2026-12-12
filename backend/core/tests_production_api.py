@@ -1100,6 +1100,29 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(dimensions["wastage"]["planned_layout_notes"], ["Nesting allowance"])
         self.assertEqual(Decimal(dimensions["wastage"]["actual_unusable_waste_quantity"]), Decimal("0"))
 
+    def test_job_cost_closure_requires_every_material_line_to_have_a_stock_issue(self):
+        JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            unit="sheet", planned_quantity=Decimal("2.000"),
+            actual_quantity=Decimal("1.500"),
+        )
+        costing = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(costing.status_code, 200, costing.data)
+        self.assertFalse(costing.data["complete"])
+        self.assertEqual(
+            costing.data["incomplete_material_reconciliation"][0]["status"],
+            "awaiting_issue",
+        )
+
+        closed = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "close", "notes": "Attempt without stock issue"},
+            format="json",
+        )
+        self.assertEqual(closed.status_code, 400, closed.data)
+        self.assertIn("material_reconciliation", closed.data)
+        self.assertFalse(JobCostClosure.objects.filter(job_card=self.job_card).exists())
+
     def test_section_40_material_actuals_are_not_reported_from_partial_lines(self):
         JobCardMaterialLine.objects.create(
             job_card=self.job_card, line_number=1, material_name="Acrylic",
