@@ -132,12 +132,33 @@ def calculate_job_cost(job):
     # declared basis; actuals come only from immutable stock/machine/time records.
     material_lines = list(job.material_lines.select_related("source_issue"))
     def estimate_sum(category, field):
-        return sum((getattr(row, field) or Decimal("0") for row in active_estimates if row.cost_type == category), Decimal("0")) if active_estimates else None
+        values = [getattr(row, field) for row in active_estimates
+                  if row.cost_type == category and getattr(row, field) is not None]
+        return sum(values, Decimal("0")) if values else None
+
+    def estimate_weighted_rate(category, basis_field):
+        rows = [row for row in active_estimates
+                if row.cost_type == category and row.planned_rate is not None
+                and getattr(row, basis_field) is not None and getattr(row, basis_field) > 0]
+        basis_total = sum((getattr(row, basis_field) for row in rows), Decimal("0"))
+        return (sum((row.planned_rate * getattr(row, basis_field) for row in rows), Decimal("0")) / basis_total) if basis_total else None
 
     actual_material_quantity = sum((row.actual_quantity or Decimal("0") for row in material_lines), Decimal("0"))
+    planned_material_quantity = sum((row.planned_quantity for row in material_lines), Decimal("0")) if material_lines else None
     actual_material_area = sum((row.actual_area_sq_ft or Decimal("0") for row in material_lines), Decimal("0"))
-    actual_material_cost = material_cost
-    actual_material_rate = (actual_material_cost / actual_material_quantity) if actual_material_quantity else None
+    planned_material_area_values = [row.estimated_area_sq_ft for row in material_lines if row.estimated_area_sq_ft is not None]
+    planned_material_area = sum(planned_material_area_values, Decimal("0")) if planned_material_area_values else None
+    linked_material_rates = [
+        (row.actual_quantity, row.source_issue.unit_rate)
+        for row in material_lines
+        if row.actual_quantity is not None and row.actual_quantity > 0
+        and row.source_issue_id and row.source_issue.unit_rate is not None
+    ]
+    actual_material_rate = None
+    if linked_material_rates and len(linked_material_rates) == sum(1 for row in material_lines if row.actual_quantity is not None and row.actual_quantity > 0):
+        rate_quantity = sum((quantity for quantity, _ in linked_material_rates), Decimal("0"))
+        if rate_quantity:
+            actual_material_rate = sum((quantity * rate for quantity, rate in linked_material_rates), Decimal("0")) / rate_quantity
     actual_laser_cutting_minutes = sum((row.duration_minutes or Decimal("0") for row in machine_rows if row.operation_type == MachineOperation.OperationType.LASER_CUTTING), Decimal("0"))
     actual_laser_engraving_minutes = sum((row.duration_minutes or Decimal("0") for row in machine_rows if row.operation_type == MachineOperation.OperationType.LASER_ENGRAVING), Decimal("0"))
     actual_cnc_area = sum((row.area_sq_ft or Decimal("0") for row in machine_rows if row.operation_type == MachineOperation.OperationType.CNC), Decimal("0"))
@@ -151,36 +172,36 @@ def calculate_job_cost(job):
     )), Decimal("0"))
     dimension_comparison = {
         "material": {
-            "planned_quantity": estimate_sum("material", "planned_quantity"),
+            "planned_quantity": planned_material_quantity,
             "planned_unit": next((row.planned_unit for row in active_estimates if row.cost_type == "material" and row.planned_unit), ""),
             "actual_quantity": actual_material_quantity if material_lines else None,
-            "planned_area_sq_ft": estimate_sum("material", "planned_area_sq_ft"),
+            "planned_area_sq_ft": planned_material_area,
             "actual_area_sq_ft": actual_material_area if material_lines else None,
-            "planned_rate": estimate_sum("material", "planned_rate"),
+            "planned_rate": estimate_weighted_rate("material", "planned_quantity"),
             "actual_rate": actual_material_rate,
         },
         "laser_cutting": {
             "planned_minutes": estimate_sum("laser_cutting", "planned_minutes"),
             "actual_minutes": actual_laser_cutting_minutes,
-            "planned_rate": estimate_sum("laser_cutting", "planned_rate"),
+            "planned_rate": estimate_weighted_rate("laser_cutting", "planned_minutes"),
             "actual_rate": (machine_cost_by_type["laser_cutting"] / actual_laser_cutting_minutes) if actual_laser_cutting_minutes else None,
         },
         "laser_engraving": {
             "planned_minutes": estimate_sum("laser_engraving", "planned_minutes"),
             "actual_minutes": actual_laser_engraving_minutes,
-            "planned_rate": estimate_sum("laser_engraving", "planned_rate"),
+            "planned_rate": estimate_weighted_rate("laser_engraving", "planned_minutes"),
             "actual_rate": (machine_cost_by_type["laser_engraving"] / actual_laser_engraving_minutes) if actual_laser_engraving_minutes else None,
         },
         "cnc": {
             "planned_area_sq_ft": estimate_sum("cnc", "planned_area_sq_ft"),
             "actual_area_sq_ft": actual_cnc_area,
-            "planned_rate": estimate_sum("cnc", "planned_rate"),
+            "planned_rate": estimate_weighted_rate("cnc", "planned_area_sq_ft"),
             "actual_rate": actual_cnc_rate,
         },
         "labour": {
             "planned_hours": estimate_sum("labour", "planned_hours"),
             "actual_hours": labour_hours,
-            "planned_rate": estimate_sum("labour", "planned_rate"),
+            "planned_rate": estimate_weighted_rate("labour", "planned_hours"),
             "actual_rate": actual_labour_rate,
             "planned_staff": [row.planned_staff.display_name for row in active_estimates if row.cost_type == "labour" and row.planned_staff_id],
             "actual_staff": sorted({row.staff.display_name for row in work_rows}),
