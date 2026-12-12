@@ -19,7 +19,7 @@ from .services import record_design_approval
 from .job_costing_services import calculate_job_cost
 from .machine_models import MachineRate, MachineOperation
 from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
-from .inventory_services import post_stock_movement, record_offcut_return, stock_balance
+from .inventory_services import post_stock_movement, record_offcut_return, reverse_stock_movement, stock_balance
 
 
 class ProductionAPITests(TestCase):
@@ -1211,6 +1211,66 @@ class ProductionDataModelTests(TestCase):
             closure.delete()
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="JobCostClosure", entity_id=closure.pk, action="job_cost_closed",
+        ).exists())
+
+    def test_job_issue_with_dependent_material_line_cannot_be_reversed(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="ISSUE-LINK-TEST",
+            name="Issue link acrylic", category="Acrylic", unit="sheet",
+        )
+        post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"), unit_rate=Decimal("100"), actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"), job_card_id=self.job_card.pk, actor=self.manager,
+        )
+        JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=1, material_name="Issue link acrylic",
+            unit="sheet", planned_quantity=Decimal("2"), actual_quantity=Decimal("2"),
+            source_issue=issue,
+        )
+        with self.assertRaises(ValidationError):
+            reverse_stock_movement(
+                movement_id=issue.pk, actor=self.manager,
+                reason="Attempt to reverse linked issue",
+            )
+        self.assertFalse(StockMovement.objects.filter(reversal_of=issue).exists())
+
+    def test_reversed_job_issue_cannot_receive_wastage_or_offcut_allocations(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="REVERSED-ISSUE-TEST",
+            name="Reversed issue acrylic", category="Acrylic", unit="sheet",
+        )
+        post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"), unit_rate=Decimal("100"), actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"), job_card_id=self.job_card.pk, actor=self.manager,
+        )
+        reverse_stock_movement(
+            movement_id=issue.pk, actor=self.manager, reason="Incorrect issue entry",
+        )
+        with self.assertRaises(ValidationError):
+            post_stock_movement(
+                material_id=material.pk, movement_type=StockMovement.MovementType.WASTAGE,
+                quantity=Decimal("0.5"), job_card_id=self.job_card.pk,
+                source_issue_id=issue.pk, actor=self.manager,
+            )
+        with self.assertRaises(ValidationError):
+            record_offcut_return(
+                material_id=material.pk, offcut_code="REVERSED-ISSUE-OFFCUT",
+                width_mm=Decimal("100"), height_mm=Decimal("100"),
+                usable_area_sq_mm=Decimal("9000"), quantity=Decimal("0.5"),
+                actor=self.manager, source_job_card_id=self.job_card.pk,
+                source_issue_id=issue.pk,
+            )
+        self.assertFalse(StockMovement.objects.filter(
+            source_issue=issue,
+            movement_type__in=(StockMovement.MovementType.WASTAGE, StockMovement.MovementType.OFFCUT_RETURN),
         ).exists())
 
     def test_wastage_is_linked_to_issue_and_split_without_second_stock_or_cost_charge(self):
