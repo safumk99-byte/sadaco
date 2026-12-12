@@ -143,9 +143,23 @@ def calculate_job_cost(job):
         basis_total = sum((getattr(row, basis_field) for row in rows), Decimal("0"))
         return (sum((row.planned_rate * getattr(row, basis_field) for row in rows), Decimal("0")) / basis_total) if basis_total else None
 
-    actual_material_quantity = sum((row.actual_quantity or Decimal("0") for row in material_lines), Decimal("0"))
+    # Never present a partial set of material lines as a job-wide actual.
+    # An unset line means the physical reconciliation has not been completed.
+    all_material_quantities_recorded = bool(material_lines) and all(
+        row.actual_quantity is not None for row in material_lines
+    )
+    actual_material_quantity = (
+        sum((row.actual_quantity for row in material_lines), Decimal("0"))
+        if all_material_quantities_recorded else None
+    )
     planned_material_quantity = sum((row.planned_quantity for row in material_lines), Decimal("0")) if material_lines else None
-    actual_material_area = sum((row.actual_area_sq_ft or Decimal("0") for row in material_lines), Decimal("0"))
+    all_material_areas_recorded = bool(material_lines) and all(
+        row.actual_area_sq_ft is not None for row in material_lines
+    )
+    actual_material_area = (
+        sum((row.actual_area_sq_ft for row in material_lines), Decimal("0"))
+        if all_material_areas_recorded else None
+    )
     planned_material_area_values = [row.estimated_area_sq_ft for row in material_lines if row.estimated_area_sq_ft is not None]
     planned_material_area = sum(planned_material_area_values, Decimal("0")) if planned_material_area_values else None
     linked_material_rates = [
@@ -155,7 +169,8 @@ def calculate_job_cost(job):
         and row.source_issue_id and row.source_issue.unit_rate is not None
     ]
     actual_material_rate = None
-    if linked_material_rates and len(linked_material_rates) == sum(1 for row in material_lines if row.actual_quantity is not None and row.actual_quantity > 0):
+    positive_actual_lines = [row for row in material_lines if row.actual_quantity is not None and row.actual_quantity > 0]
+    if all_material_quantities_recorded and positive_actual_lines and len(linked_material_rates) == len(positive_actual_lines):
         rate_quantity = sum((quantity for quantity, _ in linked_material_rates), Decimal("0"))
         if rate_quantity:
             actual_material_rate = sum((quantity * rate for quantity, rate in linked_material_rates), Decimal("0")) / rate_quantity
