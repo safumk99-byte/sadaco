@@ -1042,6 +1042,8 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         dimensions = response.data["dimension_comparison"]
         self.assertEqual(Decimal(dimensions["material"]["planned_quantity"]), Decimal("2.0000"))
+        self.assertEqual(dimensions["material"]["planned_unit"], "sheet")
+        self.assertEqual(Decimal(dimensions["material"]["planned_rate"]), Decimal("500.0000"))
         self.assertEqual(Decimal(dimensions["material"]["actual_quantity"]), Decimal("1.5000"))
         self.assertEqual(Decimal(dimensions["material"]["planned_area_sq_ft"]), Decimal("16.0000"))
         self.assertEqual(Decimal(dimensions["material"]["actual_area_sq_ft"]), Decimal("12.0000"))
