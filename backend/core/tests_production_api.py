@@ -1100,6 +1100,28 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(dimensions["wastage"]["planned_layout_notes"], ["Nesting allowance"])
         self.assertEqual(Decimal(dimensions["wastage"]["actual_unusable_waste_quantity"]), Decimal("0"))
 
+    def test_section_40_material_actuals_are_not_reported_from_partial_lines(self):
+        JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=1, material_name="Acrylic",
+            unit="sheet", planned_quantity=Decimal("2.000"),
+            actual_quantity=Decimal("1.000"),
+            estimated_area_sq_ft=Decimal("16.0000"),
+            actual_area_sq_ft=Decimal("8.0000"),
+        )
+        JobCardMaterialLine.objects.create(
+            job_card=self.job_card, line_number=2, material_name="Mirror",
+            unit="sheet", planned_quantity=Decimal("1.000"),
+            actual_quantity=None,
+            estimated_area_sq_ft=Decimal("8.0000"),
+            actual_area_sq_ft=None,
+        )
+        response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(response.status_code, 200, response.data)
+        material = response.data["dimension_comparison"]["material"]
+        self.assertIsNone(material["actual_quantity"])
+        self.assertIsNone(material["actual_area_sq_ft"])
+        self.assertIsNone(material["actual_rate"])
+
     def test_job_cost_estimate_history_is_immutable(self):
         estimate = JobCostEstimate.objects.create(
             job_card=self.job_card, cost_type="material",
