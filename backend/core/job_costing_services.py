@@ -173,7 +173,7 @@ def calculate_job_cost(job):
     dimension_comparison = {
         "material": {
             "planned_quantity": planned_material_quantity,
-            "planned_unit": next((row.planned_unit for row in active_estimates if row.cost_type == "material" and row.planned_unit), ""),
+            "planned_unit": next((row.unit for row in material_lines if row.unit), ""),
             "actual_quantity": actual_material_quantity if material_lines else None,
             "planned_area_sq_ft": planned_material_area,
             "actual_area_sq_ft": actual_material_area if material_lines else None,
