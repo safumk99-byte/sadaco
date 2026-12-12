@@ -20,7 +20,7 @@ from rest_framework.response import Response
 
 from .models import (
     AuditEvent, Division, QuotationItem, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate,
-    DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_membership,
+    DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_access, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
 from .qc_models import QCInspection
@@ -224,7 +224,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 if planned_staff_id:
                     from .models import StaffProfile
                     planned_staff = get_object_or_404(StaffProfile, pk=planned_staff_id)
-                    if not staff_has_division_membership(planned_staff.pk, job.division_id):
+                    if not staff_has_division_access(planned_staff.pk, job.division_id):
                         raise APIValidationError({"planned_staff": "Planned employee must belong to this job division."})
                 else:
                     planned_staff = None
