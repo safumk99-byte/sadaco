@@ -6,7 +6,7 @@ from django.db.models import DecimalField, F, Q, Sum, Value, When, Case
 from django.utils import timezone
 
 from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
-from .models import AuditEvent, JobCard, StaffProfile
+from .models import AuditEvent, JobCard, JobCardMaterialLine, StaffProfile
 
 
 INBOUND_TYPES = {
@@ -138,6 +138,8 @@ def post_stock_movement(
             or source_issue.movement_type != StockMovement.MovementType.JOB_ISSUE
             or source_issue.material_id != material.pk
             or source_issue.division_id != material.division_id
+            or source_issue.reversal_of_id is not None
+            or hasattr(source_issue, "reversed_by")
         ):
             raise ValidationError({"source_issue": "Select a valid JOB_ISSUE for this material and division."})
         if job and source_issue.job_card_id != job.pk:
@@ -291,6 +293,8 @@ def record_offcut_return(
             material=material,
             movement_type=StockMovement.MovementType.JOB_ISSUE,
             direction=StockMovement.Direction.OUT,
+            reversal_of__isnull=True,
+            reversed_by__isnull=True,
         ).first()
         if source_issue is None:
             raise ValidationError({"source_issue": "Selected source issue does not match this job and material."})
@@ -405,6 +409,24 @@ def reverse_stock_movement(*, movement_id, actor, reason):
     original = StockMovement.objects.select_for_update().get(pk=original.pk)
     if hasattr(original, "reversed_by"):
         raise ValidationError({"movement": "This movement has already been reversed."})
+    if original.movement_type == StockMovement.MovementType.JOB_ISSUE:
+        has_material_line = JobCardMaterialLine.objects.filter(source_issue=original).exists()
+        has_active_allocations = StockMovement.objects.filter(
+            source_issue=original,
+            movement_type__in=(
+                StockMovement.MovementType.WASTAGE,
+                StockMovement.MovementType.OFFCUT_RETURN,
+            ),
+            reversal_of__isnull=True,
+            reversed_by__isnull=True,
+        ).exists()
+        if has_material_line or has_active_allocations:
+            raise ValidationError({
+                "movement": (
+                    "A job issue linked to a job material line, wastage record or reusable offcut "
+                    "cannot be reversed. Reverse or reconcile its dependent records first."
+                )
+            })
     reverse_direction = (
         StockMovement.Direction.OUT if original.direction == StockMovement.Direction.IN
         else StockMovement.Direction.IN
