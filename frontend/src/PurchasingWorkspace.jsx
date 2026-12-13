@@ -108,8 +108,17 @@ export default function PurchasingWorkspace({ user, options, onError }) {
     catch (error) { onError(error.message); }
   }
 
+  function draftReorderRequest(material) {
+    const divisionId = material.division;
+    const supplierId = availableSuppliers.find(x => x.division === divisionId)?.id || "";
+    const shortage = Math.max(0, Number(material.minimum_stock || 0) - Number(material.current_stock || 0));
+    setRequestForm({ division: divisionId, supplier: supplierId, request_number: "", required_by: "", notes: "Created from the low-stock reorder list.", lines: [{ material: material.id, quantity: String(shortage), estimated_unit_rate: "", notes: "Exact shortage to configured minimum stock; no safety buffer added." }] });
+    setTab("requests"); setShowForm(true);
+  }
+  const lowStockMaterials = activeMaterials.filter(x => x.minimum_stock != null && Number(x.current_stock || 0) <= Number(x.minimum_stock));
+
   const tabs = [
-    ["suppliers", "Suppliers"], ["requests", "Purchase requests"], ["orders", "Purchase orders"],
+    ["reorder", "Low-stock reorder"], ["suppliers", "Suppliers"], ["requests", "Purchase requests"], ["orders", "Purchase orders"],
     ["invoices", "Supplier invoices"], ["receipts", "Goods receipts"], ["payments", "Payments"]
   ];
   const canCreate = tab === "suppliers" ? can("purchasing.supplier.manage")
@@ -126,6 +135,11 @@ export default function PurchasingWorkspace({ user, options, onError }) {
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
     <div className="workspace-tabs">{tabs.map(([id, label]) => <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => { setTab(id); setShowForm(false); setOrderRequest(null); }}>{label}</button>)}</div>
+
+    {tab === "reorder" && <div className="panel table-panel">
+      <div className="panel-head"><div><h3>Low-stock materials</h3><p className="muted">Suggested quantity is the exact shortage to minimum stock. No buffer or unconfigured rate is assumed.</p></div></div>
+      <Table headers={["Material","Division","Current stock","Minimum stock","Suggested quantity","Action"]} data={lowStockMaterials} empty="No materials are at or below minimum stock."><>{lowStockMaterials.map(x => { const shortage = Math.max(0, Number(x.minimum_stock || 0) - Number(x.current_stock || 0)); return <tr key={x.id}><td><strong>{x.material_code}</strong><small className="muted block">{x.name}</small></td><td>{options.divisions?.find(d => d.id === x.division)?.name || "—"}</td><td>{qty(x.current_stock)} {x.unit}</td><td>{qty(x.minimum_stock)} {x.unit}</td><td>{qty(shortage)} {x.unit}</td><td>{can("purchasing.request.create") && shortage > 0 ? <button className="primary" onClick={() => draftReorderRequest(x)}>Create draft request</button> : "—"}</td></tr>; })}</></Table>
+    </div>}
 
     {showForm && tab === "suppliers" && <form className="panel create-form" onSubmit={e => submitForm(e, "/purchasing/suppliers/", supplierForm, blankSupplier)}>
       <div className="panel-head"><div><h3>New supplier</h3><p className="muted">Supplier records are division-specific and retained for transaction history.</p></div></div>
