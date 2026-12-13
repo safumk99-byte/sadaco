@@ -203,11 +203,16 @@ class PurchasingWorkflowTests(TestCase):
         self.assertEqual(request.lines.get().quantity, Decimal("2.000"))
 
     def test_immutable_purchasing_records_reject_bulk_create(self):
+        request = self.create_request()
         with self.assertRaisesMessage(ValidationError, "created through the validated workflow service"):
-            Supplier.objects.bulk_create([
-                Supplier(division=self.division, supplier_code="SUP-BULK", name="Bulk Supplier")
+            PurchaseOrder.objects.bulk_create([
+                PurchaseOrder(
+                    division=self.division, purchase_request=request,
+                    supplier=self.supplier, purchase_order_number="PO-BULK",
+                    created_by=self.staff,
+                )
             ])
-        self.assertFalse(Supplier.objects.filter(supplier_code="SUP-BULK").exists())
+        self.assertFalse(PurchaseOrder.objects.filter(purchase_order_number="PO-BULK").exists())
 
     def test_submitted_purchase_request_lines_reject_queryset_mutation(self):
         request = self.create_request()
