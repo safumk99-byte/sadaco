@@ -244,7 +244,7 @@ class StocktakeRecordSerializer(serializers.ModelSerializer):
             "adjustment_movement", "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "division", "division_name", "variance", "status", "counted_by",
+            "id", "division", "division_name", "book_quantity", "variance", "status", "counted_by",
             "counted_by_name", "approved_by", "approved_by_name", "adjustment_movement",
             "created_at", "updated_at",
         ]
