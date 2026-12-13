@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from .inventory_models import InventoryMaterial, StockMovement
 from .models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
-from .purchasing_models import Supplier, PurchaseRequest, PurchaseOrder, SupplierInvoice, GoodsReceiptNote, SupplierPayment
+from .purchasing_models import Supplier, PurchaseRequest, PurchaseRequestLine, PurchaseOrder, SupplierInvoice, GoodsReceiptNote, SupplierPayment
 from .purchasing_services import (
     create_purchase_request, submit_purchase_request, decide_purchase_request,
     convert_purchase_request_to_order, create_supplier_invoice,
@@ -188,6 +188,26 @@ class PurchasingWorkflowTests(TestCase):
         submit_purchase_request(request_id=over.pk, actor=self.staff)
         with self.assertRaises(ValidationError):
             decide_purchase_request(request_id=over.pk, actor=self.staff, approve=True)
+
+    def test_purchase_request_line_bulk_create_cannot_bypass_validation(self):
+        request = self.create_request()
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        with self.assertRaisesMessage(ValidationError, "must be created through the validated draft workflow"):
+            PurchaseRequestLine.objects.bulk_create([
+                PurchaseRequestLine(
+                    purchase_request=request, material=self.material,
+                    quantity=Decimal("99"), estimated_unit_rate=Decimal("1"),
+                )
+            ])
+        self.assertEqual(request.lines.count(), 1)
+        self.assertEqual(request.lines.get().quantity, Decimal("2.000"))
+
+    def test_immutable_purchasing_records_reject_bulk_create(self):
+        with self.assertRaisesMessage(ValidationError, "created through the validated workflow service"):
+            Supplier.objects.bulk_create([
+                Supplier(division=self.division, supplier_code="SUP-BULK", name="Bulk Supplier")
+            ])
+        self.assertFalse(Supplier.objects.filter(supplier_code="SUP-BULK").exists())
 
     def test_submitted_purchase_request_lines_reject_queryset_mutation(self):
         request = self.create_request()
