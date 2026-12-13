@@ -68,8 +68,19 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
         queryset = InventoryMaterial.objects.select_related("division").annotate(
             ledger_balance=Coalesce(
                 Sum(Case(
-                    When(stock_movements__direction=StockMovement.Direction.IN, then=F("stock_movements__quantity")),
-                    default=-F("stock_movements__quantity"),
+                    When(
+                        Q(stock_movements__direction=StockMovement.Direction.IN)
+                        & ~Q(stock_movements__movement_type=StockMovement.MovementType.WASTAGE)
+                        & ~Q(stock_movements__reversal_of__movement_type=StockMovement.MovementType.WASTAGE),
+                        then=F("stock_movements__quantity"),
+                    ),
+                    When(
+                        Q(stock_movements__direction=StockMovement.Direction.OUT)
+                        & ~Q(stock_movements__movement_type=StockMovement.MovementType.WASTAGE)
+                        & ~Q(stock_movements__reversal_of__movement_type=StockMovement.MovementType.WASTAGE),
+                        then=-F("stock_movements__quantity"),
+                    ),
+                    default=Value(Decimal("0")),
                     output_field=DecimalField(max_digits=18, decimal_places=3),
                 )),
                 Value(Decimal("0")),
@@ -94,7 +105,13 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
                 output_field=DecimalField(max_digits=24, decimal_places=4),
             ),
             has_unpriced_movements=Exists(
-                StockMovement.objects.filter(material_id=OuterRef("pk"), unit_rate__isnull=True, reversal_of__isnull=True, reversed_by__isnull=True)
+                StockMovement.objects.filter(
+                    material_id=OuterRef("pk"),
+                    unit_rate__isnull=True,
+                    reversal_of__isnull=True,
+                    reversed_by__isnull=True,
+                ).exclude(movement_type=StockMovement.MovementType.WASTAGE)
+                 .exclude(reversal_of__movement_type=StockMovement.MovementType.WASTAGE)
             ),
             effective_purchase_rate=Subquery(
                 MaterialRate.objects.filter(
