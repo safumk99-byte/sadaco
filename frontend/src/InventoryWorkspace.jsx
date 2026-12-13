@@ -19,6 +19,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
   const [movements, setMovements] = useState([]);
   const [rates, setRates] = useState([]);
   const [offcuts, setOffcuts] = useState([]);
+  const [stocktakes, setStocktakes] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -41,6 +42,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
     material: "", rate_type: "purchase", rate: "", effective_from: today(),
     source_reference: "", notes: ""
   });
+  const [stocktakeForm, setStocktakeForm] = useState({ material: "", counted_on: today(), counted_quantity: "", reason: "" });
   const [offcutForm, setOffcutForm] = useState({
     material: "", offcut_code: "", width_mm: "", height_mm: "",
     usable_area_sq_mm: "", quantity: "1", source_job_card: "", source_issue: "",
@@ -50,12 +52,13 @@ export default function InventoryWorkspace({ user, options, onError }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [m, s, r, o, j] = await Promise.allSettled([
+      const [m, s, r, o, j, st] = await Promise.allSettled([
         api.get("/inventory/materials/"),
         api.get("/inventory/stock-movements/"),
         api.get("/inventory/rates/"),
         api.get("/inventory/offcuts/"),
-        api.get("/job-cards/")
+        api.get("/job-cards/"),
+        api.get("/inventory/stocktakes/")
       ]);
       if (m.status !== "fulfilled") throw m.reason;
       setMaterials(rows(m.value));
@@ -63,6 +66,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
       setRates(r.status === "fulfilled" ? rows(r.value) : []);
       setOffcuts(o.status === "fulfilled" ? rows(o.value) : []);
       setJobs(j.status === "fulfilled" ? rows(j.value) : []);
+      setStocktakes(st.status === "fulfilled" ? rows(st.value) : []);
     } catch (error) {
       onError(error.message);
     } finally {
@@ -134,7 +138,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
     finally { setSaving(false); }
   }
 
-  async function createOffcut(event) {
+  async function createStocktake(event) {\n    event.preventDefault(); setSaving(true); onError("");\n    try { await api.post("/inventory/stocktakes/", stocktakeForm); setShowForm(false); setStocktakeForm({ material: "", counted_on: today(), counted_quantity: "", reason: "" }); await load(); }\n    catch (error) { onError(error.message); } finally { setSaving(false); }\n  }\n\n  async function approveStocktake(item) {\n    if (!window.confirm(`Approve physical count for ${item.material_code}? Variance ${qty(item.variance)} will be posted to the stock ledger.`)) return;\n    try { await api.post(`/inventory/stocktakes/${item.id}/approve/`, {}); await load(); } catch (error) { onError(error.message); }\n  }\n\n  async function createOffcut(event) {
     event.preventDefault(); setSaving(true); onError("");
     try {
       await api.post("/inventory/offcuts/", { ...offcutForm, source_job_card: offcutForm.source_job_card || null, source_issue: offcutForm.source_issue || null });
@@ -191,7 +195,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
     setShowForm(true);
     if (tab === "movements") setMovementForm(v => ({ ...v, material: materials[0]?.id || "" }));
     if (tab === "rates") setRateForm(v => ({ ...v, material: materials[0]?.id || "" }));
-    if (tab === "offcuts") setOffcutForm(v => ({ ...v, material: materials[0]?.id || "" }));
+    if (tab === "offcuts") setOffcutForm(v => ({ ...v, material: materials[0]?.id || "" }));\n    if (tab === "stocktakes") setStocktakeForm(v => ({ ...v, material: materials[0]?.id || "" }));
     if (tab === "materials") setMaterialForm(v => ({ ...v, division: options.divisions?.[0]?.id || "" }));
   }
 
@@ -199,21 +203,32 @@ export default function InventoryWorkspace({ user, options, onError }) {
     ["materials", "Material master"],
     ["movements", "Stock ledger"],
     ["rates", "Material rates"],
-    ["offcuts", "Reusable offcuts"]
+    ["offcuts", "Reusable offcuts"],\n    ["stocktakes", "Physical stocktake"]
   ];
   const formAllowed = tab === "materials" ? canMaterialManage
     : tab === "movements" ? canStockPost
-    : tab === "rates" ? canRateManage : canOffcutManage;
+    : tab === "rates" ? canRateManage : tab === "offcuts" ? canOffcutManage : canStockPost;
 
   return <div className="operations-workspace">
     <div className="toolbar">
       <div className="search-wrap"><span>⌕</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search materials by code, name, brand or specification" /></div>
-      {formAllowed && <button className="primary" onClick={() => showForm ? setShowForm(false) : openForm()}>{showForm ? "Close form" : tab === "materials" ? "＋ Add material" : tab === "movements" ? "＋ Post stock movement" : tab === "rates" ? "＋ Add rate" : "＋ Register offcut"}</button>}
+      {formAllowed && <button className="primary" onClick={() => showForm ? setShowForm(false) : openForm()}>{showForm ? "Close form" : tab === "materials" ? "＋ Add material" : tab === "movements" ? "＋ Post stock movement" : tab === "rates" ? "＋ Add rate" : tab === "offcuts" ? "＋ Register offcut" : "＋ Record physical count"}</button>}
       {user.is_founder && <><select aria-label="Catalogue division" value={seedDivision} onChange={e => setSeedDivision(e.target.value)}><option value="">Select division</option>{(options.divisions || []).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button className="secondary" onClick={seedStandardCatalog} disabled={saving || !seedDivision}>Load SADACO catalogue</button></>}
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
     {notice && <div className="panel"><p>{notice}</p></div>}
     <div className="workspace-tabs">{tabs.map(([id, label]) => <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => { setTab(id); setShowForm(false); setSearch(""); }}>{label}</button>)}</div>
+
+    {showForm && tab === "stocktakes" && <form className="panel create-form" onSubmit={createStocktake}>
+      <div className="panel-head"><div><h3>Record physical stock count</h3><p className="muted">The system captures book stock at count time. Approval posts only the verified variance.</p></div></div>
+      <div className="form-grid">
+        <label>Material<select required value={stocktakeForm.material} onChange={e => setStocktakeForm({ ...stocktakeForm, material: e.target.value })}><option value="">Select material</option>{materials.filter(m => m.is_active).map(m => <option key={m.id} value={m.id}>{m.material_code} — {m.name}</option>)}</select></label>
+        <Field label="Count date" type="date" required value={stocktakeForm.counted_on} onChange={v => setStocktakeForm({ ...stocktakeForm, counted_on: v })} />
+        <Field label="Physically counted quantity" type="number" required value={stocktakeForm.counted_quantity} onChange={v => setStocktakeForm({ ...stocktakeForm, counted_quantity: v })} />
+      </div>
+      <label>Count notes / variance reason<textarea required value={stocktakeForm.reason} onChange={e => setStocktakeForm({ ...stocktakeForm, reason: e.target.value })} /></label>
+      <div className="form-actions"><button type="button" className="secondary" onClick={() => setShowForm(false)}>Cancel</button><button className="primary" disabled={saving}>{saving ? "Saving…" : "Save count for approval"}</button></div>
+    </form>}
 
     {showForm && tab === "materials" && <form className="panel create-form" onSubmit={createMaterial}>
       <div className="panel-head"><div><h3>New inventory material</h3><p className="muted">Stock quantities are ledger-derived. Initial quantities must be posted as an opening movement.</p></div></div>
@@ -284,6 +299,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
 
     <div className="panel table-panel">
       <div className="panel-head"><div><h3>{tabs.find(item => item[0] === tab)?.[1]}</h3><p className="muted">{loading ? "Loading records…" : "Division-scoped live inventory data"}</p></div><span className="refresh-label">{loading ? "Loading…" : "Live API data"}</span></div>
+      {tab === "stocktakes" && <div className="table-scroll"><table><thead><tr><th>Count date</th><th>Material</th><th>Book stock</th><th>Physical count</th><th>Variance</th><th>Reason</th><th>Status</th><th>Counted by</th><th>Action</th></tr></thead><tbody>{stocktakes.map(item => <tr key={item.id}><td>{item.counted_on}</td><td><strong>{item.material_code}</strong><small className="muted block">{item.material_name}</small></td><td>{qty(item.book_quantity)}</td><td>{qty(item.counted_quantity)}</td><td><strong>{qty(item.variance)}</strong></td><td>{item.reason}</td><td><span className={`status status-${item.status === "approved" ? "completed" : "pending"}`}>{item.status}</span></td><td>{item.counted_by_name}</td><td>{canStockPost && item.status === "draft" && <button className="secondary" onClick={() => approveStocktake(item)}>Approve & post variance</button>}</td></tr>)}</tbody></table>{!stocktakes.length && <div className="empty">No physical stock counts recorded.</div>}</div>}
       {tab === "materials" && <div className="table-scroll"><table><thead><tr><th>Material</th><th>Category / brand</th><th>Specification</th><th>Stock</th><th>Minimum</th><th>Purchase rate</th><th>Retail rate</th><th>Sheet size / area</th><th>Valuation</th><th>Location</th></tr></thead><tbody>{visibleMaterials.map(item => <tr key={item.id}><td><strong>{item.material_code}</strong><small className="muted block">{item.name}</small><small className="muted block">{item.division_name || options.divisions?.find(d => d.id === item.division)?.name}</small></td><td>{item.category}<small className="muted block">{item.brand || "—"}</small></td><td>{item.thickness_specification || "—"}<small className="muted block">{item.variant_colour || "—"}</small></td><td><strong>{qty(item.current_stock)} {item.unit}</strong>{item.low_stock && <small className="status status-rework_required block">Low stock</small>}</td><td>{item.minimum_stock == null ? "Not set" : qty(item.minimum_stock)}</td><td>{money(item.purchase_rate)}<small className="muted block">{money(item.purchase_rate_per_sq_ft)} / sq ft</small></td><td>{money(item.retail_rate)}<small className="muted block">{money(item.retail_rate_per_sq_ft)} / sq ft</small></td><td>{item.sheet_width_mm && item.sheet_height_mm ? `${qty(item.sheet_width_mm)} × ${qty(item.sheet_height_mm)} mm (${qty(item.sheet_area_sq_ft)} sq ft)` : "—"}</td><td>{item.valuation_complete ? money(item.stock_value) : "Incomplete rate history"}</td><td>{item.storage_location || "—"}</td></tr>)}</tbody></table>{!visibleMaterials.length && <div className="empty">No materials found in your permitted divisions.</div>}</div>}
       {tab === "movements" && <div className="table-scroll"><table><thead><tr><th>Date</th><th>Material</th><th>Movement</th><th>Direction</th><th>Quantity</th><th>Unit rate</th><th>Job / order</th><th>Reference / reason</th><th>Action</th></tr></thead><tbody>{movements.map(item => <tr key={item.id}><td>{item.movement_date}</td><td><strong>{item.material_code}</strong><small className="muted block">{item.material_name}</small></td><td>{item.movement_type}</td><td><span className={item.direction === "in" ? "status status-completed" : "status status-pending"}>{item.direction.toUpperCase()}</span></td><td>{qty(item.quantity)}</td><td>{money(item.unit_rate)}</td><td>{item.job_number || "—"}<small className="muted block">{item.order_number || ""}</small></td><td>{item.reference || "—"}<small className="muted block">{item.reason}</small></td><td>{canStockReverse && item.movement_type !== "reversal" && <button className="secondary" onClick={() => reverseMovement(item)}>Reverse</button>}</td></tr>)}</tbody></table>{!movements.length && <div className="empty">No stock movements available.</div>}</div>}
       {tab === "rates" && <div className="table-scroll"><table><thead><tr><th>Effective from</th><th>Material</th><th>Rate type</th><th>Rate</th><th>Source</th><th>Created by</th></tr></thead><tbody>{rates.map(item => <tr key={item.id}><td>{item.effective_from}</td><td><strong>{item.material_code}</strong><small className="muted block">{item.material_name}</small></td><td>{item.rate_type}</td><td>{money(item.rate)}</td><td>{item.source_reference || "—"}</td><td>{item.created_by_name}</td></tr>)}</tbody></table>{!rates.length && <div className="empty">No rate history configured.</div>}</div>}
