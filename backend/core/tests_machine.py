@@ -63,6 +63,26 @@ class MachineOperationTests(TestCase):
         self.assertEqual(cnc.rate_snapshot, Decimal("60"))
         self.assertEqual(cnc.total_cost, Decimal("300.0000"))
 
+    def test_machine_operation_service_rejects_non_finite_measurements(self):
+        for field, value in (("duration_minutes", "NaN"), ("duration_minutes", "Infinity"),
+                             ("area_sq_ft", "NaN"), ("area_sq_ft", "-Infinity")):
+            with self.subTest(field=field, value=value):
+                kwargs = {"duration_minutes": None, "area_sq_ft": None}
+                kwargs[field] = Decimal(value)
+                operation_type = (
+                    MachineOperation.OperationType.CNC if field == "area_sq_ft"
+                    else MachineOperation.OperationType.LASER_CUTTING
+                )
+                with self.assertRaises(ValidationError):
+                    record_machine_operation(
+                        job_card_id=self.job.pk,
+                        operation_type=operation_type,
+                        actor=self.manager,
+                        performed_by=self.manager,
+                        **kwargs,
+                    )
+        self.assertEqual(MachineOperation.objects.filter(job_card=self.job).count(), 0)
+
     def test_machine_operation_requires_configured_effective_rate(self):
         with self.assertRaises(ValidationError):
             record_machine_operation(
