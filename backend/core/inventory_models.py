@@ -15,7 +15,23 @@ from .models import (
 )
 
 
+class InventoryMaterialQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Material master changes must pass model validation; use save().")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Material master changes must pass model validation; use save().")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Materials must be created through the validated material workflow.")
+
+
+class InventoryMaterialManager(models.Manager.from_queryset(InventoryMaterialQuerySet)):
+    pass
+
+
 class InventoryMaterial(UUIDModel, TimeStampedModel):
+    objects = InventoryMaterialManager()
     """Division-owned material master. Stock is derived only from the movement ledger."""
 
     division = models.ForeignKey(Division, on_delete=models.PROTECT, related_name="inventory_materials")
