@@ -168,6 +168,44 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)
         self.assertEqual(sum((row.signed_quantity for row in self.material.stock_movements.all())), Decimal("4"))
 
+    def test_offcut_return_cannot_be_reversed_until_consumption_is_reversed(self):
+        self.post(StockMovement.MovementType.OPENING, "5", unit_rate=Decimal("100.0000"))
+        offcut, receipt = record_offcut_return(
+            material_id=self.material.pk,
+            offcut_code="OFF-REVERSAL-001",
+            width_mm=Decimal("300"),
+            height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("50000"),
+            quantity=Decimal("0.5"),
+            actor=self.staff,
+            storage_location="Reversal test rack",
+        )
+        issue = consume_offcut(offcut_id=offcut.pk, actor=self.staff, reason="Issue for job use")
+        with self.assertRaises(ValidationError):
+            reverse_stock_movement(
+                movement_id=receipt.pk,
+                actor=self.staff,
+                reason="Incorrect offcut return",
+            )
+        self.assertEqual(StockMovement.objects.filter(reversal_of=receipt).count(), 0)
+        self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)
+
+        reverse_stock_movement(
+            movement_id=issue.pk,
+            actor=self.staff,
+            reason="Undo offcut issue before correcting return",
+        )
+        offcut.refresh_from_db()
+        self.assertEqual(offcut.status, OffcutRecord.Status.AVAILABLE)
+        reversal = reverse_stock_movement(
+            movement_id=receipt.pk,
+            actor=self.staff,
+            reason="Correct offcut return after undoing issue",
+        )
+        offcut.refresh_from_db()
+        self.assertEqual(reversal.reversal_of_id, receipt.pk)
+        self.assertEqual(offcut.status, OffcutRecord.Status.SCRAPPED)
+
     def test_material_division_cannot_change_after_stock_activity(self):
         self.post(StockMovement.MovementType.OPENING, "1")
         self.material.division = self.other_division
