@@ -351,6 +351,7 @@ class CustomerCommunication(UUIDModel):
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="communications")
     enquiry = models.ForeignKey(Enquiry, on_delete=models.PROTECT, null=True, blank=True)
+    site_visit = models.OneToOneField("core.SiteVisit", on_delete=models.PROTECT, null=True, blank=True, related_name="quotation")
     division = models.ForeignKey(Division, on_delete=models.PROTECT)
     channel = models.CharField(max_length=30, choices=Channel.choices)
     direction = models.CharField(max_length=20, blank=True)
@@ -461,6 +462,18 @@ class Quotation(UUIDModel, TimeStampedModel):
                 errors["enquiry"] = "Enquiry must belong to the quotation division."
             if enquiry.customer_id != self.customer_id:
                 errors["customer"] = "Customer must match the selected enquiry."
+        if self.site_visit_id:
+            visit = self.site_visit
+            if visit.status != "approved":
+                errors["site_visit"] = "Only a Manager-approved site visit can be linked to a quotation."
+            if visit.division_id != self.division_id:
+                errors["site_visit"] = "Site visit must belong to the quotation division."
+            if visit.customer_id != self.customer_id:
+                errors["site_visit"] = "Site visit customer must match the quotation customer."
+            if self.pk:
+                previous_id = type(self).objects.filter(pk=self.pk).values_list("site_visit_id", flat=True).first()
+                if previous_id and previous_id != self.site_visit_id:
+                    errors["site_visit"] = "A quotation site-visit link cannot be replaced."
         for field in ("prepared_by", "approved_by"):
             staff_id = getattr(self, f"{field}_id")
             if staff_id and self.division_id and not staff_has_division_access(staff_id, self.division_id):
