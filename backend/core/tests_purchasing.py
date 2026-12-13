@@ -235,6 +235,26 @@ class PurchasingWorkflowTests(TestCase):
         self.assertEqual(movement.supplier_invoice_id, invoice.pk)
         self.assertEqual(movement.goods_receipt_note_id, receipt.pk)
 
+    def test_goods_receipt_rejects_duplicate_purchase_order_lines_cleanly(self):
+        request = self.create_request()
+        order = self.approve_and_order(request)
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-DUP-GRN",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff,
+        )
+        po_line = order.lines.get()
+        row = {"purchase_order_line_id": str(po_line.pk), "received_quantity": "1",
+            "accepted_quantity": "1", "rejected_quantity": "0"}
+        with self.assertRaisesMessage(ValidationError, "A purchase order line may appear only once"):
+            create_goods_receipt(
+                purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+                grn_number="GRN-DUP-LINE", received_date=None,
+                lines=[row, row], notes="", actor=self.staff,
+            )
+        self.assertFalse(GoodsReceiptNote.objects.filter(grn_number="GRN-DUP-LINE").exists())
+        self.assertFalse(GoodsReceiptNote.objects.filter(purchase_order=order).exists())
+
     def test_receipt_cannot_exceed_ordered_quantity_across_grns(self):
         request = self.create_request()
         order = self.approve_and_order(request)
