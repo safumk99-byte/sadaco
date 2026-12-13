@@ -287,7 +287,7 @@ def record_offcut_return(
             raise ValidationError({"source_job_card": "Source job must belong to the material division."})
         if source_issue_id is None:
             raise ValidationError({"source_issue": "Select the exact material issue that produced this offcut."})
-        source_issue = StockMovement.objects.select_for_update().filter(
+        source_issue = StockMovement.objects.select_for_update(of=("self",)).filter(
             pk=source_issue_id,
             job_card=source_job,
             material=material,
