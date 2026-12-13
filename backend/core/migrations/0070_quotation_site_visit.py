@@ -21,18 +21,44 @@ def restore_commercial_guards(apps, schema_editor):
              """(NEW.enquiry_id IS NOT NULL AND NOT EXISTS (
                     SELECT 1 FROM core_enquiry e WHERE e.id=NEW.enquiry_id
                     AND e.division_id=NEW.division_id AND e.customer_id=NEW.customer_id))
-                OR NOT EXISTS (SELECT 1 FROM core_staffdivision sd
-                    WHERE sd.staff_id=NEW.prepared_by_id AND sd.division_id=NEW.division_id)
-                OR (NEW.approved_by_id IS NOT NULL AND NOT EXISTS (
-                    SELECT 1 FROM core_staffdivision sd WHERE sd.staff_id=NEW.approved_by_id
-                    AND sd.division_id=NEW.division_id))""",
+                OR (
+                    NOT EXISTS (SELECT 1 FROM core_staffdivision sd
+                        WHERE sd.staff_id=NEW.prepared_by_id AND sd.division_id=NEW.division_id)
+                    AND NOT EXISTS (SELECT 1 FROM core_staffrole sr
+                        JOIN core_role r ON r.id=sr.role_id
+                        WHERE sr.staff_id=NEW.prepared_by_id
+                          AND r.code IN ('founder','super_admin')
+                          AND sr.division_id IS NULL AND sr.department_id IS NULL
+                          AND datetime(sr.valid_from)<=CURRENT_TIMESTAMP
+                          AND (sr.valid_until IS NULL OR datetime(sr.valid_until)>CURRENT_TIMESTAMP))
+                )
+                OR (NEW.approved_by_id IS NOT NULL AND
+                    NOT EXISTS (SELECT 1 FROM core_staffdivision sd
+                        WHERE sd.staff_id=NEW.approved_by_id AND sd.division_id=NEW.division_id)
+                    AND NOT EXISTS (SELECT 1 FROM core_staffrole sr
+                        JOIN core_role r ON r.id=sr.role_id
+                        WHERE sr.staff_id=NEW.approved_by_id
+                          AND r.code IN ('founder','super_admin')
+                          AND sr.division_id IS NULL AND sr.department_id IS NULL
+                          AND datetime(sr.valid_from)<=CURRENT_TIMESTAMP
+                          AND (sr.valid_until IS NULL OR datetime(sr.valid_until)>CURRENT_TIMESTAMP))
+                )""",
              "division_id, customer_id, enquiry_id, prepared_by_id, approved_by_id"),
             ("core_salesorder", "core_salesorder_scope_insert", "core_salesorder_scope_update",
              """(NEW.quotation_id IS NOT NULL AND NOT EXISTS (
                     SELECT 1 FROM core_quotation q WHERE q.id=NEW.quotation_id
                     AND q.division_id=NEW.division_id AND q.customer_id=NEW.customer_id))
-                OR NOT EXISTS (SELECT 1 FROM core_staffdivision sd
-                    WHERE sd.staff_id=NEW.created_by_id AND sd.division_id=NEW.division_id)""",
+                OR (
+                    NOT EXISTS (SELECT 1 FROM core_staffdivision sd
+                        WHERE sd.staff_id=NEW.created_by_id AND sd.division_id=NEW.division_id)
+                    AND NOT EXISTS (SELECT 1 FROM core_staffrole sr
+                        JOIN core_role r ON r.id=sr.role_id
+                        WHERE sr.staff_id=NEW.created_by_id
+                          AND r.code IN ('founder','super_admin')
+                          AND sr.division_id IS NULL AND sr.department_id IS NULL
+                          AND datetime(sr.valid_from)<=CURRENT_TIMESTAMP
+                          AND (sr.valid_until IS NULL OR datetime(sr.valid_until)>CURRENT_TIMESTAMP))
+                )""",
              "division_id, customer_id, quotation_id, created_by_id"),
         ]
         for table, insert_name, update_name, invalid, columns in guards:
