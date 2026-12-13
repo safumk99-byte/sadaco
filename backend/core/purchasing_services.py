@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -11,6 +11,16 @@ from .purchasing_models import (
     GoodsReceiptLine, GoodsReceiptNote, PurchaseOrder, PurchaseOrderLine,
     PurchaseRequest, PurchaseRequestLine, Supplier, SupplierInvoice, SupplierPayment,
 )
+
+
+def _finite_decimal(value, field):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValidationError({field: "Enter a valid number."})
+    if not number.is_finite():
+        raise ValidationError({field: "Value must be a finite number."})
+    return number
 
 
 def _require(profile, code, division_id):
@@ -35,9 +45,17 @@ def create_purchase_request(*, division_id, supplier_id, request_number, require
     request = PurchaseRequest.objects.create(division=division, supplier=supplier,
         request_number=request_number.strip(), requested_by=actor, required_by=required_by, notes=notes.strip())
     for row in lines:
+        quantity = _finite_decimal(row["quantity"], "quantity")
+        if quantity <= 0:
+            raise ValidationError({"quantity": "Quantity must be greater than zero."})
+        estimated_rate = (
+            _finite_decimal(row["estimated_unit_rate"], "estimated_unit_rate")
+            if row.get("estimated_unit_rate") not in (None, "") else None
+        )
+        if estimated_rate is not None and estimated_rate < 0:
+            raise ValidationError({"estimated_unit_rate": "Estimated rate cannot be negative."})
         PurchaseRequestLine.objects.create(purchase_request=request, material_id=row["material_id"],
-            quantity=Decimal(str(row["quantity"])),
-            estimated_unit_rate=Decimal(str(row["estimated_unit_rate"])) if row.get("estimated_unit_rate") not in (None, "") else None,
+            quantity=quantity, estimated_unit_rate=estimated_rate,
             notes=str(row.get("notes", "")).strip())
     _audit(actor, request, "created", after={
         "request_number": request.request_number, "division_id": str(division.pk),
@@ -93,7 +111,7 @@ def convert_purchase_request_to_order(*, request_id, purchase_order_number, orde
     if request.status != PurchaseRequest.Status.APPROVED:
         raise ValidationError({"status": "Only approved requests can become purchase orders."})
     lines = list(request.lines.select_for_update().select_related("material"))
-    rate_map = {str(x["request_line_id"]): Decimal(str(x["unit_rate"])) for x in rates}
+    rate_map = {str(x["request_line_id"]): _finite_decimal(x["unit_rate"], "unit_rate") for x in rates}
     if len(rate_map) != len(rates) or set(rate_map) != {str(x.pk) for x in lines}:
         raise ValidationError({"lines": "Provide exactly one agreed rate for every approved request line."})
     if any(x < 0 for x in rate_map.values()):
@@ -127,9 +145,12 @@ def create_supplier_invoice(*, purchase_order_id, invoice_number, invoice_date, 
     _require(actor, "purchasing.invoice.create", order.division_id)
     if order.status == PurchaseOrder.Status.CANCELLED:
         raise ValidationError({"purchase_order": "Cancelled purchase orders cannot be invoiced."})
+    invoice_total = _finite_decimal(total_amount, "total_amount")
+    if invoice_total < 0:
+        raise ValidationError({"total_amount": "Invoice total cannot be negative."})
     invoice = SupplierInvoice.objects.create(supplier=order.supplier, purchase_order=order,
         invoice_number=invoice_number.strip(), invoice_date=invoice_date, due_date=due_date,
-        total_amount=Decimal(str(total_amount)), variance_reason=variance_reason.strip(),
+        total_amount=invoice_total, variance_reason=variance_reason.strip(),
         reference=reference.strip(), notes=notes.strip(), created_by=actor)
     _audit(actor, invoice, "recorded", after={"purchase_order_id": str(order.pk),
         "invoice_number": invoice.invoice_number, "total_amount": str(invoice.total_amount),
@@ -161,8 +182,9 @@ def create_goods_receipt(*, purchase_order_id, supplier_invoice_id, grn_number, 
         po_line = po_lines.get(key)
         if po_line is None:
             raise ValidationError({"purchase_order_line_id": "Line does not belong to this purchase order."})
-        received, accepted = Decimal(str(row["received_quantity"])), Decimal(str(row["accepted_quantity"]))
-        rejected = Decimal(str(row.get("rejected_quantity", 0)))
+        received = _finite_decimal(row["received_quantity"], "received_quantity")
+        accepted = _finite_decimal(row["accepted_quantity"], "accepted_quantity")
+        rejected = _finite_decimal(row.get("rejected_quantity", 0), "rejected_quantity")
         if received <= 0 or accepted < 0 or rejected < 0 or accepted + rejected != received:
             raise ValidationError({"received_quantity": "Received must be positive and equal accepted plus rejected."})
         if totals[key] + received > po_line.quantity:
@@ -233,7 +255,7 @@ def record_supplier_payment(*, invoice_id, payment_date, amount, method, referen
     if invoice is None:
         raise ValidationError({"supplier_invoice": "Select a valid supplier invoice."})
     _require(actor, "purchasing.payment.record", invoice.purchase_order.division_id)
-    amount = Decimal(str(amount))
+    amount = _finite_decimal(amount, "amount")
     if amount <= 0:
         raise ValidationError({"amount": "Payment must be greater than zero."})
     paid = sum((x.amount for x in invoice.payments.select_for_update().all()), Decimal("0"))
