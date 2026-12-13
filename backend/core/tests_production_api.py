@@ -1482,6 +1482,29 @@ class ProductionDataModelTests(TestCase):
             1,
         )
 
+        destination_closed = self.client.post(
+            f"/api/job-cards/{destination_job.pk}/costing/",
+            {"record_type": "close", "notes": "Offcut reuse cost verified"},
+            format="json",
+        )
+        self.assertEqual(destination_closed.status_code, 200, destination_closed.data)
+        self.assertEqual(destination_closed.data["cost_status"], "complete")
+        self.assertEqual(Decimal(destination_closed.data["actual_cost"]), Decimal("50.0000"))
+
+        reuse_reversal = reverse_stock_movement(
+            movement_id=reuse_movement.pk,
+            actor=self.manager,
+            reason="Undo destination job offcut issue for costing verification",
+        )
+        offcut.refresh_from_db()
+        self.assertEqual(offcut.status, OffcutRecord.Status.AVAILABLE)
+        self.assertEqual(reuse_reversal.job_card_id, destination_job.pk)
+        self.assertEqual(reuse_reversal.reversal_of_id, reuse_movement.pk)
+        destination_cost_after_reversal = calculate_job_cost(destination_job)
+        self.assertEqual(destination_cost_after_reversal["material_cost"], Decimal("0"))
+        self.assertFalse(destination_cost_after_reversal["closure_current"])
+        self.assertFalse(destination_cost_after_reversal["complete"])
+
         closed = self.client.post(
             f"/api/job-cards/{self.job_card.pk}/costing/",
             {"record_type": "close", "notes": "E2E material reconciliation verified"},
