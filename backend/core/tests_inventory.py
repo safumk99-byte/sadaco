@@ -437,7 +437,10 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(Decimal(approved.data["variance"]), Decimal("-2"))
         self.assertIsNotNone(approved.data["adjustment_movement"])
         self.assertEqual(self.material.stock_movements.count(), 2)
-        self.assertEqual(self.client.get("/api/inventory/materials/").data["results"][0]["current_stock"], "8.000")
+        materials_response = self.client.get("/api/inventory/materials/")
+        material_rows = materials_response.data.get("results", []) if isinstance(materials_response.data, dict) else materials_response.data
+        material_row = next(row for row in material_rows if row["id"] == str(self.material.pk))
+        self.assertEqual(material_row["current_stock"], "8.000")
         repeated = self.client.post(
             f"/api/inventory/stocktakes/{created.data['id']}/approve/", {}, format="json"
         )
