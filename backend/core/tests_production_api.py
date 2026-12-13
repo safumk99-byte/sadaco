@@ -1251,6 +1251,27 @@ class ProductionDataModelTests(TestCase):
             entity_type="JobCostClosure", entity_id=closure.pk, action="job_cost_closed",
         ).exists())
 
+    def test_stock_reversal_entry_cannot_be_reversed_again(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="REVERSAL-CHAIN-TEST",
+            name="Reversal chain test material", category="Acrylic", unit="sheet",
+        )
+        opening = post_stock_movement(
+            material_id=material.pk, movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"), unit_rate=Decimal("100"), actor=self.manager,
+        )
+        reversal = reverse_stock_movement(
+            movement_id=opening.pk, actor=self.manager, reason="Correct opening stock entry",
+        )
+        self.assertEqual(reversal.movement_type, StockMovement.MovementType.REVERSAL)
+        with self.assertRaises(ValidationError):
+            reverse_stock_movement(
+                movement_id=reversal.pk, actor=self.manager,
+                reason="Attempt to reverse a reversal",
+            )
+        self.assertFalse(StockMovement.objects.filter(reversal_of=reversal).exists())
+        self.assertEqual(stock_balance(material), Decimal("0"))
+
     def test_job_issue_with_dependent_material_line_cannot_be_reversed(self):
         material = InventoryMaterial.objects.create(
             division=self.division, material_code="ISSUE-LINK-TEST",
