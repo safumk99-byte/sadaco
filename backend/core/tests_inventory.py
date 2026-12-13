@@ -412,3 +412,65 @@ class InventoryFoundationTests(TestCase):
     def test_non_founder_cannot_seed_standard_catalog(self):
         with self.assertRaises(ValidationError):
             seed_standard_material_catalog(division_id=self.division.pk, actor=self.staff)
+
+
+    def test_physical_stocktake_requires_approval_and_posts_variance_once(self):
+        self.post(StockMovement.MovementType.OPENING, "10", unit_rate=Decimal("100"))
+        created = self.client.post(
+            "/api/inventory/stocktakes/",
+            {"material": str(self.material.pk), "counted_quantity": "8", "reason": "Quarterly physical count"},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(Decimal(created.data["book_quantity"]), Decimal("10"))
+        self.assertEqual(Decimal(created.data["variance"]), Decimal("-2"))
+        self.assertEqual(created.data["status"], "draft")
+        self.assertEqual(self.material.stock_movements.count(), 1)
+
+        approved = self.client.post(
+            f"/api/inventory/stocktakes/{created.data['id']}/approve/",
+            {},
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertEqual(approved.data["status"], "approved")
+        self.assertEqual(Decimal(approved.data["variance"]), Decimal("-2"))
+        self.assertIsNotNone(approved.data["adjustment_movement"])
+        self.assertEqual(self.material.stock_movements.count(), 2)
+        self.assertEqual(self.client.get("/api/inventory/materials/").data["results"][0]["current_stock"], "8.000")
+        repeated = self.client.post(
+            f"/api/inventory/stocktakes/{created.data['id']}/approve/", {}, format="json"
+        )
+        self.assertEqual(repeated.status_code, 400)
+        self.assertEqual(self.material.stock_movements.count(), 2)
+
+    def test_physical_stocktake_rejects_approval_if_book_stock_changed(self):
+        self.post(StockMovement.MovementType.OPENING, "10", unit_rate=Decimal("100"))
+        created = self.client.post(
+            "/api/inventory/stocktakes/",
+            {"material": str(self.material.pk), "counted_quantity": "9", "reason": "Shelf count"},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        self.post(StockMovement.MovementType.ADJUSTMENT_OUT, "1", reason="Intervening issue")
+        approved = self.client.post(
+            f"/api/inventory/stocktakes/{created.data['id']}/approve/", {}, format="json"
+        )
+        self.assertEqual(approved.status_code, 400)
+        self.assertEqual(self.material.stock_movements.count(), 2)
+
+    def test_zero_variance_stocktake_approves_without_fake_adjustment(self):
+        self.post(StockMovement.MovementType.OPENING, "5", unit_rate=Decimal("100"))
+        created = self.client.post(
+            "/api/inventory/stocktakes/",
+            {"material": str(self.material.pk), "counted_quantity": "5", "reason": "Verified count"},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        approved = self.client.post(
+            f"/api/inventory/stocktakes/{created.data['id']}/approve/", {}, format="json"
+        )
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertEqual(approved.data["status"], "approved")
+        self.assertIsNone(approved.data["adjustment_movement"])
+        self.assertEqual(self.material.stock_movements.count(), 1)
