@@ -206,7 +206,8 @@ export default function InventoryWorkspace({ user, options, onError }) {
     setShowForm(true);
     if (tab === "movements") setMovementForm(v => ({ ...v, material: materials[0]?.id || "" }));
     if (tab === "rates") setRateForm(v => ({ ...v, material: materials[0]?.id || "" }));
-    if (tab === "offcuts") setOffcutForm(v => ({ ...v, material: materials[0]?.id || "" }));\n    if (tab === "stocktakes") setStocktakeForm(v => ({ ...v, material: materials[0]?.id || "" }));
+    if (tab === "offcuts") setOffcutForm(v => ({ ...v, material: materials[0]?.id || "" }));
+    if (tab === "stocktakes") setStocktakeForm(v => ({ ...v, material: materials[0]?.id || "" }));
     if (tab === "materials") setMaterialForm(v => ({ ...v, division: options.divisions?.[0]?.id || "" }));
   }
 
@@ -214,7 +215,8 @@ export default function InventoryWorkspace({ user, options, onError }) {
     ["materials", "Material master"],
     ["movements", "Stock ledger"],
     ["rates", "Material rates"],
-    ["offcuts", "Reusable offcuts"],\n    ["stocktakes", "Physical stocktake"]
+    ["offcuts", "Reusable offcuts"],
+    ["stocktakes", "Physical stocktake"]
   ];
   const formAllowed = tab === "materials" ? canMaterialManage
     : tab === "movements" ? canStockPost
