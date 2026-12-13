@@ -11,7 +11,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
-from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement, StocktakeRecord
 from .inventory_serializers import (
     InventoryMaterialSerializer,
     MaterialRateSerializer,
@@ -20,6 +20,7 @@ from .inventory_serializers import (
     OffcutRecordSerializer,
     StockMovementCreateSerializer,
     StockMovementReadSerializer,
+    StocktakeRecordSerializer,
 )
 from .inventory_catalog import seed_standard_material_catalog
 from .inventory_services import (
@@ -27,6 +28,7 @@ from .inventory_services import (
     post_stock_movement,
     record_offcut_return,
     reverse_stock_movement,
+    stock_balance,
 )
 from .models import AuditEvent
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder, permission_scope_division_ids
@@ -410,3 +412,111 @@ class OffcutRecordViewSet(viewsets.ReadOnlyModelViewSet):
         except DjangoValidationError as exc:
             _api_validation_error(exc)
         return Response(StockMovementReadSerializer(movement).data, status=status.HTTP_201_CREATED)
+
+
+
+class StocktakeRecordViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [IsActiveStaff]
+    serializer_class = StocktakeRecordSerializer
+
+    def get_queryset(self):
+        profile = active_staff_profile(self.request.user)
+        if profile is None:
+            return StocktakeRecord.objects.none()
+        queryset = StocktakeRecord.objects.select_related(
+            "division", "material", "counted_by", "approved_by", "adjustment_movement"
+        )
+        queryset = _scope_queryset(queryset, profile, "inventory.stock.view")
+        params = self.request.query_params
+        if params.get("division"):
+            queryset = queryset.filter(division_id=params["division"])
+        if params.get("material"):
+            queryset = queryset.filter(material_id=params["material"])
+        if params.get("status"):
+            queryset = queryset.filter(status=params["status"])
+        return queryset
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        profile = active_staff_profile(request.user)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        material = serializer.validated_data["material"]
+        if not has_permission(profile, "inventory.stock.post", division_id=material.division_id):
+            raise PermissionDenied("Stock posting permission is required to record a physical count.")
+        locked_material = InventoryMaterial.objects.select_for_update().get(pk=material.pk)
+        record = StocktakeRecord.objects.create(
+            division=locked_material.division,
+            material=locked_material,
+            counted_on=serializer.validated_data.get("counted_on") or timezone.localdate(),
+            book_quantity=stock_balance(locked_material),
+            counted_quantity=serializer.validated_data["counted_quantity"],
+            reason=serializer.validated_data["reason"].strip(),
+            counted_by=profile,
+        )
+        AuditEvent.objects.create(
+            actor=profile, entity_type="StocktakeRecord", entity_id=record.pk,
+            action="counted",
+            after_data={
+                "material_id": str(record.material_id),
+                "counted_on": record.counted_on.isoformat(),
+                "book_quantity": str(record.book_quantity),
+                "counted_quantity": str(record.counted_quantity),
+                "variance": str(record.variance),
+                "reason": record.reason,
+            },
+        )
+        return Response(self.get_serializer(record).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="approve")
+    @transaction.atomic
+    def approve(self, request, pk=None):
+        profile = active_staff_profile(request.user)
+        record = self.get_object()
+        if not has_permission(profile, "inventory.stock.post", division_id=record.division_id):
+            raise PermissionDenied("Stock posting permission is required to approve a physical count.")
+        record = StocktakeRecord.objects.select_for_update().select_related("material").get(pk=record.pk)
+        if record.status != StocktakeRecord.Status.DRAFT:
+            raise ValidationError({"status": "Only draft stocktakes can be approved."})
+        material = InventoryMaterial.objects.select_for_update().get(pk=record.material_id)
+        current_book = stock_balance(material)
+        if current_book != record.book_quantity:
+            raise ValidationError({
+                "book_quantity": "Stock changed after this count was recorded. Create a fresh physical count before approval."
+            })
+        variance = record.variance
+        movement = None
+        if variance:
+            movement = StockMovement.objects.create(
+                division=record.division,
+                material=material,
+                movement_type=(
+                    StockMovement.MovementType.ADJUSTMENT_IN
+                    if variance > 0 else StockMovement.MovementType.ADJUSTMENT_OUT
+                ),
+                direction=(
+                    StockMovement.Direction.IN if variance > 0 else StockMovement.Direction.OUT
+                ),
+                quantity=abs(variance),
+                unit_rate=None,
+                movement_date=record.counted_on,
+                reason=f"Physical stocktake {record.pk}: {record.reason}",
+                reference=f"STOCKTAKE-{str(record.pk)[:8]}",
+                created_by=profile,
+            )
+        record.status = StocktakeRecord.Status.APPROVED
+        record.approved_by = profile
+        record.adjustment_movement = movement
+        record.save(update_fields=["status", "approved_by", "adjustment_movement", "updated_at"])
+        AuditEvent.objects.create(
+            actor=profile, entity_type="StocktakeRecord", entity_id=record.pk,
+            action="approved",
+            before_data={"status": StocktakeRecord.Status.DRAFT},
+            after_data={
+                "status": record.status,
+                "variance": str(variance),
+                "adjustment_movement_id": str(movement.pk) if movement else None,
+            },
+            reason=record.reason,
+        )
+        return Response(self.get_serializer(record).data, status=status.HTTP_200_OK)
