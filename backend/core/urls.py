@@ -14,6 +14,7 @@ from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseO
 from .machine_views import MachineRateViewSet, MachineOperationViewSet
 from .qc_views import QCInspectionViewSet
 from .delivery_views import DeliveryJobViewSet
+from .site_visit_views import SiteVisitViewSet
 from .finance_views import ExpenseRecordViewSet, CashbookView
 from .finance_report_views import FinanceReportsView
 from .finance_account_views import FinanceAccountView
