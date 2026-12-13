@@ -23,6 +23,7 @@ from .models import (
     DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_access, staff_has_division_membership,
 )
 from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
+from .site_visit_models import SiteVisit
 from .qc_models import QCInspection
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
@@ -813,7 +814,7 @@ class PrivateFileUploadView(APIView):
         if extension not in self.allowed_extensions:
             raise APIValidationError({"file": "This file type is not supported for SADACO attachments."})
         self._validate_file_content(uploaded, extension)
-        if not context_id or context_type not in {"task", "production_stage", "design_revision", "division_logo", "quotation_item_image"}:
+        if not context_id or context_type not in {"task", "production_stage", "design_revision", "division_logo", "quotation_item_image", "site_visit"}:
             raise APIValidationError({"context": "Select a valid attachment destination."})
         if context_type in {"division_logo", "quotation_item_image"} and extension not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp"}:
             raise APIValidationError({"file": "Only supported image formats can be used for logos and quotation product images."})
@@ -855,6 +856,13 @@ class PrivateFileUploadView(APIView):
             division_id = division.pk
             if not is_founder(profile):
                 raise PermissionDenied("Only a Founder may upload division branding.")
+        elif context_type == "site_visit":
+            site_visit = get_object_or_404(SiteVisit.objects.select_related("division"), pk=context_id)
+            division_id = site_visit.division_id
+            if site_visit.status != SiteVisit.Status.SCHEDULED:
+                raise APIValidationError({"site_visit": "Evidence can only be uploaded for a scheduled site visit."})
+            if not has_permission(profile, "interior.sitevisit.record", division_id=division_id):
+                raise PermissionDenied("Site visit recording permission is required to upload evidence.")
         else:
             quotation_item = get_object_or_404(QuotationItem.objects.select_related("quotation"), pk=context_id)
             division_id = quotation_item.quotation.division_id
