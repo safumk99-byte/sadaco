@@ -1269,6 +1269,15 @@ class ProductionDataModelTests(TestCase):
                 movement_id=reversal.pk, actor=self.manager,
                 reason="Attempt to reverse a reversal",
             )
+        with self.assertRaises(ValidationError):
+            StockMovement.objects.create(
+                division=self.division, material=material,
+                movement_type=StockMovement.MovementType.REVERSAL,
+                direction=StockMovement.Direction.IN,
+                quantity=reversal.quantity, unit_rate=reversal.unit_rate,
+                reversal_of=reversal, created_by=self.manager,
+                reason="Attempt direct nested reversal",
+            )
         self.assertFalse(StockMovement.objects.filter(reversal_of=reversal).exists())
         self.assertEqual(stock_balance(material), Decimal("0"))
 
