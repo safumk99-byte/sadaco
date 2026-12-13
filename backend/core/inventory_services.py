@@ -105,11 +105,19 @@ def post_stock_movement(
     """Post one ledger movement under a material row lock; never mutate an existing row."""
     if movement_type not in INBOUND_TYPES | OUTBOUND_TYPES | {StockMovement.MovementType.WASTAGE}:
         raise ValidationError({"movement_type": "Use the dedicated offcut or reversal workflow for this movement."})
-    quantity = Decimal(str(quantity))
-    if quantity <= 0:
-        raise ValidationError({"quantity": "Quantity must be greater than zero."})
-    if unit_rate is not None and Decimal(str(unit_rate)) < 0:
-        raise ValidationError({"unit_rate": "Rate cannot be negative."})
+    try:
+        quantity = Decimal(str(quantity))
+    except Exception:
+        raise ValidationError({"quantity": "Enter a valid quantity."})
+    if not quantity.is_finite() or quantity <= 0:
+        raise ValidationError({"quantity": "Quantity must be a finite number greater than zero."})
+    if unit_rate is not None:
+        try:
+            unit_rate = Decimal(str(unit_rate))
+        except Exception:
+            raise ValidationError({"unit_rate": "Enter a valid rate."})
+        if not unit_rate.is_finite() or unit_rate < 0:
+            raise ValidationError({"unit_rate": "Rate must be finite and cannot be negative."})
 
     material = InventoryMaterial.objects.select_for_update().get(pk=material_id)
     if not material.is_active:
