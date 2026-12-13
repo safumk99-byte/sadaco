@@ -93,6 +93,23 @@ class InventoryFoundationTests(TestCase):
                 reference="INV-100",
             )
 
+    def test_stock_movement_service_rejects_non_finite_quantity_and_rate(self):
+        for field, kwargs in (
+            ("quantity", {"quantity": "NaN"}),
+            ("quantity", {"quantity": "Infinity"}),
+            ("unit_rate", {"quantity": "1", "unit_rate": "NaN"}),
+            ("unit_rate", {"quantity": "1", "unit_rate": "Infinity"}),
+        ):
+            with self.subTest(field=field, values=kwargs):
+                with self.assertRaises(ValidationError):
+                    post_stock_movement(
+                        material_id=self.material.pk,
+                        movement_type=StockMovement.MovementType.OPENING,
+                        actor=self.staff,
+                        **kwargs,
+                    )
+        self.assertEqual(self.material.stock_movements.count(), 0)
+
     def test_rate_history_is_append_only_and_effective_date_lookup_is_stable(self):
         MaterialRate.objects.create(
             material=self.material, rate_type="retail", rate=Decimal("250"),
