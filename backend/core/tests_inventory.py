@@ -287,6 +287,32 @@ class InventoryFoundationTests(TestCase):
         self.assertFalse(self.material.is_active)
 
 
+    def test_inventory_append_only_records_reject_bulk_create_bypasses(self):
+        with self.assertRaises(ValidationError):
+            MaterialRate.objects.bulk_create([
+                MaterialRate(
+                    material=self.material,
+                    rate_type=MaterialRate.RateType.PURCHASE,
+                    rate=Decimal("10"),
+                    effective_from=timezone.localdate(),
+                    created_by=self.staff,
+                )
+            ])
+        with self.assertRaises(ValidationError):
+            OffcutRecord.objects.bulk_create([
+                OffcutRecord(
+                    division=self.division,
+                    material=self.material,
+                    offcut_code="BULK-BYPASS",
+                    width_mm=Decimal("100"),
+                    height_mm=Decimal("100"),
+                    usable_area_sq_mm=Decimal("9000"),
+                    quantity=Decimal("1"),
+                )
+            ])
+        self.assertFalse(MaterialRate.objects.filter(material=self.material).exists())
+        self.assertFalse(OffcutRecord.objects.filter(offcut_code="BULK-BYPASS").exists())
+
     def test_offcut_identity_cannot_be_edited_or_deleted(self):
         offcut, _ = record_offcut_return(
             material_id=self.material.pk,
