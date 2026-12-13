@@ -319,7 +319,7 @@ class QuotationAPITests(TestCase):
         return SiteVisit.objects.create(
             division=division or self.division,
             customer=customer or self.customer,
-            visit_reference=f"SV-QUOTE-{(customer or self.customer).pk}-{status}",
+            visit_reference=f"SVQ-{(customer or self.customer).pk}-{status}",
             scheduled_at=now,
             visited_at=now,
             site_address="Customer site",
