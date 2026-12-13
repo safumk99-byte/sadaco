@@ -6,9 +6,10 @@ from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from django.utils import timezone
 
-from .inventory_models import InventoryMaterial, StockMovement
+from .inventory_models import InventoryMaterial, MaterialRate, StockMovement
 from .models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
 from .purchasing_models import Supplier, PurchaseRequest, PurchaseRequestLine, PurchaseOrder, SupplierInvoice, GoodsReceiptNote, SupplierPayment
+from .inventory_services import reverse_stock_movement, stock_balance
 from .purchasing_services import (
     create_purchase_request, submit_purchase_request, decide_purchase_request,
     convert_purchase_request_to_order, create_supplier_invoice,
@@ -384,3 +385,52 @@ class PurchasingWorkflowTests(TestCase):
         second.refresh_from_db()
         self.assertEqual(second.status, GoodsReceiptNote.Status.DRAFT)
         self.assertEqual(StockMovement.objects.filter(material=self.material).count(), 1)
+
+    def test_purchase_receipt_reversal_preserves_grn_invoice_po_and_rate_history(self):
+        order = self.approve_and_order(self.create_request())
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-REVERSAL-AUDIT",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff,
+        )
+        po_line = order.lines.get()
+        receipt = create_goods_receipt(
+            purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+            grn_number="GRN-REVERSAL-AUDIT", received_date=timezone.localdate(),
+            lines=[{
+                "purchase_order_line_id": str(po_line.pk),
+                "received_quantity": "2", "accepted_quantity": "2",
+                "rejected_quantity": "0",
+            }],
+            notes="", actor=self.staff,
+        )
+        post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
+        original = StockMovement.objects.get(goods_receipt_note=receipt)
+        rate_history = MaterialRate.objects.filter(
+            material=self.material, rate_type=MaterialRate.RateType.PURCHASE,
+        ).get()
+
+        reversal = reverse_stock_movement(
+            movement_id=original.pk, actor=self.staff,
+            reason="Reverse incorrectly posted purchase receipt.",
+        )
+
+        self.assertEqual(reversal.movement_type, StockMovement.MovementType.REVERSAL)
+        self.assertEqual(reversal.reversal_of_id, original.pk)
+        self.assertEqual(reversal.purchase_order_line_id, po_line.pk)
+        self.assertEqual(reversal.supplier_invoice_id, invoice.pk)
+        self.assertEqual(reversal.goods_receipt_note_id, receipt.pk)
+        self.assertEqual(stock_balance(self.material), Decimal("0"))
+        self.assertTrue(MaterialRate.objects.filter(pk=rate_history.pk).exists())
+        self.assertEqual(MaterialRate.objects.filter(material=self.material).count(), 1)
+
+        with self.assertRaises(ValidationError):
+            StockMovement.objects.create(
+                division=self.division, material=self.material,
+                movement_type=StockMovement.MovementType.REVERSAL,
+                direction=StockMovement.Direction.OUT, quantity=original.quantity,
+                unit_rate=original.unit_rate, reversal_of=original,
+                purchase_order_line=None, supplier_invoice=invoice,
+                goods_receipt_note=receipt, created_by=self.staff,
+                reason="Attempt to alter original purchase references.",
+            )
