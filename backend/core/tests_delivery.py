@@ -56,11 +56,17 @@ class DeliveryWorkflowTests(TestCase):
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.OUT_FOR_DELIVERY,
             actor=self.manager,notes="Dispatched.")
         self.assertEqual(delivery.status,DeliveryJob.Status.OUT_FOR_DELIVERY)
+        with self.assertRaises(ValidationError):
+            transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
+                actor=self.manager,customer_confirmation="")
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
             actor=self.manager,customer_confirmation="Received by customer.")
         self.assertIsNotNone(delivery.delivered_at)
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.INSTALLATION_PENDING,
             actor=self.manager,notes="Site installation pending.")
+        with self.assertRaises(ValidationError):
+            transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.INSTALLATION_COMPLETED,
+                actor=self.manager,customer_confirmation="")
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.INSTALLATION_COMPLETED,
             actor=self.manager,customer_confirmation="Installation accepted.")
         self.assertEqual(delivery.status,DeliveryJob.Status.INSTALLATION_COMPLETED)
