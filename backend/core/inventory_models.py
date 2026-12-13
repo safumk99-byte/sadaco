@@ -410,3 +410,61 @@ class StockMovement(UUIDModel):
     @property
     def signed_quantity(self):
         return self.quantity if self.direction == self.Direction.IN else -self.quantity
+
+
+class StocktakeRecord(UUIDModel, TimeStampedModel):
+    """Auditable physical count; stock correction is posted only after approval."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        APPROVED = "approved", "Approved"
+
+    division = models.ForeignKey(Division, on_delete=models.PROTECT, related_name="stocktakes")
+    material = models.ForeignKey(InventoryMaterial, on_delete=models.PROTECT, related_name="stocktakes")
+    counted_on = models.DateField(default=timezone.localdate)
+    book_quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    counted_quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    reason = models.TextField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    counted_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="stocktakes_counted")
+    approved_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, null=True, blank=True, related_name="stocktakes_approved")
+    adjustment_movement = models.OneToOneField("core.StockMovement", on_delete=models.PROTECT, null=True, blank=True, related_name="stocktake_record")
+
+    class Meta:
+        ordering = ["-counted_on", "-created_at"]
+        indexes = [models.Index(fields=["division", "status", "counted_on"], name="ix_stocktake_div_status")]
+
+    @property
+    def variance(self):
+        return self.counted_quantity - self.book_quantity
+
+    def clean(self):
+        errors = {}
+        if self.material_id and self.division_id != self.material.division_id:
+            errors["division"] = "Stocktake and material must belong to the same division."
+        if self.book_quantity is not None and self.book_quantity < 0:
+            errors["book_quantity"] = "Book quantity cannot be negative."
+        if self.counted_quantity is not None and self.counted_quantity < 0:
+            errors["counted_quantity"] = "Counted quantity cannot be negative."
+        if not (self.reason or "").strip():
+            errors["reason"] = "A reason is required for physical stock verification."
+        if self.status == self.Status.APPROVED and (not self.approved_by_id or not self.adjustment_movement_id):
+            errors["status"] = "Approved stocktakes require an approver and a posted adjustment."
+        if not self._state.adding:
+            previous = type(self).objects.get(pk=self.pk)
+            immutable = ("division_id", "material_id", "counted_on", "book_quantity", "counted_quantity", "reason", "counted_by_id")
+            if any(getattr(previous, field) != getattr(self, field) for field in immutable):
+                errors["id"] = "Stocktake count details are immutable; create a new count to correct them."
+            if previous.status == self.Status.APPROVED and self.status != self.Status.APPROVED:
+                errors["status"] = "An approved stocktake cannot be reopened."
+            if previous.status == self.Status.DRAFT and self.status not in {self.Status.DRAFT, self.Status.APPROVED}:
+                errors["status"] = "Invalid stocktake status transition."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Stocktake records are retained for audit and cannot be deleted.")
