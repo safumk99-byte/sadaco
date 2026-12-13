@@ -70,6 +70,76 @@ class PurchasingWorkflowTests(TestCase):
             actor=self.staff,
         )
 
+    def test_purchase_request_rejects_non_finite_quantities_and_estimates(self):
+        for field, values in (
+            ("quantity", {"quantity": "NaN", "estimated_unit_rate": "100"}),
+            ("estimated_unit_rate", {"quantity": "1", "estimated_unit_rate": "Infinity"}),
+        ):
+            with self.subTest(field=field):
+                with self.assertRaises(ValidationError):
+                    create_purchase_request(
+                        division_id=self.division.pk, supplier_id=self.supplier.pk,
+                        request_number=f"PR-NONFINITE-{field}", required_by=None, notes="",
+                        lines=[{"material_id": self.material.pk, **values}], actor=self.staff,
+                    )
+        self.assertEqual(PurchaseRequest.objects.filter(division=self.division).count(), 0)
+
+    def test_purchase_order_rejects_non_finite_agreed_rate(self):
+        request = self.create_request()
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
+        line = request.lines.get()
+        with self.assertRaises(ValidationError):
+            convert_purchase_request_to_order(
+                request_id=request.pk, purchase_order_number="PO-NONFINITE",
+                order_date=timezone.localdate(), expected_date=None,
+                rates=[{"request_line_id": str(line.pk), "unit_rate": "Infinity"}],
+                notes="", actor=self.staff,
+            )
+        self.assertEqual(PurchaseOrder.objects.filter(purchase_request=request).count(), 0)
+
+    def test_supplier_invoice_rejects_non_finite_total(self):
+        order = self.approve_and_order(self.create_request())
+        with self.assertRaises(ValidationError):
+            create_supplier_invoice(
+                purchase_order_id=order.pk, invoice_number="INV-NONFINITE",
+                invoice_date=timezone.localdate(), due_date=None, total_amount="NaN",
+                variance_reason="", reference="", notes="", actor=self.staff,
+            )
+        self.assertEqual(SupplierInvoice.objects.filter(purchase_order=order).count(), 0)
+
+    def test_goods_receipt_rejects_non_finite_quantities(self):
+        order = self.approve_and_order(self.create_request())
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-GRN-NONFINITE",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff,
+        )
+        line = order.lines.get()
+        with self.assertRaises(ValidationError):
+            create_goods_receipt(
+                purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+                grn_number="GRN-NONFINITE", received_date=None,
+                lines=[{"purchase_order_line_id": str(line.pk), "received_quantity": "NaN",
+                        "accepted_quantity": "1", "rejected_quantity": "0"}],
+                notes="", actor=self.staff,
+            )
+        self.assertEqual(GoodsReceiptNote.objects.filter(purchase_order=order).count(), 0)
+
+    def test_supplier_payment_rejects_non_finite_amount(self):
+        order = self.approve_and_order(self.create_request())
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-PAY-NONFINITE",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff,
+        )
+        with self.assertRaises(ValidationError):
+            record_supplier_payment(
+                invoice_id=invoice.pk, payment_date=None, amount="Infinity",
+                method="bank", reference="", notes="", actor=self.staff,
+            )
+        self.assertEqual(SupplierPayment.objects.filter(supplier_invoice=invoice).count(), 0)
+
     def test_request_approval_po_and_supplier_invoice_flow(self):
         request = self.create_request()
         self.assertEqual(request.estimated_total, Decimal("200"))
