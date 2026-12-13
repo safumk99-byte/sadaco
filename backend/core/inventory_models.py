@@ -372,6 +372,8 @@ class StockMovement(UUIDModel):
         if self.movement_type == self.MovementType.REVERSAL:
             if not self.reversal_of_id:
                 errors["reversal_of"] = "A reversal must reference its original movement."
+            elif self.reversal_of.movement_type == self.MovementType.REVERSAL:
+                errors["reversal_of"] = "A reversal entry cannot itself be reversed."
             elif (
                 self.reversal_of.material_id != self.material_id
                 or self.reversal_of.quantity != self.quantity
