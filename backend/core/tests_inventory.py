@@ -181,6 +181,8 @@ class InventoryFoundationTests(TestCase):
             storage_location="Reversal test rack",
         )
         issue = consume_offcut(offcut_id=offcut.pk, actor=self.staff, reason="Issue for job use")
+        offcut.refresh_from_db()
+        self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)
         with self.assertRaises(ValidationError):
             reverse_stock_movement(
                 movement_id=receipt.pk,
