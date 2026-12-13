@@ -73,8 +73,10 @@ def decide_site_visit(*, visit_id, actor, approve, note=""):
         raise ValidationError({"approval_note": "A reason is required when rejecting a site visit."})
     before = visit.status
     visit.status = SiteVisit.Status.APPROVED if approve else SiteVisit.Status.REJECTED
-    visit.approved_by = actor
-    visit.approved_at = timezone.now()
+    visit.decided_by = actor
+    visit.decided_at = timezone.now()
+    visit.approved_by = actor if approve else None
+    visit.approved_at = visit.decided_at if approve else None
     visit.approval_note = str(note).strip()
     visit.save()
     AuditEvent.objects.create(actor=actor, entity_type="SiteVisit", entity_id=visit.pk,
