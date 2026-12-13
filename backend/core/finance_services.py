@@ -20,6 +20,8 @@ def record_expense(*, division_id, expense_date=None, category, description, amo
         amount = Decimal(str(amount))
     except Exception:
         raise ValidationError({"amount": "Enter a valid expense amount."})
+    if not amount.is_finite():
+        raise ValidationError({"amount": "Expense amount must be a finite number."})
     if amount <= 0:
         raise ValidationError({"amount": "Expense amount must be greater than zero."})
     if payment_method not in ExpenseRecord.PaymentMethod.values:
