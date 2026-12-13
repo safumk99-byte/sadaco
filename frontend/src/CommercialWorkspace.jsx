@@ -28,6 +28,7 @@ const orderTransitions = row => {
 export default function CommercialWorkspace({ page, options, can, onError }) {
   const [rows, setRows] = useState([]);
   const [quotes, setQuotes] = useState([]);
+  const [siteVisits, setSiteVisits] = useState([]);
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionRow, setActionRow] = useState(null);
@@ -38,16 +39,17 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
   const [paymentMethod, setPaymentMethod] = useState("");
   const [paymentNotes, setPaymentNotes] = useState("");
   const [reason, setReason] = useState("");
-  const [form, setForm] = useState({ quotation_number: "", customer: "", division: "", enquiry: "", issue_date: new Date().toISOString().slice(0,10), valid_until: "", tax_rate: "", discount_amount: "0", terms: "", notes: "" });
+  const [form, setForm] = useState({ quotation_number: "", customer: "", division: "", enquiry: "", issue_date: new Date().toISOString().slice(0,10), valid_until: "", site_visit: "", tax_rate: "", discount_amount: "0", terms: "", notes: "" });
   const [items, setItems] = useState([{line_number:1,description:"",dimensions:"",quantity:"1",unit:"Nos",unit_price:"",material_cost:"",labour_cost:"",machine_cost:"",finishing_cost:"",packing_cost:"",delivery_installation_cost:"",image:null}]);
   const [orderForm, setOrderForm] = useState({ order_number: "", quotation: "", order_date: new Date().toISOString().slice(0,10), delivery_due_date: "", installation_required: false, installation_address: "" });
   const [filter, setFilter] = useState("");
   const endpoint = page === "quotations" ? "/quotations/" : "/sales-orders/";
   const load = useCallback(async () => {
     try {
-      const [main, q] = await Promise.all([api.get(endpoint), page === "sales-orders" ? api.get("/quotations/") : Promise.resolve([])]);
+      const [main, q, visits] = await Promise.all([api.get(endpoint), page === "sales-orders" ? api.get("/quotations/") : Promise.resolve([]), page === "quotations" ? api.get("/interior/site-visits/") : Promise.resolve([])]);
       setRows(Array.isArray(main) ? main : main.results || []);
       setQuotes(Array.isArray(q) ? q : q.results || []);
+      setSiteVisits(Array.isArray(visits) ? visits : visits.results || []);
     } catch (e) { onError(e.message); setRows([]); }
   }, [endpoint, page, onError]);
   useEffect(() => { load(); }, [load]);
@@ -74,7 +76,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
       if (taxRate!==null && (!Number.isFinite(taxRate)||taxRate<0)) throw new Error("Tax rate must be zero or a positive number.");
       const created = await api.post("/quotations/", {
         quotation_number: form.quotation_number, customer: form.customer, division: form.division,
-        enquiry: form.enquiry || null, issue_date: form.issue_date, valid_until: form.valid_until || null,
+        enquiry: form.enquiry || null, site_visit: form.site_visit || null, issue_date: form.issue_date, valid_until: form.valid_until || null,
         discount_amount: discount, tax_rate: taxRate, terms: form.terms, notes: form.notes,
         items: payloadItems.map((item,index)=>({...item,
           material_cost:items[index].material_cost===""?null:Number(items[index].material_cost),
@@ -168,6 +170,7 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
         <label>Customer<select required value={form.customer} onChange={e=>setForm({...form,customer:e.target.value})}><option value="">Select customer</option>{options.customers.map(c=><option key={c.id} value={c.id}>{c.customer_code} — {c.name}</option>)}</select></label>
         <label>Division<select required value={form.division} onChange={e=>setForm({...form,division:e.target.value})}><option value="">Select division</option>{options.divisions.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         <label>Related enquiry<select value={form.enquiry} onChange={e=>setForm({...form,enquiry:e.target.value})}><option value="">No linked enquiry</option>{options.enquiries.filter(x=>!form.division || x.division_id===form.division).map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
+        <label>Approved site visit<select value={form.site_visit} onChange={e=>setForm({...form,site_visit:e.target.value})}><option value="">No linked site visit</option>{siteVisits.filter(v=>v.status==="approved" && (!form.division || String(v.division)===String(form.division)) && (!form.customer || String(v.customer)===String(form.customer))).map(v=><option key={v.id} value={v.id}>{v.visit_reference} · {v.site_address}</option>)}</select></label>
         <label>Issue date<Field type="date" required value={form.issue_date} onChange={v=>setForm({...form,issue_date:v})}/></label>
         <label>Valid until<Field type="date" value={form.valid_until} onChange={v=>setForm({...form,valid_until:v})}/></label>
       </div>
