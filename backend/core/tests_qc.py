@@ -58,6 +58,14 @@ class QCInspectionTests(TestCase):
         self.assertEqual(qc_stage.status, ProductionStage.Status.REWORK)
 
         self.results["polishing"] = {"result": "passed", "reason": ""}
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.manager, reinspection_of_id=inspection.pk,
+                remarks="Cannot re-inspect before production rework is complete.",
+            )
+        stage.status = ProductionStage.Status.COMPLETED
+        stage.save()
         passed = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results, defects=[],
             actor=self.manager, reinspection_of_id=inspection.pk,
@@ -66,6 +74,45 @@ class QCInspectionTests(TestCase):
         self.assertEqual(passed.status, QCInspection.Status.PASSED)
         self.assertEqual(passed.inspection_number, 2)
         self.assertEqual(passed.reinspection_of_id, inspection.pk)
+
+    def test_failed_checklist_item_requires_a_linked_production_defect(self):
+        self.results["measurements"] = {"result": "failed", "reason": ""}
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.manager,
+            )
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
+
+    def test_reinspection_must_target_latest_failed_inspection(self):
+        self.results["polishing"] = {"result": "failed", "reason": ""}
+        stage = self.job.stages.get(stage_code="polishing-painting")
+        first = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results,
+            defects=[{
+                "checklist_item": "polishing", "defect_type": "Surface finish",
+                "severity": "major", "description": "Uneven finish",
+                "rework_stage": str(stage.pk),
+            }],
+            actor=self.manager,
+        )
+        second = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results,
+            defects=[{
+                "checklist_item": "polishing", "defect_type": "Surface finish",
+                "severity": "minor", "description": "Still uneven",
+                "rework_stage": str(stage.pk),
+            }],
+            actor=self.manager,
+        )
+        stage.status = ProductionStage.Status.COMPLETED
+        stage.save()
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.manager, reinspection_of_id=first.pk,
+            )
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 2)
 
     def test_not_applicable_check_requires_reason(self):
         self.results["electrical_led"] = {"result": "not_applicable", "reason": ""}
