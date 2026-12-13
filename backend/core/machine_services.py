@@ -62,6 +62,20 @@ def record_machine_operation(*, job_card_id, operation_type, duration_minutes=No
         raise ValidationError({"job_card": "Select a valid job card."})
     if not (is_founder(actor) or has_permission(actor, "production.machine.record", division_id=job.division_id)):
         raise ValidationError({"permission": "You cannot record machine operations for this division."})
+    for field, value in (
+        ("duration_minutes", duration_minutes),
+        ("area_sq_ft", area_sq_ft),
+        ("quantity", quantity),
+    ):
+        if value is not None:
+            try:
+                numeric_value = Decimal(str(value))
+            except Exception:
+                raise ValidationError({field: "Enter a valid number."})
+            if not numeric_value.is_finite():
+                raise ValidationError({field: "Value must be a finite number."})
+            if numeric_value < 0 or (field in {"duration_minutes", "area_sq_ft"} and numeric_value == 0):
+                raise ValidationError({field: "Enter a value greater than zero where required; negative values are not allowed."})
     occurred = performed_at or timezone.now()
     effective_date = timezone.localtime(occurred).date()
     rate_query = MachineRate.objects.filter(
