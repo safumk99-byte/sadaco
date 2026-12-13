@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from .models import AuditEvent, StaffProfile, StoredFile
 from .permissions import has_permission, is_founder
@@ -22,6 +23,11 @@ def complete_site_visit(*, visit_id, actor, visited_at, measurements, visit_repo
         raise ValidationError({"status": "Only scheduled visits can be completed."})
     if not isinstance(measurements, dict) or not measurements:
         raise ValidationError({"measurements": "Capture measurements as a non-empty structured object."})
+    parsed_visited_at = parse_datetime(str(visited_at)) if visited_at else None
+    if parsed_visited_at is None:
+        raise ValidationError({"visited_at": "Enter a valid visit date and time."})
+    if timezone.is_naive(parsed_visited_at):
+        parsed_visited_at = timezone.make_aware(parsed_visited_at)
     if not str(visit_report).strip():
         raise ValidationError({"visit_report": "A site visit report is required."})
     file_ids = list(evidence_file_ids or [])
@@ -31,7 +37,7 @@ def complete_site_visit(*, visit_id, actor, visited_at, measurements, visit_repo
     if len(files) != len(file_ids):
         raise ValidationError({"evidence_files": "Every evidence file must have been uploaded by the current user."})
     before = visit.status
-    visit.visited_at = visited_at
+    visit.visited_at = parsed_visited_at
     visit.measurements = measurements
     visit.visit_report = str(visit_report).strip()
     visit.wall_space_condition = str(wall_space_condition).strip()
