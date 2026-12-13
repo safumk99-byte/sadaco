@@ -316,6 +316,8 @@ class InventoryFoundationTests(TestCase):
     def test_material_master_rejects_bulk_mutation_bypasses(self):
         with self.assertRaises(ValidationError):
             InventoryMaterial.objects.filter(pk=self.material.pk).update(division=self.other_division)
+        with self.assertRaises(ValidationError):
+            InventoryMaterial.objects.filter(pk=self.material.pk).delete()
         changed = InventoryMaterial.objects.get(pk=self.material.pk)
         changed.division = self.other_division
         with self.assertRaises(ValidationError):
