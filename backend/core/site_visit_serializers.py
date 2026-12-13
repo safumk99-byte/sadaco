@@ -23,5 +23,10 @@ class SiteVisitSerializer(serializers.ModelSerializer):
             "approved_by", "approved_at", "approval_note", "created_at", "updated_at",
         )
 
+    def validate(self, attrs):
+        if self.instance and any(key in attrs for key in ("division", "customer", "enquiry", "visit_reference")):
+            raise serializers.ValidationError("Visit identity cannot be changed after scheduling.")
+        return attrs
+
     def get_evidence_file_ids(self, obj):
         return [str(value) for value in obj.evidence_files.values_list("pk", flat=True)]
