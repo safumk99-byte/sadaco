@@ -7,6 +7,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from .finance_models import ExpenseRecord, FinanceAccount
+from .finance_services import record_expense
 from .models import AuditEvent, Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
 
 
@@ -47,6 +48,20 @@ class FinanceCashbookTests(TestCase):
             with transaction.atomic():
                 with connection.cursor() as cursor:
                     cursor.execute("UPDATE core_expenserecord SET description = %s",["rewritten"])
+
+    def test_expense_service_rejects_non_finite_amounts(self):
+        for invalid in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(amount=invalid):
+                with self.assertRaises(ValidationError):
+                    record_expense(
+                        division_id=self.division.pk,
+                        category="Utilities",
+                        description="Invalid expense",
+                        amount=invalid,
+                        payment_method=ExpenseRecord.PaymentMethod.CASH,
+                        actor=self.staff,
+                    )
+        self.assertEqual(ExpenseRecord.objects.filter(division=self.division).count(), 0)
 
     def test_expense_api_records_audit_event_and_rejects_cross_division(self):
         response=self.client.post("/api/finance/expenses/",{
