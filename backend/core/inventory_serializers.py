@@ -222,3 +222,35 @@ class OffcutCreateSerializer(serializers.Serializer):
 class OffcutConsumeSerializer(serializers.Serializer):
     job_card = serializers.PrimaryKeyRelatedField(queryset=JobCard.objects.all(), required=False, allow_null=True)
     reason = serializers.CharField(required=False, allow_blank=True)
+
+
+from .inventory_models import StocktakeRecord
+
+
+class StocktakeRecordSerializer(serializers.ModelSerializer):
+    material_code = serializers.CharField(source="material.material_code", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    division_name = serializers.CharField(source="division.name", read_only=True)
+    variance = serializers.DecimalField(max_digits=15, decimal_places=3, read_only=True)
+    counted_by_name = serializers.CharField(source="counted_by.display_name", read_only=True)
+    approved_by_name = serializers.CharField(source="approved_by.display_name", read_only=True, allow_null=True)
+
+    class Meta:
+        model = StocktakeRecord
+        fields = [
+            "id", "division", "division_name", "material", "material_code", "material_name",
+            "counted_on", "book_quantity", "counted_quantity", "variance", "reason",
+            "status", "counted_by", "counted_by_name", "approved_by", "approved_by_name",
+            "adjustment_movement", "created_at", "updated_at",
+        ]
+        read_only_fields = [
+            "id", "division", "division_name", "variance", "status", "counted_by",
+            "counted_by_name", "approved_by", "approved_by_name", "adjustment_movement",
+            "created_at", "updated_at",
+        ]
+
+    def validate(self, attrs):
+        material = attrs.get("material", getattr(self.instance, "material", None))
+        if material and not material.is_active:
+            raise serializers.ValidationError({"material": "Inactive materials cannot be counted."})
+        return attrs
