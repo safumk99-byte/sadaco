@@ -415,6 +415,8 @@ def reverse_stock_movement(*, movement_id, actor, reason):
     original = StockMovement.objects.select_related("material", "offcut").get(pk=movement_id)
     material = InventoryMaterial.objects.select_for_update().get(pk=original.material_id)
     original = StockMovement.objects.select_for_update().get(pk=original.pk)
+    if original.movement_type == StockMovement.MovementType.REVERSAL:
+        raise ValidationError({"movement": "A reversal entry cannot itself be reversed; correct the original transaction through an authorized new movement."})
     if hasattr(original, "reversed_by"):
         raise ValidationError({"movement": "This movement has already been reversed."})
     if original.movement_type == StockMovement.MovementType.OFFCUT_RETURN and original.offcut_id:
