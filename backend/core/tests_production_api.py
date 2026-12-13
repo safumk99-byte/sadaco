@@ -1392,6 +1392,13 @@ class ProductionDataModelTests(TestCase):
             category="Acrylic",
             unit="sheet",
         )
+        MaterialRate.objects.create(
+            material=material,
+            rate_type=MaterialRate.RateType.PURCHASE,
+            rate=Decimal("100.0000"),
+            effective_from=timezone.localdate(),
+            created_by=self.manager,
+        )
         post_stock_movement(
             material_id=material.pk,
             movement_type=StockMovement.MovementType.OPENING,
