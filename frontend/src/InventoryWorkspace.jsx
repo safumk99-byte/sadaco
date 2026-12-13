@@ -138,7 +138,18 @@ export default function InventoryWorkspace({ user, options, onError }) {
     finally { setSaving(false); }
   }
 
-  async function createStocktake(event) {\n    event.preventDefault(); setSaving(true); onError("");\n    try { await api.post("/inventory/stocktakes/", stocktakeForm); setShowForm(false); setStocktakeForm({ material: "", counted_on: today(), counted_quantity: "", reason: "" }); await load(); }\n    catch (error) { onError(error.message); } finally { setSaving(false); }\n  }\n\n  async function approveStocktake(item) {\n    if (!window.confirm(`Approve physical count for ${item.material_code}? Variance ${qty(item.variance)} will be posted to the stock ledger.`)) return;\n    try { await api.post(`/inventory/stocktakes/${item.id}/approve/`, {}); await load(); } catch (error) { onError(error.message); }\n  }\n\n  async function createOffcut(event) {
+  async function createStocktake(event) {
+    event.preventDefault(); setSaving(true); onError("");
+    try { await api.post("/inventory/stocktakes/", stocktakeForm); setShowForm(false); setStocktakeForm({ material: "", counted_on: today(), counted_quantity: "", reason: "" }); await load(); }
+    catch (error) { onError(error.message); } finally { setSaving(false); }
+  }
+
+  async function approveStocktake(item) {
+    if (!window.confirm(`Approve physical count for ${item.material_code}? Variance ${qty(item.variance)} will be posted to the stock ledger.`)) return;
+    try { await api.post(`/inventory/stocktakes/${item.id}/approve/`, {}); await load(); } catch (error) { onError(error.message); }
+  }
+
+  async function createOffcut(event) {
     event.preventDefault(); setSaving(true); onError("");
     try {
       await api.post("/inventory/offcuts/", { ...offcutForm, source_job_card: offcutForm.source_job_card || null, source_issue: offcutForm.source_issue || null });
