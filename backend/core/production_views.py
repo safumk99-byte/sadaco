@@ -192,6 +192,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
                     amount = Decimal(str(request.data.get("amount", "")))
                 except Exception:
                     raise APIValidationError({"amount": "Enter a valid cost amount."})
+                if not amount.is_finite():
+                    raise APIValidationError({"amount": "Amount must be a finite number."})
                 if not description or amount <= 0:
                     raise APIValidationError({"detail": "A description and positive amount are required."})
             if record_type == "close":
@@ -218,6 +220,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
                             dimensions[field] = Decimal(str(raw_value))
                         except Exception:
                             raise APIValidationError({field: "Enter a valid non-negative number."})
+                        if not dimensions[field].is_finite():
+                            raise APIValidationError({field: "Value must be a finite number."})
                         if dimensions[field] < 0:
                             raise APIValidationError({field: "Value cannot be negative."})
                 planned_staff_id = request.data.get("planned_staff") or None
