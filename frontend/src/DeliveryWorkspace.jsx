@@ -92,13 +92,13 @@ export default function DeliveryWorkspace({ options, onError }) {
           {(item.status==="out_for_delivery"||item.status==="installation_pending")&&<input aria-label="Delivery or installation evidence" type="file" accept="image/*,.pdf" onChange={e=>setEvidenceFiles(v=>({...v,[item.id]:e.target.files?.[0]||null}))}/>}
           {item.status==="out_for_delivery"&&<>
             <input aria-label="Customer delivery confirmation" placeholder="Customer confirmation" value={confirmations[item.id]||""} onChange={e=>setConfirmations(v=>({...v,[item.id]:e.target.value}))}/>
-            <button className="primary" disabled={saving} onClick={()=>transition(item,"delivered")}>Mark delivered</button>
+            <button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()} onClick={()=>transition(item,"delivered")}>Mark delivered</button>
           </>}
           {item.status==="delivered"&&item.installation_required&&<button className="secondary" disabled={saving} onClick={()=>transition(item,"installation_pending")}>Installation pending</button>}
-          {item.status==="delivered"&&!item.installation_required&&<button className="primary" disabled={saving} onClick={()=>transition(item,"installation_completed")}>Complete handover</button>}
+          {item.status==="delivered"&&!item.installation_required&&<button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()} onClick={()=>transition(item,"installation_completed")}>Complete handover</button>}
           {item.status==="installation_pending"&&<>
             <input aria-label="Installation confirmation" placeholder="Customer installation confirmation" value={confirmations[item.id]||""} onChange={e=>setConfirmations(v=>({...v,[item.id]:e.target.value}))}/>
-            <button className="primary" disabled={saving} onClick={()=>transition(item,"installation_completed")}>Complete installation</button>
+            <button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()} onClick={()=>transition(item,"installation_completed")}>Complete installation</button>
           </>}
         </div>
       </div>)}
