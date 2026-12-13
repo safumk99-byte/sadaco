@@ -69,6 +69,9 @@ class DeliveryJob(UUIDModel):
                 errors["created_by"] = "Delivery creator must have delivery management permission in this division."
         if self.assigned_staff_id and self.division_id and not staff_has_division_access(self.assigned_staff_id, self.division_id):
             errors["assigned_staff"] = "Delivery assignee must belong to the delivery division."
+        if self._state.adding and self.sales_order_id:
+            if self.sales_order.balance_due > 0 and not self.sales_order.approved_credit:
+                errors["sales_order"] = "Final payment must be received before delivery unless Founder-approved credit is recorded."
         if self._state.adding and self.job_card_id:
             from .qc_models import QCInspection
             latest = QCInspection.objects.filter(job_card_id=self.job_card_id).order_by("-inspection_number").first()
