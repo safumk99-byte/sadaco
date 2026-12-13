@@ -24,6 +24,18 @@ class ImmutablePurchasingManager(models.Manager.from_queryset(ImmutablePurchasin
     pass
 
 
+class PurchaseRequestLineQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Purchase request lines cannot be changed through bulk updates; use a controlled draft workflow.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Purchase request lines cannot be changed through bulk updates; use a controlled draft workflow.")
+
+
+class PurchaseRequestLineManager(models.Manager.from_queryset(PurchaseRequestLineQuerySet)):
+    pass
+
+
 class Supplier(UUIDModel, TimeStampedModel):
     division = models.ForeignKey(Division, on_delete=models.PROTECT, related_name="suppliers")
     supplier_code = models.CharField(max_length=60)
@@ -122,6 +134,8 @@ class PurchaseRequest(UUIDModel, TimeStampedModel):
 
 
 class PurchaseRequestLine(UUIDModel, TimeStampedModel):
+    objects = PurchaseRequestLineManager()
+
     purchase_request = models.ForeignKey(PurchaseRequest, on_delete=models.PROTECT, related_name="lines")
     material = models.ForeignKey(InventoryMaterial, on_delete=models.PROTECT, related_name="purchase_request_lines")
     quantity = models.DecimalField(max_digits=14, decimal_places=3)
