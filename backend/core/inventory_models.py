@@ -322,8 +322,21 @@ class StockMovement(UUIDModel):
         if self.movement_type == self.MovementType.PURCHASE_RECEIPT:
             if self.direction != self.Direction.IN or not (self.purchase_order_line_id and self.supplier_invoice_id and self.goods_receipt_note_id):
                 errors["purchase_order_line"] = "Purchase receipts must be posted from a goods receipt note, invoice and purchase order line."
+        elif self.movement_type == self.MovementType.REVERSAL and self.reversal_of_id:
+            original_purchase_refs = (
+                self.reversal_of.purchase_order_line_id,
+                self.reversal_of.supplier_invoice_id,
+                self.reversal_of.goods_receipt_note_id,
+            )
+            reversal_purchase_refs = (
+                self.purchase_order_line_id,
+                self.supplier_invoice_id,
+                self.goods_receipt_note_id,
+            )
+            if reversal_purchase_refs != original_purchase_refs:
+                errors["purchase_order_line"] = "A reversal must preserve the original purchase document references exactly."
         elif self.purchase_order_line_id or self.supplier_invoice_id or self.goods_receipt_note_id:
-            errors["purchase_order_line"] = "Purchase document references are only valid on purchase receipts."
+            errors["purchase_order_line"] = "Purchase document references are only valid on purchase receipts and their reversals."
         if self.job_card_id and self.sales_order_id and self.job_card.sales_order_id != self.sales_order_id:
             errors["sales_order"] = "Sales order must match the selected job card."
         if self.employee_id and self.division_id and not staff_has_division_access(self.employee_id, self.division_id):
