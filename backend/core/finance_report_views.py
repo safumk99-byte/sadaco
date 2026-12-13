@@ -113,13 +113,35 @@ class FinanceReportsView(APIView):
         if division:
             divisions=divisions.filter(pk=division)
         for item in divisions.order_by("name"):
-            scoped_orders=orders.filter(division=item)
+            scoped_orders = orders.filter(division=item)
+            scoped_order_ids = set(scoped_orders.values_list("pk", flat=True))
+            scoped_jobs = [(job, result) for job, result in job_cost_rows if job.division_id == item.pk]
+            covered_scoped_order_ids = {job.sales_order_id for job, _ in scoped_jobs}
+            scoped_cost_complete = bool(scoped_order_ids) and covered_scoped_order_ids == scoped_order_ids and all(
+                result["complete"] for _, result in scoped_jobs
+            )
+            scoped_job_cost_total = (
+                sum((result["actual_cost"] for _, result in scoped_jobs), Decimal("0"))
+                if scoped_cost_complete else None
+            )
+            scoped_sales_total = scoped_orders.aggregate(total=Sum("grand_total"))["total"] or Decimal("0")
             division_rows.append({
-                "division_id":str(item.pk),"division_name":item.name,
-                "sales_total":str(scoped_orders.aggregate(total=Sum("grand_total"))["total"] or Decimal("0")),
-                "customer_receivables":str(scoped_orders.filter(balance_due__gt=0).aggregate(total=Sum("balance_due"))["total"] or Decimal("0")),
-                "expenses":str(expenses.filter(division=item).aggregate(total=Sum("amount"))["total"] or Decimal("0")),
-                "supplier_payments":str(supplier_payments.filter(supplier_invoice__purchase_order__division=item).aggregate(total=Sum("amount"))["total"] or Decimal("0")),
+                "division_id": str(item.pk),
+                "division_name": item.name,
+                "sales_total": str(scoped_sales_total),
+                "customer_receivables": str(scoped_orders.filter(balance_due__gt=0).aggregate(total=Sum("balance_due"))["total"] or Decimal("0")),
+                "expenses": str(expenses.filter(division=item).aggregate(total=Sum("amount"))["total"] or Decimal("0")),
+                "supplier_payments": str(supplier_payments.filter(supplier_invoice__purchase_order__division=item).aggregate(total=Sum("amount"))["total"] or Decimal("0")),
+                "job_cost_total": str(scoped_job_cost_total) if scoped_job_cost_total is not None else None,
+                "gross_profit": str(scoped_sales_total - scoped_job_cost_total) if scoped_job_cost_total is not None else None,
+                "job_cost_coverage": {
+                    "orders": len(scoped_order_ids),
+                    "orders_with_job_cards": len(covered_scoped_order_ids),
+                    "job_cards": len(scoped_jobs),
+                    "jobs_with_complete_costs": sum(1 for _, result in scoped_jobs if result["complete"]),
+                },
+                "profit_status": "gross_profit_ready_net_profit_pending" if scoped_job_cost_total is not None else "pending_job_costing_integration",
+                "net_profit": None,
             })
         return Response({
             "sales_total":str(sales_total),
