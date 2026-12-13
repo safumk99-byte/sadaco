@@ -932,6 +932,44 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(entry.hourly_rate_snapshot, Decimal("150.0000"))
         self.assertEqual(entry.labour_cost_snapshot, Decimal("300.0000"))
 
+    def test_job_costing_rejects_non_finite_amounts_and_estimate_dimensions(self):
+        job_url = f"/api/job-cards/{self.job_card.pk}/costing/"
+        for invalid in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(field="amount", value=invalid):
+                response = self.client.post(
+                    job_url,
+                    {"record_type": "actual", "cost_type": "finishing",
+                     "description": "Invalid amount", "amount": invalid},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400, response.data)
+
+            with self.subTest(field="planned_rate", value=invalid):
+                response = self.client.post(
+                    job_url,
+                    {"record_type": "estimate", "cost_type": "material",
+                     "description": "Invalid planned rate", "amount": "1",
+                     "planned_rate": invalid},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400, response.data)
+
+    def test_labour_rate_api_rejects_non_finite_hourly_rates(self):
+        founder_role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=self.manager, role=founder_role, division=None)
+        endpoint = "/api/finance/job-labour-rates/"
+        for invalid in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(hourly_rate=invalid):
+                response = self.client.post(
+                    endpoint,
+                    {"division": str(self.division.pk), "hourly_rate": invalid,
+                     "effective_from": "2026-12-01"},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(JobLabourRate.objects.filter(division=self.division).count(), 0)
+
+
     def test_job_costing_endpoint_records_audited_additional_cost(self):
         job_id = str(self.job_card.pk)
         result = self.client.post(
