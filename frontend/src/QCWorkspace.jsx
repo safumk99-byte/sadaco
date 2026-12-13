@@ -38,7 +38,9 @@ export default function QCWorkspace({ user, options, onError }) {
 
   const selectedJob = jobs.find(job=>job.id===jobCard);
   const staff = (options.staff||[]).filter(person=>(person.division_ids||[]).includes(selectedJob?.division));
-  const previous = inspections.filter(item=>item.job_card===jobCard && item.status!=="passed");
+  const jobInspections = inspections.filter(item=>item.job_card===jobCard).sort((a,b)=>b.inspection_number-a.inspection_number);
+  const latestInspection = jobInspections[0] || null;
+  const previous = latestInspection && latestInspection.status!=="passed" ? [latestInspection] : [];
 
   function updateResult(code,key,value) {
     setResults(current=>({...current,[code]:{...current[code],[key]:value}}));
@@ -93,7 +95,7 @@ export default function QCWorkspace({ user, options, onError }) {
       </div>
       <div className="panel-head"><div><h4>Defects and rework</h4><p className="muted">Assign each defect to the production stage responsible for correction.</p></div><button type="button" className="secondary" onClick={()=>setDefects(items=>[...items,{checklist_item:"",defect_type:"",severity:"minor",description:"",rework_stage:"",assigned_to:""}])}>＋ Add defect</button></div>
       {defects.map((defect,index)=><div className="form-grid" key={index}>
-        <label>Checklist item<select required value={defect.checklist_item} onChange={event=>updateDefect(index,"checklist_item",event.target.value)}><option value="">Select item</option>{ITEMS.map(([code,title])=><option key={code} value={code}>{title}</option>)}</select></label>
+        <label>Checklist item<select required value={defect.checklist_item} onChange={event=>updateDefect(index,"checklist_item",event.target.value)}><option value="">Select item</option>{ITEMS.filter(([code])=>results[code].result==="failed").map(([code,title])=><option key={code} value={code}>{title}</option>)}</select></label>
         <label>Defect type<input required value={defect.defect_type} onChange={event=>updateDefect(index,"defect_type",event.target.value)}/></label>
         <label>Severity<select value={defect.severity} onChange={event=>updateDefect(index,"severity",event.target.value)}><option value="minor">Minor</option><option value="major">Major</option><option value="critical">Critical</option></select></label>
         <label>Rework stage<select required value={defect.rework_stage} onChange={event=>updateDefect(index,"rework_stage",event.target.value)}><option value="">Select stage</option>{(selectedJob?.stages||[]).map(stage=><option key={stage.id} value={stage.id}>{stage.stage_name}</option>)}</select></label>
