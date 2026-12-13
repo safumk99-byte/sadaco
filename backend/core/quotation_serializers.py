@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from .models import Quotation, QuotationItem, StoredFile
 from .permissions import active_staff_profile, is_founder
+from .site_visit_models import SiteVisit
 
 CENT = Decimal("0.01")
 
@@ -102,7 +103,7 @@ class QuotationSerializer(serializers.ModelSerializer):
     subtotal = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     tax_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     total_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
-    site_visit = serializers.PrimaryKeyRelatedField(queryset=__import__("core.site_visit_models", fromlist=["SiteVisit"]).SiteVisit.objects.all(), required=False, allow_null=True)
+    site_visit = serializers.PrimaryKeyRelatedField(queryset=SiteVisit.objects.all(), required=False, allow_null=True)
 
     class Meta:
         model = Quotation
