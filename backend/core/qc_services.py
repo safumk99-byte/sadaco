@@ -62,6 +62,12 @@ def record_qc_inspection(*, job_card_id, checklist_results, defects, actor,
 
     latest_inspection = QCInspection.objects.select_for_update().filter(job_card=job).order_by("-inspection_number").first()
     previous = None
+    if latest_inspection is None and reinspection_of_id:
+        raise ValidationError({"reinspection_of": "The first inspection cannot reference an earlier inspection."})
+    if latest_inspection and latest_inspection.status == QCInspection.Status.PASSED:
+        raise ValidationError({"job_card": "This job has already passed its latest QC inspection."})
+    if latest_inspection and not reinspection_of_id:
+        raise ValidationError({"reinspection_of": "Re-inspection must reference the latest failed or rework-required inspection."})
     if reinspection_of_id:
         previous = QCInspection.objects.select_for_update().filter(pk=reinspection_of_id, job_card=job).first()
         if previous is None or previous.status == QCInspection.Status.PASSED:
@@ -83,11 +89,16 @@ def record_qc_inspection(*, job_card_id, checklist_results, defects, actor,
 
     latest_number = latest_inspection.inspection_number if latest_inspection else 0
     failed_items = [code for code, result in checklist_results.items() if result["result"] == "failed"]
-    defect_items = {defect.get("checklist_item") for defect in defects if isinstance(defect, dict)}
+    defect_items = {defect.get("checklist_item") for defect in normalized_defects}
     missing_defects = sorted(set(failed_items) - defect_items)
+    unrelated_defects = sorted(defect_items - set(failed_items))
     if missing_defects:
         raise ValidationError({
             "defects": f"Record a production rework defect for every failed checklist item: {', '.join(missing_defects)}."
+        })
+    if unrelated_defects:
+        raise ValidationError({
+            "defects": f"Defects must reference checklist items marked failed: {', '.join(unrelated_defects)}."
         })
     if normalized_defects:
         status = QCInspection.Status.REWORK_REQUIRED
