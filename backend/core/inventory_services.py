@@ -409,6 +409,15 @@ def reverse_stock_movement(*, movement_id, actor, reason):
     original = StockMovement.objects.select_for_update().get(pk=original.pk)
     if hasattr(original, "reversed_by"):
         raise ValidationError({"movement": "This movement has already been reversed."})
+    if original.movement_type == StockMovement.MovementType.OFFCUT_RETURN and original.offcut_id:
+        offcut = OffcutRecord.objects.select_for_update().get(pk=original.offcut_id)
+        if offcut.status == OffcutRecord.Status.CONSUMED:
+            raise ValidationError({
+                "movement": (
+                    "A returned offcut cannot be reversed while it is consumed by a job. "
+                    "Reverse its offcut issue first."
+                )
+            })
     if original.movement_type == StockMovement.MovementType.JOB_ISSUE:
         has_material_line = JobCardMaterialLine.objects.filter(source_issue=original).exists()
         has_active_allocations = StockMovement.objects.filter(
