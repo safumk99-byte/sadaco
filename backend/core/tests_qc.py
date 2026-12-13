@@ -75,6 +75,54 @@ class QCInspectionTests(TestCase):
         self.assertEqual(passed.inspection_number, 2)
         self.assertEqual(passed.reinspection_of_id, inspection.pk)
 
+    def test_failed_inspection_cannot_be_bypassed_without_reinspection_reference(self):
+        self.results["cutting"] = {"result": "failed", "reason": ""}
+        stage = self.job.stages.get(stage_code="cutting")
+        failed = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results,
+            defects=[{
+                "checklist_item": "cutting", "defect_type": "Cut accuracy",
+                "severity": "major", "description": "Dimension outside approved tolerance",
+                "rework_stage": str(stage.pk),
+            }],
+            actor=self.manager,
+        )
+        stage.status = ProductionStage.Status.COMPLETED
+        stage.save()
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.manager,
+            )
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 1)
+
+    def test_passed_job_cannot_receive_an_unlinked_duplicate_inspection(self):
+        first = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+            actor=self.manager,
+        )
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.manager,
+            )
+        self.assertEqual(first.status, QCInspection.Status.PASSED)
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 1)
+
+    def test_defect_cannot_be_attached_to_a_checklist_item_that_passed(self):
+        stage = self.job.stages.get(stage_code="polishing-painting")
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results,
+                defects=[{
+                    "checklist_item": "polishing", "defect_type": "Surface finish",
+                    "severity": "minor", "description": "Unreported checklist failure",
+                    "rework_stage": str(stage.pk),
+                }],
+                actor=self.manager,
+            )
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
+
     def test_failed_checklist_item_requires_a_linked_production_defect(self):
         self.results["measurements"] = {"result": "failed", "reason": ""}
         with self.assertRaises(ValidationError):
