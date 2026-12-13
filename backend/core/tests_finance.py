@@ -106,6 +106,16 @@ class FinanceCashbookTests(TestCase):
         self.assertIsNone(response.data["net_profit"])
         self.assertEqual(response.data["profit_status"],"pending_job_costing_integration")
         self.assertEqual(len(response.data["division_summary"]),1)
+        division = response.data["division_summary"][0]
+        self.assertIsNone(division["job_cost_total"])
+        self.assertIsNone(division["gross_profit"])
+        self.assertIsNone(division["net_profit"])
+        self.assertEqual(division["job_cost_coverage"], {
+            "orders": 0,
+            "orders_with_job_cards": 0,
+            "job_cards": 0,
+            "jobs_with_complete_costs": 0,
+        })
 
 
     def test_manager_expense_above_configured_limit_requires_founder_approval(self):
