@@ -37,6 +37,11 @@ class PurchaseRequestLineQuerySet(models.QuerySet):
     def bulk_create(self, objs, **kwargs):
         raise ValidationError("Purchase request lines must be created through the validated draft workflow.")
 
+    def delete(self):
+        if self.exclude(purchase_request__status="draft").exists():
+            raise ValidationError("Submitted purchase request lines cannot be deleted.")
+        return super().delete()
+
 
 class PurchaseRequestLineManager(models.Manager.from_queryset(PurchaseRequestLineQuerySet)):
     pass
