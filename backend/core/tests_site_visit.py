@@ -79,5 +79,4 @@ class SiteVisitWorkflowTests(TestCase):
         visit = self.create_visit()
         self.client.force_authenticate(self.outsider.user)
         response = self.client.get("/api/interior/site-visits/")
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(any(row["id"] == str(visit.pk) for row in response.data))
+        self.assertEqual(response.status_code, 403)
