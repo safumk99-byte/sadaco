@@ -16,6 +16,8 @@ class DeliveryWorkflowTests(TestCase):
         response = ProductionAPITests.create_job_card(self, "DELIVERY-TEST-JOB")
         self.assertEqual(response.status_code, 201, response.data)
         self.job = JobCard.objects.get(pk=response.data["id"])
+        self.job.sales_order.approved_credit = True
+        self.job.sales_order.save(update_fields=["approved_credit"])
         role = Role.objects.get(code="manager")
         for code in ("production.qc.inspect","production.delivery.manage"):
             permission, _ = Permission.objects.get_or_create(code=code, defaults={"description":code})
@@ -82,3 +84,27 @@ class DeliveryWorkflowTests(TestCase):
             transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,actor=self.manager)
         with self.assertRaises(ValidationError):
             transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.OUT_FOR_DELIVERY,actor=self.manager)
+
+    def test_delivery_is_blocked_without_final_payment_or_approved_credit(self):
+        self.job.sales_order.approved_credit = False
+        self.job.sales_order.save(update_fields=["approved_credit"])
+        self.clear_qc_and_packing()
+        with self.assertRaises(ValidationError):
+            create_delivery_job(job_card_id=self.job.pk,delivery_address="Customer address",
+                contact_name="Customer",contact_phone="9000000000",installation_required=False,actor=self.manager)
+        self.assertFalse(DeliveryJob.objects.filter(job_card=self.job).exists())
+
+    def test_dispatch_rechecks_final_payment_or_approved_credit(self):
+        self.clear_qc_and_packing()
+        delivery = create_delivery_job(job_card_id=self.job.pk,delivery_address="Customer address",
+            contact_name="Customer",contact_phone="9000000000",installation_required=False,actor=self.manager)
+        transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.SCHEDULED,
+            actor=self.manager,scheduled_at=timezone.now()+timezone.timedelta(days=1),
+            assigned_staff_id=self.manager.pk)
+        self.job.sales_order.approved_credit = False
+        self.job.sales_order.save(update_fields=["approved_credit"])
+        with self.assertRaises(ValidationError):
+            transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.OUT_FOR_DELIVERY,
+                actor=self.manager)
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status,DeliveryJob.Status.SCHEDULED)
