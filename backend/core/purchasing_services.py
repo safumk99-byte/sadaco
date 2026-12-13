@@ -169,6 +169,11 @@ def create_goods_receipt(*, purchase_order_id, supplier_invoice_id, grn_number, 
     invoice = SupplierInvoice.objects.filter(pk=supplier_invoice_id, purchase_order=order).first()
     if invoice is None:
         raise ValidationError({"supplier_invoice": "Select an invoice belonging to this purchase order."})
+    line_ids = [str(row["purchase_order_line_id"]) for row in lines]
+    if not line_ids:
+        raise ValidationError({"lines": "A goods receipt requires at least one line."})
+    if len(line_ids) != len(set(line_ids)):
+        raise ValidationError({"lines": "A purchase order line may appear only once in a goods receipt."})
     receipt = GoodsReceiptNote.objects.create(division=order.division, purchase_order=order,
         supplier_invoice=invoice, grn_number=grn_number.strip(), received_date=received_date or timezone.localdate(),
         received_by=actor, notes=notes.strip())
