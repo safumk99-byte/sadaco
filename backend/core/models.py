@@ -351,7 +351,6 @@ class CustomerCommunication(UUIDModel):
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="communications")
     enquiry = models.ForeignKey(Enquiry, on_delete=models.PROTECT, null=True, blank=True)
-    site_visit = models.OneToOneField("core.SiteVisit", on_delete=models.PROTECT, null=True, blank=True, related_name="quotation")
     division = models.ForeignKey(Division, on_delete=models.PROTECT)
     channel = models.CharField(max_length=30, choices=Channel.choices)
     direction = models.CharField(max_length=20, blank=True)
@@ -431,6 +430,7 @@ class Quotation(UUIDModel, TimeStampedModel):
     quotation_number = models.CharField(max_length=40, unique=True)
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="quotations")
     enquiry = models.ForeignKey(Enquiry, on_delete=models.PROTECT, null=True, blank=True)
+    site_visit = models.OneToOneField("core.SiteVisit", on_delete=models.PROTECT, null=True, blank=True, related_name="quotation")
     division = models.ForeignKey(Division, on_delete=models.PROTECT)
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
     issue_date = models.DateField(null=True, blank=True)
