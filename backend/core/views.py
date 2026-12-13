@@ -103,6 +103,7 @@ def crm_form_options(request):
             "id": str(item.pk),
             "label": f"{item.enquiry_number} — {item.customer.display_name}",
             "division_id": str(item.division_id),
+            "customer_id": str(item.customer_id),
         }
         for item in enquiries.order_by("-enquiry_date", "-created_at")[:500]
         if has_permission(profile, "crm.followup.create", division_id=item.division_id)
