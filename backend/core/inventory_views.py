@@ -89,13 +89,17 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
             ledger_value=Coalesce(
                 Sum(Case(
                     When(
-                        stock_movements__direction=StockMovement.Direction.IN,
-                        stock_movements__unit_rate__isnull=False,
+                        Q(stock_movements__direction=StockMovement.Direction.IN)
+                        & Q(stock_movements__unit_rate__isnull=False)
+                        & ~Q(stock_movements__movement_type=StockMovement.MovementType.WASTAGE)
+                        & ~Q(stock_movements__reversal_of__movement_type=StockMovement.MovementType.WASTAGE),
                         then=F("stock_movements__quantity") * F("stock_movements__unit_rate"),
                     ),
                     When(
-                        stock_movements__direction=StockMovement.Direction.OUT,
-                        stock_movements__unit_rate__isnull=False,
+                        Q(stock_movements__direction=StockMovement.Direction.OUT)
+                        & Q(stock_movements__unit_rate__isnull=False)
+                        & ~Q(stock_movements__movement_type=StockMovement.MovementType.WASTAGE)
+                        & ~Q(stock_movements__reversal_of__movement_type=StockMovement.MovementType.WASTAGE),
                         then=-(F("stock_movements__quantity") * F("stock_movements__unit_rate")),
                     ),
                     default=Value(Decimal("0")),
