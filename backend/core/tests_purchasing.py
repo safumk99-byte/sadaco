@@ -214,6 +214,13 @@ class PurchasingWorkflowTests(TestCase):
             ])
         self.assertFalse(PurchaseOrder.objects.filter(purchase_order_number="PO-BULK").exists())
 
+    def test_submitted_purchase_request_lines_reject_queryset_delete(self):
+        request = self.create_request()
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        with self.assertRaisesMessage(ValidationError, "Submitted purchase request lines cannot be deleted"):
+            request.lines.all().delete()
+        self.assertEqual(request.lines.count(), 1)
+
     def test_submitted_purchase_request_lines_reject_queryset_mutation(self):
         request = self.create_request()
         submit_purchase_request(request_id=request.pk, actor=self.staff)
