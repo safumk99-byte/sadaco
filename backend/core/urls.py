@@ -49,6 +49,7 @@ router.register("production/machine-rates", MachineRateViewSet, basename="machin
 router.register("production/machine-operations", MachineOperationViewSet, basename="machine-operation")
 router.register("production/qc-inspections", QCInspectionViewSet, basename="qc-inspection")
 router.register("production/deliveries", DeliveryJobViewSet, basename="delivery-job")
+router.register("interior/site-visits", SiteVisitViewSet, basename="site-visit")
 router.register("finance/expenses", ExpenseRecordViewSet, basename="finance-expense")
 
 urlpatterns = [
