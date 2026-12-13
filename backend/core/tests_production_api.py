@@ -1382,3 +1382,106 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(movement.sales_order_id, job.sales_order_id)
         offcut.refresh_from_db()
         self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)
+
+
+    def test_material_costing_end_to_end_reconciles_consumption_wastage_offcut_and_reuse(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division,
+            material_code="COSTING-E2E-ACRYLIC",
+            name="Costing E2E acrylic",
+            category="Acrylic",
+            unit="sheet",
+        )
+        post_stock_movement(
+            material_id=material.pk,
+            movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"),
+            unit_rate=Decimal("100.0000"),
+            actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk,
+            movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"),
+            job_card_id=self.job_card.pk,
+            actor=self.manager,
+        )
+        line = JobCardMaterialLine.objects.create(
+            job_card=self.job_card,
+            line_number=1,
+            material_name=material.name,
+            inventory_material=material,
+            source_issue=issue,
+            unit=material.unit,
+            planned_quantity=Decimal("2.000"),
+            actual_quantity=Decimal("1.000"),
+        )
+        wastage = post_stock_movement(
+            material_id=material.pk,
+            movement_type=StockMovement.MovementType.WASTAGE,
+            quantity=Decimal("0.500"),
+            job_card_id=self.job_card.pk,
+            source_issue_id=issue.pk,
+            actor=self.manager,
+        )
+        offcut, receipt = record_offcut_return(
+            material_id=material.pk,
+            offcut_code="COSTING-E2E-OFFCUT",
+            width_mm=Decimal("300"),
+            height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("50000"),
+            quantity=Decimal("0.500"),
+            actor=self.manager,
+            source_job_card_id=self.job_card.pk,
+            source_issue_id=issue.pk,
+            storage_location="Reusable rack",
+        )
+
+        source_cost = calculate_job_cost(self.job_card)
+        self.assertEqual(source_cost["material_cost"], Decimal("100.0000"))
+        self.assertEqual(source_cost["wastage_cost"], Decimal("50.0000"))
+        self.assertEqual(source_cost["known_cost_subtotal"], Decimal("150.0000"))
+        self.assertEqual(source_cost["material_reconciliation"][0]["status"], "balanced")
+        self.assertEqual(source_cost["material_reconciliation"][0]["unallocated_quantity"], Decimal("0.000"))
+
+        destination_response = ProductionAPITests.create_job_card(
+            self, job_number="COSTING-E2E-DESTINATION"
+        )
+        self.assertEqual(destination_response.status_code, 201, destination_response.data)
+        destination_job = JobCard.objects.get(pk=destination_response.data["id"])
+        reuse = self.client.post(
+            f"/api/inventory/offcuts/{offcut.pk}/consume/",
+            {"job_card": str(destination_job.pk), "reason": "Reuse on destination job"},
+            format="json",
+        )
+        self.assertEqual(reuse.status_code, 201, reuse.data)
+        reuse_movement = StockMovement.objects.get(pk=reuse.data["id"])
+        self.assertEqual(reuse_movement.movement_type, StockMovement.MovementType.OFFCUT_ISSUE)
+        self.assertEqual(reuse_movement.job_card_id, destination_job.pk)
+        self.assertEqual(reuse_movement.unit_rate, issue.unit_rate)
+        self.assertEqual(calculate_job_cost(destination_job)["material_cost"], Decimal("50.0000"))
+
+        duplicate_reuse = self.client.post(
+            f"/api/inventory/offcuts/{offcut.pk}/consume/",
+            {"job_card": str(destination_job.pk), "reason": "Duplicate reuse attempt"},
+            format="json",
+        )
+        self.assertEqual(duplicate_reuse.status_code, 400, duplicate_reuse.data)
+        self.assertEqual(
+            StockMovement.objects.filter(
+                offcut=offcut,
+                movement_type=StockMovement.MovementType.OFFCUT_ISSUE,
+            ).count(),
+            1,
+        )
+
+        closed = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "close", "notes": "E2E material reconciliation verified"},
+            format="json",
+        )
+        self.assertEqual(closed.status_code, 200, closed.data)
+        self.assertEqual(Decimal(closed.data["material"]["cost"]), Decimal("100.0000"))
+        self.assertEqual(Decimal(closed.data["wastage"]["cost"]), Decimal("50.0000"))
+        self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("150.0000"))
+        self.assertTrue(closed.data["complete"])
