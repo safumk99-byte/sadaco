@@ -70,7 +70,7 @@ class ProductionAPITests(TestCase):
             "production.jobcard.create", "production.jobcard.view",
             "production.stage.view", "production.stage.assign",
             "production.stage.manage", "task.manage", "design.manage", "finance.cashbook.view", "finance.expense.record",
-            "inventory.offcut.manage", "inventory.stock.post",
+            "inventory.offcut.manage", "inventory.stock.post", "inventory.material.view",
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": f"Production API test grant: {code}"}
@@ -1367,6 +1367,12 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(wastage.unit_rate, issue.unit_rate)
         self.assertEqual(stock_balance(material), before_wastage)
         self.assertEqual(stock_balance(material), Decimal("0"))
+        inventory_response = self.client.get("/api/inventory/materials/")
+        self.assertEqual(inventory_response.status_code, 200, inventory_response.data)
+        inventory_rows = inventory_response.data["results"] if isinstance(inventory_response.data, dict) else inventory_response.data
+        inventory_row = next(row for row in inventory_rows if row["id"] == str(material.pk))
+        self.assertEqual(Decimal(inventory_row["current_stock"]), Decimal("0"))
+        self.assertFalse(inventory_row["low_stock"])
         result = calculate_job_cost(self.job_card)
         self.assertEqual(result["material_cost"], Decimal("800.0000"))
         self.assertEqual(result["wastage_cost"], Decimal("200.0000"))
