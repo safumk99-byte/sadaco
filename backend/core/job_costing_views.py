@@ -52,6 +52,8 @@ class JobLabourRateView(APIView):
             hourly_rate = Decimal(str(request.data.get("hourly_rate", "")))
         except (InvalidOperation, ValueError):
             raise ValidationError({"hourly_rate": "Enter a valid hourly rate."})
+        if not hourly_rate.is_finite():
+            raise ValidationError({"hourly_rate": "Hourly rate must be a finite number."})
         if hourly_rate < 0:
             raise ValidationError({"hourly_rate": "Hourly rate cannot be negative."})
         try:
