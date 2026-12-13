@@ -1491,4 +1491,5 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(Decimal(closed.data["material"]["cost"]), Decimal("100.0000"))
         self.assertEqual(Decimal(closed.data["wastage"]["cost"]), Decimal("50.0000"))
         self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("150.0000"))
-        self.assertTrue(closed.data["complete"])
+        self.assertTrue(JobCostClosure.objects.filter(job_card=self.job_card).exists())
+        self.assertTrue(calculate_job_cost(self.job_card)["complete"])
