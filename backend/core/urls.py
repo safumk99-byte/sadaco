@@ -9,7 +9,7 @@ from .dashboard_views import FounderDashboardView
 from .founder_config_views import FounderConfigurationView
 from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
-from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, OffcutRecordViewSet, StockMovementViewSet
+from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, OffcutRecordViewSet, StockMovementViewSet, StocktakeRecordViewSet
 from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseOrderViewSet, SupplierInvoiceViewSet, GoodsReceiptViewSet, SupplierPaymentViewSet
 from .machine_views import MachineRateViewSet, MachineOperationViewSet
 from .qc_views import QCInspectionViewSet
@@ -38,6 +38,7 @@ router.register("inventory/materials", InventoryMaterialViewSet, basename="inven
 router.register("inventory/rates", MaterialRateViewSet, basename="inventory-rate")
 router.register("inventory/stock-movements", StockMovementViewSet, basename="stock-movement")
 router.register("inventory/offcuts", OffcutRecordViewSet, basename="inventory-offcut")
+router.register("inventory/stocktakes", StocktakeRecordViewSet, basename="inventory-stocktake")
 router.register("purchasing/suppliers", SupplierViewSet, basename="purchasing-supplier")
 router.register("purchasing/requests", PurchaseRequestViewSet, basename="purchase-request")
 router.register("purchasing/orders", PurchaseOrderViewSet, basename="purchase-order")
