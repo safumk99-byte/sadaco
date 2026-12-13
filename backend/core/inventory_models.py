@@ -68,6 +68,9 @@ class MaterialRateQuerySet(models.QuerySet):
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Material rate history is append-only; add a new effective-dated rate.")
 
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Material rates must be created through the validated rate workflow.")
+
     def delete(self):
         raise ValidationError("Material rate history cannot be deleted.")
 
@@ -139,6 +142,9 @@ class OffcutRecordQuerySet(models.QuerySet):
 
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Offcut records must be changed through controlled offcut workflows.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Offcuts must be created through the validated offcut workflow.")
 
     def delete(self):
         raise ValidationError("Offcut records cannot be deleted; retain their history.")
