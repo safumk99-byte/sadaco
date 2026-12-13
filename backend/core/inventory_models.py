@@ -25,6 +25,9 @@ class InventoryMaterialQuerySet(models.QuerySet):
     def bulk_create(self, objs, **kwargs):
         raise ValidationError("Materials must be created through the validated material workflow.")
 
+    def delete(self):
+        raise ValidationError("Material records cannot be bulk deleted; deactivate them through the material workflow.")
+
 
 class InventoryMaterialManager(models.Manager.from_queryset(InventoryMaterialQuerySet)):
     pass
