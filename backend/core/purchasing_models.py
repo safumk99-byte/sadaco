@@ -16,6 +16,9 @@ class ImmutablePurchasingQuerySet(models.QuerySet):
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Purchasing history is immutable; use a controlled workflow action.")
 
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Purchasing records must be created through the validated workflow service.")
+
     def delete(self):
         raise ValidationError("Purchasing history cannot be deleted.")
 
@@ -30,6 +33,9 @@ class PurchaseRequestLineQuerySet(models.QuerySet):
 
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Purchase request lines cannot be changed through bulk updates; use a controlled draft workflow.")
+
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Purchase request lines must be created through the validated draft workflow.")
 
 
 class PurchaseRequestLineManager(models.Manager.from_queryset(PurchaseRequestLineQuerySet)):
