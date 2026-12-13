@@ -149,6 +149,9 @@ class FinanceAccountQuerySet(models.QuerySet):
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Finance account changes must use the audited account configuration workflow.")
 
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Finance accounts must be created through the validated account configuration workflow.")
+
     def delete(self):
         raise ValidationError("Finance accounts cannot be deleted; deactivate or correct through an audited workflow.")
 
