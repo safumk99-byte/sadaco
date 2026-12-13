@@ -973,6 +973,14 @@ class PrivateFileDownloadView(APIView):
                     allowed = True
                     break
         if not allowed:
+            # Site-visit evidence is shared with authorized reviewers in the
+            # visit's division, rather than being restricted to its uploader.
+            site_visits = SiteVisit.objects.filter(evidence_files=stored).only("division_id")
+            for visit in site_visits:
+                if has_permission(profile, "interior.sitevisit.view", division_id=visit.division_id):
+                    allowed = True
+                    break
+        if not allowed:
             raise PermissionDenied("You do not have access to this private file.")
         try:
             handle = default_storage.open(stored.storage_key, "rb")
