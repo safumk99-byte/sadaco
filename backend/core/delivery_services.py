@@ -76,6 +76,8 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
         if order.balance_due > 0 and not order.approved_credit:
             raise ValidationError({"sales_order": "Final payment must be received before dispatch unless Founder-approved credit is recorded."})
     if new_status == DeliveryJob.Status.DELIVERED:
+        if not customer_confirmation.strip():
+            raise ValidationError({"customer_confirmation": "Record customer confirmation before marking the delivery as delivered."})
         delivery.delivered_at = timezone.now()
         delivery.customer_confirmation = customer_confirmation.strip()
     if new_status == DeliveryJob.Status.INSTALLATION_PENDING and not delivery.installation_required:
@@ -83,9 +85,10 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
     if new_status == DeliveryJob.Status.INSTALLATION_COMPLETED:
         if delivery.installation_required and delivery.delivered_at is None:
             raise ValidationError({"status": "Delivery must be confirmed before installation completion."})
+        if not customer_confirmation.strip():
+            raise ValidationError({"customer_confirmation": "Record customer acceptance before completing the handover or installation."})
         delivery.installation_completed_at = timezone.now()
-        if customer_confirmation.strip():
-            delivery.customer_confirmation = customer_confirmation.strip()
+        delivery.customer_confirmation = customer_confirmation.strip()
     evidence = None
     if evidence_file_id:
         evidence = StoredFile.objects.filter(pk=evidence_file_id, uploaded_by=actor).first()
