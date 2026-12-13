@@ -415,8 +415,9 @@ class OffcutRecordViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 
-class StocktakeRecordViewSet(viewsets.ReadOnlyModelViewSet):
+class StocktakeRecordViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
+    http_method_names = ["get", "post", "head", "options"]
     serializer_class = StocktakeRecordSerializer
 
     def get_queryset(self):
