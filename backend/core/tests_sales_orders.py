@@ -2,9 +2,11 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .services import record_design_approval
+from .site_visit_models import SiteVisit
 
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard, OrderAssignment, OrderStatusEvent, Permission, ProductionStage, Quotation,
@@ -67,6 +69,38 @@ class SalesOrderAPITests(TestCase):
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="SalesOrder", entity_id=order.pk, action="created"
         ).exists())
+
+    def test_approved_site_visit_provenance_is_preserved_through_sales_order(self):
+        visit = SiteVisit.objects.create(
+            division=self.division,
+            customer=self.customer,
+            visit_reference="SV-ORDER-PROVENANCE",
+            scheduled_at=timezone.now(),
+            visited_at=timezone.now(),
+            site_address="Customer installation site",
+            measurements={"wall_width_mm": 2400, "wall_height_mm": 1800},
+            visit_report="Site dimensions verified.",
+            status=SiteVisit.Status.APPROVED,
+            created_by=self.manager,
+            decided_by=self.manager,
+            decided_at=timezone.now(),
+            approved_by=self.manager,
+            approved_at=timezone.now(),
+            approval_note="Measurements approved.",
+        )
+        self.quotation.site_visit = visit
+        self.quotation.save()
+
+        response = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-SITE-VISIT-PROVENANCE", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        order = SalesOrder.objects.get(pk=response.data["id"])
+        self.assertEqual(order.quotation_id, self.quotation.pk)
+        self.assertEqual(order.quotation.site_visit_id, visit.pk)
+        self.assertEqual(order.quotation.site_visit.measurements["wall_width_mm"], 2400)
 
     def test_order_creation_requires_configured_advance_percentage(self):
         self.division.advance_percentage = None
