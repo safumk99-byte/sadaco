@@ -313,6 +313,28 @@ class InventoryFoundationTests(TestCase):
         self.assertFalse(MaterialRate.objects.filter(material=self.material).exists())
         self.assertFalse(OffcutRecord.objects.filter(offcut_code="BULK-BYPASS").exists())
 
+    def test_material_master_rejects_bulk_mutation_bypasses(self):
+        with self.assertRaises(ValidationError):
+            InventoryMaterial.objects.filter(pk=self.material.pk).update(division=self.other_division)
+        changed = InventoryMaterial.objects.get(pk=self.material.pk)
+        changed.division = self.other_division
+        with self.assertRaises(ValidationError):
+            InventoryMaterial.objects.bulk_update([changed], ["division"])
+        with self.assertRaises(ValidationError):
+            InventoryMaterial.objects.bulk_create([
+                InventoryMaterial(
+                    division=self.division,
+                    material_code="INVALID-DIMENSIONS",
+                    name="Invalid dimensions",
+                    category="Test",
+                    unit="sheet",
+                    sheet_width_mm=Decimal("100"),
+                )
+            ])
+        self.material.refresh_from_db()
+        self.assertEqual(self.material.division_id, self.division.pk)
+        self.assertFalse(InventoryMaterial.objects.filter(material_code="INVALID-DIMENSIONS").exists())
+
     def test_offcut_identity_cannot_be_edited_or_deleted(self):
         offcut, _ = record_offcut_return(
             material_id=self.material.pk,
