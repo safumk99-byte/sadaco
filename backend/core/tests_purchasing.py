@@ -189,6 +189,15 @@ class PurchasingWorkflowTests(TestCase):
         with self.assertRaises(ValidationError):
             decide_purchase_request(request_id=over.pk, actor=self.staff, approve=True)
 
+    def test_submitted_purchase_request_lines_reject_queryset_mutation(self):
+        request = self.create_request()
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        line = request.lines.get()
+        with self.assertRaisesMessage(ValidationError, "cannot be changed through bulk updates"):
+            PurchaseRequest.objects.get(pk=request.pk).lines.update(quantity=Decimal("99"))
+        line.refresh_from_db()
+        self.assertEqual(line.quantity, Decimal("2.000"))
+
     def test_purchase_order_actual_rate_cannot_exceed_manager_limit(self):
         request = self.create_request()
         submit_purchase_request(request_id=request.pk, actor=self.staff)
