@@ -1229,7 +1229,7 @@ class ProductionDataModelTests(TestCase):
         JobCardMaterialLine.objects.create(
             job_card=self.job_card, line_number=1, material_name="Issue link acrylic",
             unit="sheet", planned_quantity=Decimal("2"), actual_quantity=Decimal("2"),
-            source_issue=issue,
+            inventory_material=material, source_issue=issue,
         )
         with self.assertRaises(ValidationError):
             reverse_stock_movement(
