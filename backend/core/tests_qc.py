@@ -77,7 +77,7 @@ class QCInspectionTests(TestCase):
 
     def test_failed_inspection_cannot_be_bypassed_without_reinspection_reference(self):
         self.results["cutting"] = {"result": "failed", "reason": ""}
-        stage = self.job.stages.get(stage_code="cutting")
+        stage = self.job.stages.get(stage_code="acrylic-laser-cutting")
         failed = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results,
             defects=[{
@@ -144,6 +144,8 @@ class QCInspectionTests(TestCase):
             }],
             actor=self.manager,
         )
+        stage.status = ProductionStage.Status.COMPLETED
+        stage.save()
         second = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results,
             defects=[{
@@ -151,10 +153,8 @@ class QCInspectionTests(TestCase):
                 "severity": "minor", "description": "Still uneven",
                 "rework_stage": str(stage.pk),
             }],
-            actor=self.manager,
+            actor=self.manager, reinspection_of_id=first.pk,
         )
-        stage.status = ProductionStage.Status.COMPLETED
-        stage.save()
         with self.assertRaises(ValidationError):
             record_qc_inspection(
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
