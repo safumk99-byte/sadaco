@@ -448,8 +448,10 @@ class StocktakeRecord(UUIDModel, TimeStampedModel):
             errors["counted_quantity"] = "Counted quantity cannot be negative."
         if not (self.reason or "").strip():
             errors["reason"] = "A reason is required for physical stock verification."
-        if self.status == self.Status.APPROVED and (not self.approved_by_id or not self.adjustment_movement_id):
-            errors["status"] = "Approved stocktakes require an approver and a posted adjustment."
+        if self.status == self.Status.APPROVED and not self.approved_by_id:
+            errors["status"] = "Approved stocktakes require an approver."
+        if self.status == self.Status.APPROVED and self.variance != 0 and not self.adjustment_movement_id:
+            errors["adjustment_movement"] = "A non-zero stocktake variance requires a posted adjustment."
         if not self._state.adding:
             previous = type(self).objects.get(pk=self.pk)
             immutable = ("division_id", "material_id", "counted_on", "book_quantity", "counted_quantity", "reason", "counted_by_id")
