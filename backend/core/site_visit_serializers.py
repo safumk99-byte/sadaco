@@ -13,7 +13,7 @@ class SiteVisitSerializer(serializers.ModelSerializer):
             "scheduled_at", "visited_at", "site_address", "measurements",
             "wall_space_condition", "lighting_conditions", "viewing_angle",
             "design_notes", "visit_report", "evidence_file_ids", "status",
-            "created_by", "approved_by", "approved_at", "approval_note",
+            "created_by", "decided_by", "decided_at", "approved_by", "approved_at", "approval_note",
             "created_at", "updated_at",
         )
         read_only_fields = (
