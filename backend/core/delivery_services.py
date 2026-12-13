@@ -3,7 +3,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .delivery_models import DeliveryEvent, DeliveryJob
-from .models import AuditEvent, JobCard, StaffProfile, StoredFile, staff_has_division_access
+from .models import AuditEvent, JobCard, SalesOrder, StaffProfile, StoredFile, staff_has_division_access
 from .permissions import has_permission, is_founder
 from .qc_models import QCInspection
 
@@ -14,6 +14,9 @@ def create_delivery_job(*, job_card_id, delivery_address, contact_name, contact_
     job = JobCard.objects.select_for_update().select_related("sales_order", "division").filter(pk=job_card_id).first()
     if job is None:
         raise ValidationError({"job_card": "Select a valid production job."})
+    order = SalesOrder.objects.select_for_update().get(pk=job.sales_order_id)
+    if order.balance_due > 0 and not order.approved_credit:
+        raise ValidationError({"sales_order": "Final payment must be received before delivery unless Founder-approved credit is recorded."})
     if not (is_founder(actor) or has_permission(actor, "production.delivery.manage", division_id=job.division_id)):
         raise ValidationError({"permission": "You cannot create delivery records in this division."})
     latest_qc = QCInspection.objects.filter(job_card=job).order_by("-inspection_number").first()
@@ -68,6 +71,10 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
         delivery.assigned_staff = assigned
     if new_status == DeliveryJob.Status.OUT_FOR_DELIVERY and (delivery.scheduled_at is None or delivery.assigned_staff_id is None):
         raise ValidationError({"status": "Schedule and assign delivery staff before dispatch."})
+    if new_status == DeliveryJob.Status.OUT_FOR_DELIVERY:
+        order = SalesOrder.objects.select_for_update().get(pk=delivery.sales_order_id)
+        if order.balance_due > 0 and not order.approved_credit:
+            raise ValidationError({"sales_order": "Final payment must be received before dispatch unless Founder-approved credit is recorded."})
     if new_status == DeliveryJob.Status.DELIVERED:
         delivery.delivered_at = timezone.now()
         delivery.customer_confirmation = customer_confirmation.strip()
