@@ -150,6 +150,20 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual(Decimal(cash["balance"]), Decimal("875.00"))
         self.assertEqual(response.data["account_balance_status"], "configured")
 
+    def test_finance_account_rejects_bulk_create_validation_bypass(self):
+        with self.assertRaises(ValidationError):
+            FinanceAccount.objects.bulk_create([
+                FinanceAccount(
+                    division=self.division,
+                    account_type="cash",
+                    account_name="   ",
+                    opening_balance=Decimal("100.00"),
+                    opening_date="2026-12-01",
+                    created_by=self.staff,
+                )
+            ])
+        self.assertFalse(FinanceAccount.objects.filter(division=self.division).exists())
+
     def test_cashbook_marks_opening_accounts_unconfigured_instead_of_zero(self):
         response = self.client.get("/api/finance/cashbook/")
         self.assertEqual(response.status_code, 200, response.data)
