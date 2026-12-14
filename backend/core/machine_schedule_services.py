@@ -99,6 +99,11 @@ def transition_machine_schedule(*, schedule_id, action, actor, downtime_minutes=
     _require_machine_access(actor, schedule.machine.division_id)
     before = {"status": schedule.status, "actual_start": schedule.actual_start.isoformat() if schedule.actual_start else None,
               "actual_end": schedule.actual_end.isoformat() if schedule.actual_end else None}
+    if action != "complete" and (
+        downtime_minutes or downtime_reason.strip() or waste_quantity is not None
+        or waste_unit.strip() or waste_reason.strip() or completion_evidence_id
+    ):
+        raise ValidationError({"action": "Downtime, waste, and completion evidence are only accepted with the complete action."})
     now = timezone.now()
     if action == "start":
         if schedule.status != MachineSchedule.Status.SCHEDULED:
@@ -125,9 +130,12 @@ def transition_machine_schedule(*, schedule_id, action, actor, downtime_minutes=
         schedule.waste_reason = waste_reason
         schedule.notes = notes or schedule.notes
         if completion_evidence_id:
-            evidence = StoredFile.objects.filter(pk=completion_evidence_id).first()
+            evidence = StoredFile.objects.filter(pk=completion_evidence_id).select_related("uploaded_by").first()
             if evidence is None:
                 raise ValidationError({"completion_evidence": "Select a valid evidence file."})
+            from .models import staff_has_division_access
+            if not staff_has_division_access(evidence.uploaded_by_id, schedule.machine.division_id):
+                raise ValidationError({"completion_evidence": "Evidence must be uploaded by staff with access to the machine division."})
             schedule.completion_evidence = evidence
     elif action == "cancel":
         if schedule.status != MachineSchedule.Status.SCHEDULED:
