@@ -19,7 +19,7 @@ from .models import AuditEvent, Division, Permission, Role, RolePermission, Staf
 
 class FinanceCashbookTests(TestCase):
     def setUp(self):
-        self.division=Division.objects.create(code="finance-a",name="Finance Division")
+        self.division=Division.objects.create(code="finance-a",name="Finance Division",manager_purchase_limit=Decimal("500.00"))
         self.other_division=Division.objects.create(code="finance-b",name="Other Division")
         user=get_user_model().objects.create_user(username="finance-user",password="test-password-123")
         self.staff=StaffProfile.objects.create(user=user,display_name="Finance User")
