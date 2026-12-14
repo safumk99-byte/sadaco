@@ -8,6 +8,12 @@ from rest_framework.test import APIClient
 
 from .finance_models import ExpenseRecord, FinanceAccount
 from .finance_services import record_expense
+from .inventory_models import InventoryMaterial
+from .purchasing_models import Supplier
+from .purchasing_services import (
+    create_purchase_request, submit_purchase_request, decide_purchase_request,
+    convert_purchase_request_to_order, create_supplier_invoice, record_supplier_payment,
+)
 from .models import AuditEvent, Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
 
 
@@ -20,7 +26,9 @@ class FinanceCashbookTests(TestCase):
         StaffDivision.objects.create(staff=self.staff,division=self.division)
         role=Role.objects.create(code="finance-role",name="Finance User")
         StaffRole.objects.create(staff=self.staff,role=role,division=self.division)
-        for code in ("finance.expense.record","finance.cashbook.view"):
+        for code in ("finance.expense.record","finance.cashbook.view", "purchasing.request.create",
+            "purchasing.request.submit", "purchasing.request.approve", "purchasing.order.create",
+            "purchasing.invoice.create", "purchasing.payment.record"):
             permission,_=Permission.objects.get_or_create(code=code,defaults={"description":code})
             RolePermission.objects.get_or_create(role=role,permission=permission)
         self.client=APIClient()
@@ -143,6 +151,59 @@ class FinanceCashbookTests(TestCase):
         self.assertFalse(response.data["approval_required"])
         self.assertEqual(response.data["approval_status"],"approved")
 
+
+    def test_supplier_payment_flows_into_cashbook_and_configured_account_balance(self):
+        supplier = Supplier.objects.create(
+            division=self.division, supplier_code="SUP-FIN-001", name="Finance Integration Supplier",
+        )
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="FIN-ACR-001", name="Acrylic Sheet",
+            category="Acrylic", unit="sheet",
+        )
+        request = create_purchase_request(
+            division_id=self.division.pk, supplier_id=supplier.pk,
+            request_number="PR-FIN-001", required_by=None, notes="Cashbook integration",
+            lines=[{"material_id": material.pk, "quantity": "2", "estimated_unit_rate": "100"}],
+            actor=self.staff,
+        )
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
+        request_line = request.lines.get()
+        order = convert_purchase_request_to_order(
+            request_id=request.pk, purchase_order_number="PO-FIN-001",
+            order_date=timezone.localdate(), expected_date=None,
+            rates=[{"request_line_id": str(request_line.pk), "unit_rate": "110"}],
+            notes="", actor=self.staff,
+        )
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-FIN-001",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="SUP-REF-001", notes="", actor=self.staff,
+        )
+        FinanceAccount.objects.create(
+            division=self.division, account_type="cash", account_name="Main Cash",
+            opening_balance=Decimal("1000.00"), opening_date=timezone.localdate(),
+            created_by=self.staff,
+        )
+
+        supplier_payment = record_supplier_payment(
+            invoice_id=invoice.pk, payment_date=timezone.localdate(), amount="75",
+            method="cash", reference="CASH-PAY-001", notes="Part payment", actor=self.staff,
+        )
+
+        response = self.client.get("/api/finance/cashbook/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(Decimal(response.data["supplier_payments_total"]), Decimal("75.00"))
+        self.assertEqual(Decimal(response.data["outflows_total"]), Decimal("75.00"))
+        self.assertEqual(Decimal(response.data["net_cash_movement"]), Decimal("-75.00"))
+        self.assertEqual(response.data["supplier_payments_by_method"], {"cash": "75"})
+        cash = next(row for row in response.data["account_balances"] if row["account_type"] == "cash")
+        self.assertEqual(Decimal(cash["supplier_payments_since_opening"]), Decimal("75.00"))
+        self.assertEqual(Decimal(cash["balance"]), Decimal("925.00"))
+        entry = next(row for row in response.data["entries"] if row["id"] == str(supplier_payment.pk))
+        self.assertEqual(entry["entry_type"], "supplier_payment")
+        self.assertEqual(entry["reference"], "CASH-PAY-001")
+        self.assertIn("Finance Integration Supplier", entry["description"])
 
     def test_cashbook_calculates_cash_balance_from_opening_balance_and_expenses(self):
         FinanceAccount.objects.create(
