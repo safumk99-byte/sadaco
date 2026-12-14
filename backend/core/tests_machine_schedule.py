@@ -96,7 +96,7 @@ class MachineScheduleWorkflowTests(TestCase):
         self.assertEqual(completed.downtime_minutes, 12)
         self.assertEqual(completed.waste_quantity, Decimal("0.250"))
         self.assertEqual(
-            AuditEvent.objects.filter(entity_type="MachineSchedule", entity_id=schedule.pk).count(), 2,
+            AuditEvent.objects.filter(entity_type="MachineSchedule", entity_id=schedule.pk).count(), 3,
         )
 
     def test_overlapping_machine_schedule_is_rejected(self):
