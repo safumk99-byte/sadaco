@@ -1,5 +1,8 @@
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.files.storage import default_storage
+import tempfile
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -74,6 +77,40 @@ class SiteVisitWorkflowTests(TestCase):
         self.assertEqual(visit.status, SiteVisit.Status.REJECTED)
         with self.assertRaises(ValidationError):
             decide_site_visit(visit_id=visit.pk, actor=self.manager, approve=True, note="Retry.")
+
+
+    @override_settings(MEDIA_ROOT=tempfile.gettempdir())
+    def test_site_visit_evidence_download_is_shared_with_same_division_reviewers_only(self):
+        visit = self.create_visit()
+        key = default_storage.save(
+            "private_uploads/site-visit-evidence-test.pdf",
+            SimpleUploadedFile("site-visit-evidence-test.pdf", b"%PDF-1.4 site visit evidence", content_type="application/pdf"),
+        )
+        stored = None
+        try:
+            from .models import StoredFile
+            stored = StoredFile.objects.create(
+                storage_key=key,
+                original_name="site-visit-evidence-test.pdf",
+                mime_type="application/pdf",
+                byte_size=28,
+                checksum_sha256="c" * 64,
+                uploaded_by=self.staff,
+                is_private=True,
+            )
+            visit.evidence_files.add(stored)
+
+            self.client.force_authenticate(self.manager.user)
+            allowed = self.client.get(f"/api/files/{stored.pk}/")
+            self.assertEqual(allowed.status_code, 200)
+            self.assertIn("attachment", allowed["Content-Disposition"])
+
+            self.client.force_authenticate(self.outsider.user)
+            denied = self.client.get(f"/api/files/{stored.pk}/")
+            self.assertEqual(denied.status_code, 403)
+        finally:
+            default_storage.delete(key)
+
 
     def test_site_visit_api_is_division_scoped(self):
         visit = self.create_visit()
