@@ -74,7 +74,7 @@ for purchasing_model in (
     admin.site.register(purchasing_model, InventoryReadOnlyAdmin)
 
 
-for machine_model in (models.MachineRate, models.MachineOperation):
+for machine_model in (models.MachineRate, models.MachineOperation, models.MachineAsset, models.MachineSchedule):
     admin.site.register(machine_model, InventoryReadOnlyAdmin)
 
 
