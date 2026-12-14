@@ -11,7 +11,8 @@ from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
 from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, OffcutRecordViewSet, StockMovementViewSet, StocktakeRecordViewSet
 from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseOrderViewSet, SupplierInvoiceViewSet, GoodsReceiptViewSet, SupplierPaymentViewSet
-from .machine_views import MachineRateViewSet, MachineOperationViewSet\nfrom .machine_schedule_views import MachineAssetViewSet, MachineScheduleViewSet
+from .machine_views import MachineRateViewSet, MachineOperationViewSet
+from .machine_schedule_views import MachineAssetViewSet, MachineScheduleViewSet
 from .qc_views import QCInspectionViewSet
 from .delivery_views import DeliveryJobViewSet
 from .site_visit_views import SiteVisitViewSet
