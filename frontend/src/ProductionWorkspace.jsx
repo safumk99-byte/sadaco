@@ -27,7 +27,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [machineAssets,setMachineAssets]=useState([]),[machineSchedules,setMachineSchedules]=useState([]);
  const [assetForm,setAssetForm]=useState({division:"",asset_code:"",name:"",machine_type:"cnc",location:""});
  const [scheduleForm,setScheduleForm]=useState({machine:"",job_card:"",production_stage:"",cutting_file:"",assigned_to:"",scheduled_start:"",scheduled_end:"",notes:""});
- const [scheduleCloseForm,setScheduleCloseForm]=useState({downtime_minutes:"0",downtime_reason:"",waste_quantity:"",waste_unit:"",waste_reason:""});
+ const [scheduleCloseForms,setScheduleCloseForms]=useState({});
  const canRecordMachine=user.is_founder||(user.permissions||[]).includes("production.machine.record");
  const canConfigureLabour=user.is_founder;
  const load=useCallback(async()=>{
@@ -193,19 +193,23 @@ export default function ProductionWorkspace({user,options,onError}) {
  }
  async function transitionMachineSchedule(item,action){
   try{
+   const closeForm=scheduleCloseForms[item.id]||{};
    await api.post(`/production/machine-schedules/${item.id}/transition/`,{
     action,
     ...(action==="complete"?{
-     downtime_minutes:Number(scheduleCloseForm.downtime_minutes||0),
-     downtime_reason:scheduleCloseForm.downtime_reason,
-     waste_quantity:scheduleCloseForm.waste_quantity||null,
-     waste_unit:scheduleCloseForm.waste_unit,
-     waste_reason:scheduleCloseForm.waste_reason
+     downtime_minutes:Number(closeForm.downtime_minutes||0),
+     downtime_reason:closeForm.downtime_reason||"",
+     waste_quantity:closeForm.waste_quantity||null,
+     waste_unit:closeForm.waste_unit||"",
+     waste_reason:closeForm.waste_reason||""
     }:{})
    });
-   setScheduleCloseForm({downtime_minutes:"0",downtime_reason:"",waste_quantity:"",waste_unit:"",waste_reason:""});
+   if(action==="complete")setScheduleCloseForms(v=>{const next={...v};delete next[item.id];return next;});
    await loadMachineData();
   }catch(e){onError(e.message);}
+ }
+ function updateScheduleCloseForm(scheduleId,field,value){
+  setScheduleCloseForms(v=>({...v,[scheduleId]:{...(v[scheduleId]||{}),[field]:value}}));
  }
  async function setMachineStatus(asset,status){
   try{await api.post(`/production/machines/${asset.id}/set-status/`,{status});await loadMachineData();}
@@ -256,29 +260,7 @@ export default function ProductionWorkspace({user,options,onError}) {
     <button className="primary" disabled={!machineAssets.length}>Create machine schedule</button>
    </form>
    <div className="table-scroll"><table><thead><tr><th>Machine / Job</th><th>Schedule</th><th>Operator</th><th>Status</th><th>Downtime</th><th>Waste</th><th>Actions</th></tr></thead><tbody>
-    {machineSchedules.map(item=><tr key={item.id}><td><strong>{item.machine_code} — {item.job_number}</strong><small className="muted block">{item.stage_name} · {item.cutting_file_name}</small></td><td>{when(item.scheduled_start)} – {when(item.scheduled_end)}</td><td>{item.operator_name}</td><td>{item.status.replaceAll("_"," ")}</td><td>{item.downtime_minutes} min</td><td>{item.waste_quantity??"—"} {item.waste_unit}</td><td>{item.status==="scheduled"&&<><button type="button" className="secondary" onClick={()=>transitionMachineSchedule(item,"start")}>Start</button><button type="button" className="text-button" onClick={()=>transitionMachineSchedule(item,"cancel")}>Cancel</button></>}{item.status==="in_progress"&&<><button type="button" className="secondary" onClick={()=>transitionMachineSchedule(item,"hold")}>Hold</button><button type="button" className="primary" onClick={()=>transitionMachineSchedule(item,"complete")}>Complete</button></>}{item.status==="on_hold"&&<><button type="button" className="secondary" onClick={()=>transitionMachineSchedule(item,"resume")}>Resume</button><button type="button" className="primary" onClick={()=>transitionMachineSchedule(item,"complete")}>Complete</button></>}</td></tr>)}
-   </tbody></table>{!machineSchedules.length&&<div className="empty">No machine jobs scheduled.</div>}</div>
-   <div className="form-grid">
-    <label>Downtime minutes (for next completion)<input type="number" min="0" value={scheduleCloseForm.downtime_minutes} onChange={e=>setScheduleCloseForm(v=>({...v,downtime_minutes:e.target.value}))}/></label>
-    <label>Downtime reason<input value={scheduleCloseForm.downtime_reason} onChange={e=>setScheduleCloseForm(v=>({...v,downtime_reason:e.target.value}))}/></label>
-    <label>Waste quantity<input type="number" min="0" step="0.001" value={scheduleCloseForm.waste_quantity} onChange={e=>setScheduleCloseForm(v=>({...v,waste_quantity:e.target.value}))}/></label>
-    <label>Waste unit<input value={scheduleCloseForm.waste_unit} onChange={e=>setScheduleCloseForm(v=>({...v,waste_unit:e.target.value}))}/></label>
-    <label>Waste reason<input value={scheduleCloseForm.waste_reason} onChange={e=>setScheduleCloseForm(v=>({...v,waste_reason:e.target.value}))}/></label>
-   </div>
-   <div className="panel-head"><div><h3>Laser & CNC operations</h3><p className="muted">Record actual machine minutes or CNC processed area against a production job. Rates are captured with each operation.</p></div></div>
-   {user.is_founder&&<div className="form-grid"><label>Rate division<select value={machineDivision} onChange={e=>setMachineDivision(e.target.value)}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><button type="button" className="secondary" onClick={seedMachineRates} disabled={!machineDivision}>Load supplied laser/CNC rates</button></div>}
-   <form className="form-grid" onSubmit={recordMachine}>
-    <label>Job card<select required value={machineForm.job_card} onChange={e=>setMachineForm(v=>({...v,job_card:e.target.value}))}><option value="">Select job</option>{jobs.map(j=><option key={j.id} value={j.id}>{j.job_number}</option>)}</select></label>
-    <label>Machine operation<select value={machineForm.operation_type} onChange={e=>setMachineForm(v=>({...v,operation_type:e.target.value,duration_minutes:"",area_sq_ft:""}))}><option value="laser_cutting">Laser cutting</option><option value="laser_engraving">Laser engraving</option><option value="cnc">CNC</option></select></label>
-    {machineForm.operation_type==="cnc"?<>
-     <label>CNC material<select required value={machineForm.material_name} onChange={e=>setMachineForm(v=>({...v,material_name:e.target.value,thickness_specification:""}))}><option value="">Select material</option>{[...new Set(machineRates.filter(r=>r.machine_type==="cnc").map(r=>r.material_name))].filter(Boolean).map(name=><option key={name} value={name}>{name}</option>)}</select></label>
-     <label>Thickness<select required value={machineForm.thickness_specification} onChange={e=>setMachineForm(v=>({...v,thickness_specification:e.target.value}))}><option value="">Select thickness</option>{[...new Set(machineRates.filter(r=>r.machine_type==="cnc"&&r.material_name===machineForm.material_name).map(r=>r.thickness_specification))].filter(Boolean).map(thickness=><option key={thickness} value={thickness}>{thickness}</option>)}</select></label>
-     <label>Processed area (sq ft)<input type="number" min="0.001" step="0.0001" required value={machineForm.area_sq_ft} onChange={e=>setMachineForm(v=>({...v,area_sq_ft:e.target.value}))}/></label>
-    </>:<label>Actual minutes<input type="number" min="0.001" step="0.001" required value={machineForm.duration_minutes} onChange={e=>setMachineForm(v=>({...v,duration_minutes:e.target.value}))}/></label>}
-    <label>Description<input value={machineForm.description} onChange={e=>setMachineForm(v=>({...v,description:e.target.value}))}/></label>
-    <button className="primary">Record machine operation</button>
-   </form>
-   <div className="table-scroll"><table><thead><tr><th>Job</th><th>Operation</th><th>Basis</th><th>Rate</th><th>Cost</th><th>Recorded</th></tr></thead><tbody>{machineOperations.map(op=><tr key={op.id}><td>{op.job_number}</td><td>{op.operation_type.replaceAll("_"," ")}</td><td>{op.duration_minutes?op.duration_minutes+" min":op.area_sq_ft+" sq ft"}</td><td>₹{op.rate_snapshot} / {op.rate_unit_snapshot}</td><td><strong>₹{op.total_cost}</strong></td><td>{when(op.performed_at)}</td></tr>)}</tbody></table>{!machineOperations.length&&<div className="empty">No machine operations recorded.</div>}</div>
+    {machineSchedules.map(item=><tr key={item.id}><td><strong>{item.machine_code} — {item.job_number}</strong><small className="muted block">{item.stage_name} · {item.cutting_file_name}</small></td><td>{when(item.scheduled_start)} – {when(item.scheduled_end)}</td><td>{item.operator_name}</td><td>{item.status.replaceAll("_"," ")}</td><td>{item.downtime_minutes} min</td><td>{item.waste_quantity??"—"} {item.waste_unit}</td><td>{item.status==="scheduled"&&<><button type="button" className="secondary" onClick={()=>transitionMachineSchedule(item,"start")}>Start</button><button type="button" className="text-button" onClick={()=>transitionMachineSchedule(item,"cancel")}>Cancel</button></>}{item.status==="in_progress"&&<button type="button" className="secondary" onClick={()=>transitionMachineSchedule(item,"hold")}>Hold</button>}{item.status==="on_hold"&&<button type="button" className="secondary" onClick={()=>transitionMachineSchedule(item,"resume")}>Resume</button>}{["in_progress","on_hold"].includes(item.status)&&<div className="form-grid"><label>Downtime minutes<input aria-label={`Downtime minutes for ${item.job_number}`} type="number" min="0" value={scheduleCloseForms[item.id]?.downtime_minutes??"0"} onChange={e=>updateScheduleCloseForm(item.id,"downtime_minutes",e.target.value)}/></label><label>Downtime reason<input aria-label={`Downtime reason for ${item.job_number}`} value={scheduleCloseForms[item.id]?.downtime_reason??""} onChange={e=>updateScheduleCloseForm(item.id,"downtime_reason",e.target.value)}/></label><label>Waste quantity<input aria-label={`Waste quantity for ${item.job_number}`} type="number" min="0" step="0.001" value={scheduleCloseForms[item.id]?.waste_quantity??""} onChange={e=>updateScheduleCloseForm(item.id,"waste_quantity",e.target.value)}/></label><label>Waste unit<input aria-label={`Waste unit for ${item.job_number}`} value={scheduleCloseForms[item.id]?.waste_unit??""} onChange={e=>updateScheduleCloseForm(item.id,"waste_unit",e.target.value)}/></label><label>Waste reason<input aria-label={`Waste reason for ${item.job_number}`} value={scheduleCloseForms[item.id]?.waste_reason??""} onChange={e=>updateScheduleCloseForm(item.id,"waste_reason",e.target.value)}/></label><button type="button" className="primary" onClick={()=>transitionMachineSchedule(item,"complete")}>Complete this job</button></div>}</td></tr>)}</tbody></table>{!machineOperations.length&&<div className="empty">No machine operations recorded.</div>}</div>
    <div className="muted">Configured rates: {machineRates.length ? machineRates.map(r=>`${r.rate_code}: ₹${r.rate}/${r.unit}`).join(" · ") : "No rates configured yet."}</div>
   </div>}
   {showCreate&&<form className="panel create-form" onSubmit={createJob}><div className="panel-head"><div><h3>Create production job card</h3><p className="muted">Only a locked, approved design revision can be used. Eight standard production stages are generated by the backend.</p></div></div>
