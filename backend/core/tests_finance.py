@@ -197,7 +197,7 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual(Decimal(response.data["supplier_payments_total"]), Decimal("75.00"))
         self.assertEqual(Decimal(response.data["outflows_total"]), Decimal("75.00"))
         self.assertEqual(Decimal(response.data["net_cash_movement"]), Decimal("-75.00"))
-        self.assertEqual(response.data["supplier_payments_by_method"], {"cash": "75"})
+        self.assertEqual(response.data["supplier_payments_by_method"], {"cash": "75.00"})
         cash = next(row for row in response.data["account_balances"] if row["account_type"] == "cash")
         self.assertEqual(Decimal(cash["supplier_payments_since_opening"]), Decimal("75.00"))
         self.assertEqual(Decimal(cash["balance"]), Decimal("925.00"))
