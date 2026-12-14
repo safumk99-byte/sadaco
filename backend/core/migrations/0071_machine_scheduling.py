@@ -64,7 +64,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="machineschedule",
-            constraint=models.CheckConstraint(condition=models.Q(("actual_end__isnull", True), ("actual_start__isnull", False), ("actual_end__gt", models.F("actual_start"))), name="ck_machine_sched_actual_window"),
+            constraint=models.CheckConstraint(condition=models.Q(("actual_end__isnull", True), models.Q(("actual_start__isnull", False), ("actual_end__gt", models.F("actual_start"))), _connector="OR"), name="ck_machine_sched_actual_window"),
         ),
         migrations.AddIndex(
             model_name="machineschedule",
