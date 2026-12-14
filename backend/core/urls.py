@@ -11,7 +11,7 @@ from .views import FounderAuditEventViewSet
 from .auth_views import csrf_token, session_login, session_logout, session_me
 from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, OffcutRecordViewSet, StockMovementViewSet, StocktakeRecordViewSet
 from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseOrderViewSet, SupplierInvoiceViewSet, GoodsReceiptViewSet, SupplierPaymentViewSet
-from .machine_views import MachineRateViewSet, MachineOperationViewSet
+from .machine_views import MachineRateViewSet, MachineOperationViewSet\nfrom .machine_schedule_views import MachineAssetViewSet, MachineScheduleViewSet
 from .qc_views import QCInspectionViewSet
 from .delivery_views import DeliveryJobViewSet
 from .site_visit_views import SiteVisitViewSet
@@ -47,7 +47,7 @@ router.register("purchasing/invoices", SupplierInvoiceViewSet, basename="supplie
 router.register("purchasing/goods-receipts", GoodsReceiptViewSet, basename="goods-receipt")
 router.register("purchasing/payments", SupplierPaymentViewSet, basename="supplier-payment")
 router.register("production/machine-rates", MachineRateViewSet, basename="machine-rate")
-router.register("production/machine-operations", MachineOperationViewSet, basename="machine-operation")
+router.register("production/machine-operations", MachineOperationViewSet, basename="machine-operation")\nrouter.register("production/machines", MachineAssetViewSet, basename="machine-asset")\nrouter.register("production/machine-schedules", MachineScheduleViewSet, basename="machine-schedule")
 router.register("production/qc-inspections", QCInspectionViewSet, basename="qc-inspection")
 router.register("production/deliveries", DeliveryJobViewSet, basename="delivery-job")
 router.register("interior/site-visits", SiteVisitViewSet, basename="site-visit")
