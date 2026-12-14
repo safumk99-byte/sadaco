@@ -38,11 +38,30 @@ class ProductionStageSerializer(serializers.ModelSerializer):
 class JobCardSerializer(serializers.ModelSerializer):
     department_name = serializers.CharField(source="department.name", read_only=True)
     stages = ProductionStageSerializer(many=True, read_only=True)
+    site_visit = serializers.SerializerMethodField()
+
+    def get_site_visit(self, obj):
+        visit = getattr(getattr(obj.sales_order, "quotation", None), "site_visit", None)
+        if visit is None:
+            return None
+        return {
+            "id": str(visit.pk),
+            "visit_reference": visit.visit_reference,
+            "status": visit.status,
+            "visited_at": visit.visited_at.isoformat() if visit.visited_at else None,
+            "site_address": visit.site_address,
+            "measurements": visit.measurements,
+            "wall_space_condition": visit.wall_space_condition,
+            "lighting_conditions": visit.lighting_conditions,
+            "viewing_angle": visit.viewing_angle,
+            "design_notes": visit.design_notes,
+            "visit_report": visit.visit_report,
+        }
 
     class Meta:
         model = JobCard
         fields = [
-            "id", "job_number", "sales_order", "approved_design_revision",
+            "id", "job_number", "sales_order", "approved_design_revision", "site_visit",
             "division", "department", "department_name", "status", "planned_start", "planned_completion",
             "actual_start", "actual_completion", "requirements", "notes",
             "stages", "created_at", "updated_at",
