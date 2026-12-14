@@ -90,7 +90,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
         if is_founder(profile):
             return JobCard.objects.select_related(
                 "sales_order", "approved_design_revision", "division"
-            ).prefetch_related("stages")
+            ).prefetch_related("stages", "approved_design_revision__files")
         from .permissions import permission_scope_division_ids
         manager_divisions = set()
         for permission_code in (
@@ -109,7 +109,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
             Q(division_id__in=manager_divisions) | Q(pk__in=assigned_ids)
         ).select_related(
             "sales_order", "approved_design_revision", "division"
-        ).prefetch_related("stages").distinct()
+        ).prefetch_related("stages", "approved_design_revision__files").distinct()
 
     def get_serializer_class(self):
         if self.action == "create":
