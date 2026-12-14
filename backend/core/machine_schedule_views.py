@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -58,11 +59,19 @@ class MachineAssetViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(asset).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="set-status")
+    @transaction.atomic
     def set_status(self, request, pk=None):
         profile = active_staff_profile(request.user)
         if not is_founder(profile):
             raise PermissionDenied("Only the Founder can change machine availability.")
-        asset = self.get_object()
+        asset = MachineAsset.objects.select_for_update().filter(pk=pk).first()
+        if asset is None:
+            from rest_framework.exceptions import NotFound
+            raise NotFound("Machine asset not found.")
+        scoped_asset = self.get_queryset().filter(pk=asset.pk).exists()
+        if not scoped_asset:
+            from rest_framework.exceptions import NotFound
+            raise NotFound("Machine asset not found.")
         new_status = request.data.get("status")
         if new_status not in MachineAsset.Status.values:
             raise ValidationError({"status": "Select a valid machine status."})
