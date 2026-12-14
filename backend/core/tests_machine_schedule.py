@@ -1,0 +1,123 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.core.files.storage import default_storage
+from django.core.exceptions import ValidationError
+from django.test import TestCase
+from django.utils import timezone
+
+from .machine_schedule_models import MachineAsset, MachineSchedule
+from .machine_schedule_services import create_machine_asset, create_machine_schedule, transition_machine_schedule
+from .models import AuditEvent, DesignRevision, DesignRevisionFile, JobCard, StoredFile
+from .tests_production_api import ProductionAPITests
+from .services import record_design_approval
+
+
+class MachineScheduleWorkflowTests(TestCase):
+    def setUp(self):
+        ProductionAPITests.setUp(self)
+        from .models import Role, StaffRole, Permission, RolePermission
+        founder_role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=self.manager, role=founder_role, division=None)
+        permission, _ = Permission.objects.get_or_create(
+            code="production.machine.record",
+            defaults={"description": "Schedule and record machine jobs."},
+        )
+        manager_role = Role.objects.get(code="manager")
+        RolePermission.objects.get_or_create(role=manager_role, permission=permission)
+
+        self.revision = DesignRevision.objects.create(
+            design_record=self.revision.design_record, revision_number=2,
+            status="submitted", created_by=self.manager,
+        )
+        self.cutting_file = StoredFile.objects.create(
+            storage_key="machine-schedule/test-cutting-file.dxf",
+            original_name="approved-cutting-file.dxf", mime_type="application/dxf",
+            byte_size=128, uploaded_by=self.manager,
+        )
+        DesignRevisionFile.objects.create(
+            design_revision=self.revision, stored_file=self.cutting_file,
+        )
+        record_design_approval(
+            revision_id=self.revision.pk, reviewer_type="customer",
+            decision="approved", actor=self.manager,
+        )
+        record_design_approval(
+            revision_id=self.revision.pk, reviewer_type="manager",
+            decision="approved", actor=self.manager,
+        )
+        response = self.client.post("/api/job-cards/", {
+            "job_number": "MACHINE-SCHEDULE-JOB",
+            "sales_order": str(self.order.pk),
+            "approved_design_revision": str(self.revision.pk),
+            "division": str(self.division.pk),
+            "department": str(self.department.pk),
+            "requirements": "Machine schedule test",
+        }, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.job = JobCard.objects.get(pk=response.data["id"])
+        self.stage = self.job.stages.get(stage_code="wood-cnc-cutting")
+        self.machine = create_machine_asset(
+            division_id=self.division.pk, asset_code="CNC-01",
+            name="CNC Router 01", machine_type=MachineAsset.MachineType.CNC,
+            actor=self.manager, location="Factory floor",
+        )
+        self.start = timezone.now() + timedelta(hours=1)
+        self.end = self.start + timedelta(hours=2)
+
+    def create_schedule(self, **overrides):
+        values = {
+            "machine_id": self.machine.pk, "job_card_id": self.job.pk,
+            "production_stage_id": self.stage.pk, "cutting_file_id": self.cutting_file.pk,
+            "assigned_to_id": self.staff.pk, "scheduled_start": self.start,
+            "scheduled_end": self.end, "actor": self.manager,
+        }
+        values.update(overrides)
+        return create_machine_schedule(**values)
+
+    def test_schedule_requires_approved_file_and_records_complete_machine_lifecycle(self):
+        schedule = self.create_schedule()
+        self.assertEqual(schedule.status, MachineSchedule.Status.SCHEDULED)
+        self.assertEqual(schedule.approved_design_revision_id, self.revision.pk)
+        started = transition_machine_schedule(
+            schedule_id=schedule.pk, action="start", actor=self.manager,
+        )
+        self.assertEqual(started.status, MachineSchedule.Status.IN_PROGRESS)
+        self.assertIsNotNone(started.actual_start)
+        completed = transition_machine_schedule(
+            schedule_id=schedule.pk, action="complete", actor=self.manager,
+            downtime_minutes=12, downtime_reason="Tool alignment",
+            waste_quantity=Decimal("0.250"), waste_unit="sq_ft",
+            waste_reason="Damaged edge during cutting",
+            completion_evidence_id=self.cutting_file.pk,
+        )
+        self.assertEqual(completed.status, MachineSchedule.Status.COMPLETED)
+        self.assertIsNotNone(completed.actual_end)
+        self.assertEqual(completed.downtime_minutes, 12)
+        self.assertEqual(completed.waste_quantity, Decimal("0.250"))
+        self.assertEqual(
+            AuditEvent.objects.filter(entity_type="MachineSchedule", entity_id=schedule.pk).count(), 2,
+        )
+
+    def test_overlapping_machine_schedule_is_rejected(self):
+        self.create_schedule()
+        with self.assertRaises(ValidationError):
+            self.create_schedule(
+                scheduled_start=self.start + timedelta(minutes=30),
+                scheduled_end=self.end + timedelta(hours=1),
+            )
+
+    def test_schedule_rejects_file_not_attached_to_locked_approved_revision(self):
+        other_file = StoredFile.objects.create(
+            storage_key="machine-schedule/unapproved-file.dxf",
+            original_name="unapproved.dxf", mime_type="application/dxf",
+            byte_size=64, uploaded_by=self.manager,
+        )
+        with self.assertRaises(ValidationError):
+            self.create_schedule(cutting_file_id=other_file.pk)
+
+    def test_machine_cannot_be_scheduled_while_under_maintenance(self):
+        self.machine.status = MachineAsset.Status.MAINTENANCE
+        self.machine.save()
+        with self.assertRaises(ValidationError):
+            self.create_schedule()
