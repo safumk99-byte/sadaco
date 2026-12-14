@@ -94,6 +94,15 @@ class MachineSchedule(UUIDModel, TimeStampedModel):
             errors["machine"] = "Machine and job card must belong to the same division."
         if self.production_stage_id and self.job_card_id and self.production_stage.job_card_id != self.job_card_id:
             errors["production_stage"] = "Production stage must belong to the selected job."
+        if self.production_stage_id and self.machine_id:
+            required_type = {
+                "acrylic-laser-cutting": MachineAsset.MachineType.LASER,
+                "wood-cnc-cutting": MachineAsset.MachineType.CNC,
+            }.get(self.production_stage.stage_code)
+            if required_type and self.machine.machine_type != required_type:
+                errors["machine"] = "Machine type must match the selected production stage."
+            elif required_type is None:
+                errors["production_stage"] = "Machine schedules are only valid for Laser or CNC cutting stages."
         if self.approved_design_revision_id and self.job_card_id:
             if self.approved_design_revision_id != self.job_card.approved_design_revision_id:
                 errors["approved_design_revision"] = "Schedule must use the job card's approved design revision."
@@ -106,6 +115,19 @@ class MachineSchedule(UUIDModel, TimeStampedModel):
             self.assigned_to_id, self.job_card.division_id
         ):
             errors["assigned_to"] = "Machine operator must belong to the job division or be a global Founder."
+        if self.completion_evidence_id and self.machine_id:
+            if not staff_has_division_access(
+                self.completion_evidence.uploaded_by_id, self.machine.division_id
+            ):
+                errors["completion_evidence"] = "Completion evidence must be uploaded by staff with access to the machine division."
+        if self.status == self.Status.COMPLETED and self.actual_end is None:
+            errors["actual_end"] = "A completed machine job must have an actual end time."
+        if self.status != self.Status.COMPLETED and any([
+            self.downtime_minutes, self.downtime_reason.strip(),
+            self.waste_quantity is not None, self.waste_unit.strip(), self.waste_reason.strip(),
+            self.completion_evidence_id,
+        ]):
+            errors["status"] = "Completion metrics and evidence can only be recorded when the machine job is completed."
         if self.scheduled_start and self.scheduled_end and self.scheduled_end <= self.scheduled_start:
             errors["scheduled_end"] = "Scheduled end must be later than scheduled start."
         if self.actual_start and self.actual_end and self.actual_end <= self.actual_start:
