@@ -277,6 +277,44 @@ class PurchasingWorkflowTests(TestCase):
         self.assertEqual(movement.supplier_invoice_id, invoice.pk)
         self.assertEqual(movement.goods_receipt_note_id, receipt.pk)
 
+    def test_posted_goods_receipt_cannot_post_stock_twice(self):
+        order = self.approve_and_order(self.create_request())
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-IDEMPOTENT-GRN",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff,
+        )
+        po_line = order.lines.get()
+        receipt = create_goods_receipt(
+            purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+            grn_number="GRN-IDEMPOTENT", received_date=timezone.localdate(),
+            lines=[{"purchase_order_line_id": str(po_line.pk), "received_quantity": "2",
+                "accepted_quantity": "2", "rejected_quantity": "0"}],
+            notes="", actor=self.staff,
+        )
+
+        posted = post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
+        self.assertEqual(posted.status, GoodsReceiptNote.Status.POSTED)
+        self.assertEqual(
+            StockMovement.objects.filter(
+                goods_receipt_note=receipt,
+                movement_type="purchase_receipt",
+            ).count(),
+            1,
+        )
+
+        with self.assertRaisesMessage(ValidationError, "Only draft goods receipts can be posted"):
+            post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
+
+        self.assertEqual(
+            StockMovement.objects.filter(
+                goods_receipt_note=receipt,
+                movement_type="purchase_receipt",
+            ).count(),
+            1,
+        )
+        self.assertEqual(stock_balance(self.material.pk), Decimal("2.000"))
+
     def test_goods_receipt_rejects_duplicate_purchase_order_lines_cleanly(self):
         request = self.create_request()
         order = self.approve_and_order(request)
