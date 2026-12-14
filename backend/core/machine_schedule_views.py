@@ -80,7 +80,8 @@ class MachineAssetViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(asset).data)
 
 
-class MachineScheduleViewSet(viewsets.ModelViewSet):\n    http_method_names = ["get", "post", "head", "options"]
+class MachineScheduleViewSet(viewsets.ModelViewSet):
+    http_method_names = ["get", "post", "head", "options"]
     permission_classes = [IsActiveStaff]
     serializer_class = MachineScheduleReadSerializer
 
@@ -92,7 +93,9 @@ class MachineScheduleViewSet(viewsets.ModelViewSet):\n    http_method_names = ["
             "machine", "job_card", "production_stage", "approved_design_revision",
             "cutting_file", "assigned_to", "completion_evidence",
         )
-        division_ids = permission_scope_division_ids(profile, "production.machine.record")\n        if division_ids is not None:\n            qs = qs.filter(machine__division_id__in=division_ids) if division_ids else qs.none()
+        division_ids = permission_scope_division_ids(profile, "production.machine.record")
+        if division_ids is not None:
+            qs = qs.filter(machine__division_id__in=division_ids) if division_ids else qs.none()
         machine_id = self.request.query_params.get("machine")
         job_id = self.request.query_params.get("job_card")
         schedule_status = self.request.query_params.get("status")
