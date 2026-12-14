@@ -82,7 +82,6 @@ class MachineSchedule(UUIDModel, TimeStampedModel):
         ordering = ["scheduled_start", "machine__name"]
         constraints = [
             models.CheckConstraint(condition=Q(scheduled_end__gt=models.F("scheduled_start")), name="ck_machine_sched_positive_window"),
-            models.CheckConstraint(condition=Q(actual_end__isnull=True) | Q(actual_start__isnull=False, actual_end__gt=models.F("actual_start")), name="ck_machine_sched_actual_window"),
         ]
         indexes = [
             models.Index(fields=["machine", "status", "scheduled_start"], name="ix_machine_sched_asset"),
