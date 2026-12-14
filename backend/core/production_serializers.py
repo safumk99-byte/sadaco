@@ -39,6 +39,14 @@ class JobCardSerializer(serializers.ModelSerializer):
     department_name = serializers.CharField(source="department.name", read_only=True)
     stages = ProductionStageSerializer(many=True, read_only=True)
     site_visit = serializers.SerializerMethodField()
+    approved_design_files = serializers.SerializerMethodField()
+
+    def get_approved_design_files(self, obj):
+        revision = obj.approved_design_revision
+        if revision.status != "approved" or not revision.locked_at:
+            return []
+        return [{"id": str(item.pk), "original_name": item.original_name, "mime_type": item.mime_type}
+                for item in revision.files.all()]
 
     def get_site_visit(self, obj):
         visit = getattr(getattr(obj.sales_order, "quotation", None), "site_visit", None)
@@ -61,7 +69,7 @@ class JobCardSerializer(serializers.ModelSerializer):
     class Meta:
         model = JobCard
         fields = [
-            "id", "job_number", "sales_order", "approved_design_revision", "site_visit",
+            "id", "job_number", "sales_order", "approved_design_revision", "approved_design_files", "site_visit",
             "division", "department", "department_name", "status", "planned_start", "planned_completion",
             "actual_start", "actual_completion", "requirements", "notes",
             "stages", "created_at", "updated_at",
