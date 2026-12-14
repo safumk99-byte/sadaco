@@ -313,7 +313,7 @@ class PurchasingWorkflowTests(TestCase):
             ).count(),
             1,
         )
-        self.assertEqual(stock_balance(self.material.pk), Decimal("2.000"))
+        self.assertEqual(stock_balance(self.material), Decimal("2.000"))
 
     def test_goods_receipt_rejects_duplicate_purchase_order_lines_cleanly(self):
         request = self.create_request()
