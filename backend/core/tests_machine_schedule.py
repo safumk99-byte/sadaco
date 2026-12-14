@@ -121,3 +121,45 @@ class MachineScheduleWorkflowTests(TestCase):
         self.machine.save()
         with self.assertRaises(ValidationError):
             self.create_schedule()
+
+    def test_machine_type_must_match_production_stage(self):
+        self.machine.machine_type = MachineAsset.MachineType.LASER
+        self.machine.save()
+        with self.assertRaises(ValidationError):
+            self.create_schedule()
+
+    def test_completion_metrics_cannot_be_submitted_during_start(self):
+        schedule = self.create_schedule()
+        with self.assertRaises(ValidationError):
+            transition_machine_schedule(
+                schedule_id=schedule.pk, action="start", actor=self.manager,
+                downtime_minutes=5, downtime_reason="Unexpected delay",
+            )
+        schedule.refresh_from_db()
+        self.assertEqual(schedule.status, MachineSchedule.Status.SCHEDULED)
+
+    def test_completion_evidence_must_belong_to_machine_division(self):
+        from .models import Division, StaffProfile
+        other_division = Division.objects.create(code="other-machine", name="Other Machine Division")
+        other_user = type(self.manager.user).objects.create_user(
+            username="other-machine-uploader", password="test-password",
+        )
+        other_staff = StaffProfile.objects.create(
+            user=other_user, display_name="Other Division Uploader",
+        )
+        from .models import StaffDivision
+        StaffDivision.objects.create(staff=other_staff, division=other_division)
+        evidence = StoredFile.objects.create(
+            storage_key="machine-schedule/foreign-evidence.jpg",
+            original_name="foreign-evidence.jpg", mime_type="image/jpeg",
+            byte_size=128, uploaded_by=other_staff,
+        )
+        schedule = self.create_schedule()
+        transition_machine_schedule(schedule_id=schedule.pk, action="start", actor=self.manager)
+        with self.assertRaises(ValidationError):
+            transition_machine_schedule(
+                schedule_id=schedule.pk, action="complete", actor=self.manager,
+                completion_evidence_id=evidence.pk,
+            )
+        schedule.refresh_from_db()
+        self.assertEqual(schedule.status, MachineSchedule.Status.IN_PROGRESS)
