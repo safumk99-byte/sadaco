@@ -62,10 +62,6 @@ class Migration(migrations.Migration):
             model_name="machineschedule",
             constraint=models.CheckConstraint(condition=models.Q(("scheduled_end__gt", models.F("scheduled_start"))), name="ck_machine_sched_positive_window"),
         ),
-        migrations.AddConstraint(
-            model_name="machineschedule",
-            constraint=models.CheckConstraint(condition=models.Q(("actual_end__isnull", True), models.Q(("actual_start__isnull", False), ("actual_end__gt", models.F("actual_start"))), _connector="OR"), name="ck_machine_sched_actual_window"),
-        ),
         migrations.AddIndex(
             model_name="machineschedule",
             index=models.Index(fields=["machine", "status", "scheduled_start"], name="ix_machine_sched_asset"),
