@@ -1,0 +1,126 @@
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+from .models import (
+    Division, JobCard, ProductionStage, StaffProfile, StoredFile, UUIDModel,
+    TimeStampedModel, staff_has_division_access,
+)
+
+
+class MachineAsset(UUIDModel, TimeStampedModel):
+    class MachineType(models.TextChoices):
+        LASER = "laser", "Laser"
+        CNC = "cnc", "CNC"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        MAINTENANCE = "maintenance", "Under maintenance"
+        OUT_OF_SERVICE = "out_of_service", "Out of service"
+
+    division = models.ForeignKey(Division, on_delete=models.PROTECT, related_name="machine_assets")
+    asset_code = models.CharField(max_length=60)
+    name = models.CharField(max_length=160)
+    machine_type = models.CharField(max_length=16, choices=MachineType.choices)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.ACTIVE)
+    location = models.CharField(max_length=180, blank=True)
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["division__name", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["division", "asset_code"], name="uq_machine_asset_div_code"),
+        ]
+
+    def clean(self):
+        if self.asset_code:
+            self.asset_code = self.asset_code.strip().upper()
+        if self.name:
+            self.name = self.name.strip()
+        if not self.asset_code or not self.name:
+            raise ValidationError("Machine code and name are required.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.asset_code} — {self.name}"
+
+
+class MachineSchedule(UUIDModel, TimeStampedModel):
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        IN_PROGRESS = "in_progress", "In progress"
+        ON_HOLD = "on_hold", "On hold"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    machine = models.ForeignKey(MachineAsset, on_delete=models.PROTECT, related_name="schedules")
+    job_card = models.ForeignKey(JobCard, on_delete=models.PROTECT, related_name="machine_schedules")
+    production_stage = models.ForeignKey(ProductionStage, on_delete=models.PROTECT, related_name="machine_schedules")
+    approved_design_revision = models.ForeignKey("core.DesignRevision", on_delete=models.PROTECT, related_name="machine_schedules")
+    cutting_file = models.ForeignKey(StoredFile, on_delete=models.PROTECT, related_name="machine_schedules")
+    assigned_to = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="machine_schedules")
+    scheduled_start = models.DateTimeField()
+    scheduled_end = models.DateTimeField()
+    actual_start = models.DateTimeField(null=True, blank=True)
+    actual_end = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.SCHEDULED)
+    downtime_minutes = models.PositiveIntegerField(default=0)
+    downtime_reason = models.TextField(blank=True)
+    waste_quantity = models.DecimalField(max_digits=14, decimal_places=3, null=True, blank=True)
+    waste_unit = models.CharField(max_length=30, blank=True)
+    waste_reason = models.TextField(blank=True)
+    completion_evidence = models.ForeignKey(StoredFile, on_delete=models.PROTECT, null=True, blank=True, related_name="machine_schedule_completions")
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["scheduled_start", "machine__name"]
+        constraints = [
+            models.CheckConstraint(condition=Q(scheduled_end__gt=models.F("scheduled_start")), name="ck_machine_sched_positive_window"),
+            models.CheckConstraint(condition=Q(actual_end__isnull=True) | Q(actual_start__isnull=False, actual_end__gt=models.F("actual_start")), name="ck_machine_sched_actual_window"),
+        ]
+        indexes = [
+            models.Index(fields=["machine", "status", "scheduled_start"], name="ix_machine_sched_asset"),
+            models.Index(fields=["job_card", "status"], name="ix_machine_sched_job"),
+        ]
+
+    def clean(self):
+        errors = {}
+        if self.machine_id and self.job_card_id and self.machine.division_id != self.job_card.division_id:
+            errors["machine"] = "Machine and job card must belong to the same division."
+        if self.production_stage_id and self.job_card_id and self.production_stage.job_card_id != self.job_card_id:
+            errors["production_stage"] = "Production stage must belong to the selected job."
+        if self.approved_design_revision_id and self.job_card_id:
+            if self.approved_design_revision_id != self.job_card.approved_design_revision_id:
+                errors["approved_design_revision"] = "Schedule must use the job card's approved design revision."
+            elif self.approved_design_revision.status != "approved" or not self.approved_design_revision.locked_at:
+                errors["approved_design_revision"] = "Only a locked, approved design revision can be scheduled."
+        if self.cutting_file_id and self.approved_design_revision_id:
+            if not self.approved_design_revision.files.filter(pk=self.cutting_file_id).exists():
+                errors["cutting_file"] = "Cutting file must be attached to the approved design revision."
+        if self.assigned_to_id and self.job_card_id and not staff_has_division_access(
+            self.assigned_to_id, self.job_card.division_id
+        ):
+            errors["assigned_to"] = "Machine operator must belong to the job division or be a global Founder."
+        if self.scheduled_start and self.scheduled_end and self.scheduled_end <= self.scheduled_start:
+            errors["scheduled_end"] = "Scheduled end must be later than scheduled start."
+        if self.actual_start and self.actual_end and self.actual_end <= self.actual_start:
+            errors["actual_end"] = "Actual end must be later than actual start."
+        if self.downtime_minutes and not self.downtime_reason.strip():
+            errors["downtime_reason"] = "A reason is required when downtime is recorded."
+        if self.waste_quantity is not None:
+            if self.waste_quantity < 0:
+                errors["waste_quantity"] = "Waste quantity cannot be negative."
+            if self.waste_quantity > 0 and (not self.waste_unit.strip() or not self.waste_reason.strip()):
+                errors["waste_reason"] = "Waste unit and reason are required when waste is recorded."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
