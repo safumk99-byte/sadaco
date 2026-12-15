@@ -24,6 +24,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
   const [seedDivision, setSeedDivision] = useState("");
   const [notice, setNotice] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -79,9 +80,9 @@ export default function InventoryWorkspace({ user, options, onError }) {
 
   const visibleMaterials = useMemo(() => materials.filter(item => {
     const term = search.trim().toLowerCase();
-    return !term || [item.material_code, item.name, item.category, item.brand, item.thickness_specification, item.variant_colour]
-      .some(value => String(value || "").toLowerCase().includes(term));
-  }), [materials, search]);
+    return (!lowStockOnly || item.low_stock) && (!term || [item.material_code, item.name, item.category, item.brand, item.thickness_specification, item.variant_colour]
+      .some(value => String(value || "").toLowerCase().includes(term)));
+  }), [materials, search, lowStockOnly]);
 
   const selectedMaterial = materials.find(item => item.id === movementForm.material);
   const needsJob = ["job_issue", "wastage"].includes(movementForm.movement_type);
@@ -227,6 +228,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
       <div className="search-wrap"><span>⌕</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search materials by code, name, brand or specification" /></div>
       {formAllowed && <button className="primary" onClick={() => showForm ? setShowForm(false) : openForm()}>{showForm ? "Close form" : tab === "materials" ? "＋ Add material" : tab === "movements" ? "＋ Post stock movement" : tab === "rates" ? "＋ Add rate" : tab === "offcuts" ? "＋ Register offcut" : "＋ Record physical count"}</button>}
       {user.is_founder && <><select aria-label="Catalogue division" value={seedDivision} onChange={e => setSeedDivision(e.target.value)}><option value="">Select division</option>{(options.divisions || []).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button className="secondary" onClick={seedStandardCatalog} disabled={saving || !seedDivision}>Load SADACO catalogue</button></>}
+      {tab === "materials" && <button className={lowStockOnly ? "tab active" : "secondary"} onClick={() => setLowStockOnly(value => !value)}>{lowStockOnly ? "Show all materials" : `Low stock only (${materials.filter(item => item.low_stock).length})`}</button>}
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
     {notice && <div className="panel"><p>{notice}</p></div>}
