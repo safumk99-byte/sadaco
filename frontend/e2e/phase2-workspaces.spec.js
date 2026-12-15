@@ -67,7 +67,7 @@ async function signIn(page, context) {
     if (path === "/api/files/upload/" && request.method() === "POST") {
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: "evidence-e2e-1", original_name: "inspection-evidence.jpg" }) });
     }
-    const stageProgressMatch = path.match(/^\\/api\\/production-stages\\/([^/]+)\\/progress\\/$/);
+    const stageProgressMatch = path.match(/^\/api\/production-stages\/([^/]+)\/progress\/$/);
     if (stageProgressMatch && request.method() === "POST") {
       const payload = request.postDataJSON();
       jobCards = jobCards.map(job => ({ ...job, stages: job.stages.map(stage => stage.id === stageProgressMatch[1] ? { ...stage, status: payload.status } : stage) }));
@@ -443,8 +443,8 @@ test("QC evidence and delivery-to-installation lifecycle can be completed from t
     defects: [{ checklist_item: "polishing", severity: "major", rework_stage: "stage-polish-e2e-1", assigned_to: "staff-1" }]
   });
 
-  await page.locator("button.nav-item").filter({ hasText: "Production" }).click();
-  await expect(page.locator("h1")).toHaveText("Production");
+  await page.locator("button.nav-item").filter({ hasText: "Production management" }).click();
+  await expect(page.locator("h1")).toHaveText("Production management");
   await page.getByRole("button", { name: "Manage production" }).click();
   const polishingStage = page.locator(".revision-row").filter({ hasText: "Polishing / Painting" });
   await polishingStage.locator("select").selectOption("completed");
