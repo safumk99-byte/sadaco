@@ -235,6 +235,27 @@ class FinanceReconciliationCompleteView(APIView):
             payment_date__gte=account.opening_date, payment_date__lte=row.period_end
         ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
         book_balance = account.opening_balance + receipts - expenses - supplier_payments
+        statement_credits = sum((line.amount for line in lines if line.direction == FinanceStatementLine.Direction.CREDIT), Decimal("0"))
+        statement_debits = sum((line.amount for line in lines if line.direction == FinanceStatementLine.Direction.DEBIT), Decimal("0"))
+        calculated_statement_close = row.statement_opening_balance + statement_credits - statement_debits
+        if calculated_statement_close != row.statement_closing_balance:
+            raise ValidationError({"statement_closing_balance": "Statement lines do not add up to the entered statement closing balance."})
+        matched_sources = {(line.source_type, str(line.source_id)) for line in lines if line.source_id}
+        book_entries = []
+        book_entries.extend(("receipt", str(item.pk)) for item in PaymentRecord.objects.filter(
+            sales_order__division_id=account.division_id, payment_method=account.account_type,
+            recorded_at__date__gte=row.period_start, recorded_at__date__lte=row.period_end))
+        book_entries.extend(("expense", str(item.pk)) for item in ExpenseRecord.objects.filter(
+            division_id=account.division_id, payment_method=account.account_type,
+            expense_date__gte=row.period_start, expense_date__lte=row.period_end
+        ).filter(Q(approval_required=False) | Q(approvals__decision="approved")).distinct())
+        book_entries.extend(("supplier_payment", str(item.pk)) for item in SupplierPayment.objects.filter(
+            supplier_invoice__purchase_order__division_id=account.division_id,
+            method=account.account_type, payment_date__gte=row.period_start,
+            payment_date__lte=row.period_end))
+        unmatched_book = [source for source in book_entries if source not in matched_sources]
+        if unmatched_book:
+            raise ValidationError({"unmatched_book_transactions": f"{len(unmatched_book)} book transaction(s) remain unmatched."})
         # Require the statement opening balance to equal the book balance immediately before this period.
         prior_receipts = PaymentRecord.objects.filter(
             sales_order__division_id=account.division_id, payment_method=account.account_type,
