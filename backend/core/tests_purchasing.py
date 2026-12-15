@@ -3,7 +3,8 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
+from django.test import skipUnlessDBFeature
 from django.utils import timezone
 
 from .inventory_models import InventoryMaterial, MaterialRate, StockMovement
@@ -15,6 +16,99 @@ from .purchasing_services import (
     convert_purchase_request_to_order, create_supplier_invoice,
     create_goods_receipt, post_goods_receipt, record_supplier_payment,
 )
+
+
+
+
+@skipUnlessDBFeature("has_select_for_update")
+class SupplierPaymentConcurrencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.division = Division.objects.create(
+            code="payment-race", name="Payment Race Division",
+            manager_purchase_limit=Decimal("500.00"),
+        )
+        user = get_user_model().objects.create_user(
+            username="payment-race-manager", password="test-password-123",
+        )
+        self.staff = StaffProfile.objects.create(user=user, display_name="Payment Race Manager")
+        StaffDivision.objects.create(staff=self.staff, division=self.division)
+        role = Role.objects.create(code="payment-race-role", name="Payment Race Manager")
+        StaffRole.objects.create(staff=self.staff, role=role, division=self.division)
+        for code in [
+            "purchasing.request.create", "purchasing.request.submit",
+            "purchasing.request.approve", "purchasing.order.create",
+            "purchasing.invoice.create", "purchasing.payment.record",
+        ]:
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": code},
+            )
+            RolePermission.objects.get_or_create(role=role, permission=permission)
+        supplier = Supplier.objects.create(
+            division=self.division, supplier_code="RACE-SUP",
+            name="Concurrency Test Supplier",
+        )
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="RACE-MAT",
+            name="Concurrency Test Material", category="Test", unit="piece",
+        )
+        request = create_purchase_request(
+            division_id=self.division.pk, supplier_id=supplier.pk,
+            request_number="RACE-PR", required_by=None, notes="Concurrency test",
+            lines=[{"material_id": material.pk, "quantity": "2",
+                    "estimated_unit_rate": "100"}],
+            actor=self.staff,
+        )
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
+        line = request.lines.get()
+        order = convert_purchase_request_to_order(
+            request_id=request.pk, purchase_order_number="RACE-PO",
+            order_date=timezone.localdate(), expected_date=None,
+            rates=[{"request_line_id": str(line.pk), "unit_rate": "110"}],
+            notes="", actor=self.staff,
+        )
+        self.invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="RACE-INV",
+            invoice_date=timezone.localdate(), due_date=None,
+            total_amount="100", variance_reason="Concurrency test invoice amount",
+            reference="", notes="", actor=self.staff,
+        )
+
+    def test_concurrent_payments_cannot_overpay_the_same_invoice(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import close_old_connections
+
+        barrier = Barrier(2)
+
+        def attempt_payment(reference):
+            close_old_connections()
+            try:
+                actor = StaffProfile.objects.get(pk=self.staff.pk)
+                invoice_id = self.invoice.pk
+                barrier.wait(timeout=10)
+                try:
+                    record_supplier_payment(
+                        invoice_id=invoice_id, payment_date=timezone.localdate(),
+                        amount="60", method="bank", reference=reference,
+                        notes="Concurrent payment test", actor=actor,
+                    )
+                    return "recorded"
+                except ValidationError:
+                    return "rejected"
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(attempt_payment, ["RACE-PAY-1", "RACE-PAY-2"]))
+
+        self.assertCountEqual(outcomes, ["recorded", "rejected"])
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.amount_paid, Decimal("60"))
+        self.assertEqual(self.invoice.balance_due, Decimal("40"))
+        self.assertEqual(self.invoice.payments.count(), 1)
 
 
 class PurchasingWorkflowTests(TestCase):
