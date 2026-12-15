@@ -357,6 +357,73 @@ class FinanceCashbookTests(TestCase):
             ])
         self.assertFalse(FinanceAccount.objects.filter(division=self.division).exists())
 
+    def test_cashbook_reconciles_cash_bank_and_upi_from_each_opening_date(self):
+        accounts = {
+            "cash": FinanceAccount.objects.create(
+                division=self.division, account_type="cash", account_name="Main Cash",
+                opening_balance=Decimal("1000.00"), opening_date="2026-12-01",
+                created_by=self.staff,
+            ),
+            "bank": FinanceAccount.objects.create(
+                division=self.division, account_type="bank", account_name="Operating Bank",
+                opening_balance=Decimal("2000.00"), opening_date="2026-12-05",
+                created_by=self.staff,
+            ),
+            "upi": FinanceAccount.objects.create(
+                division=self.division, account_type="upi", account_name="Business UPI",
+                opening_balance=Decimal("3000.00"), opening_date="2026-12-07",
+                created_by=self.staff,
+            ),
+        }
+        self.make_expense(
+            expense_date="2026-11-30", amount=Decimal("25.00"),
+            payment_method=ExpenseRecord.PaymentMethod.CASH,
+            description="Before cash opening date",
+        )
+        self.make_expense(
+            expense_date="2026-12-06", amount=Decimal("100.00"),
+            payment_method=ExpenseRecord.PaymentMethod.CASH,
+        )
+        self.make_expense(
+            expense_date="2026-12-06", amount=Decimal("200.00"),
+            payment_method=ExpenseRecord.PaymentMethod.BANK,
+        )
+        self.make_expense(
+            expense_date="2026-12-07", amount=Decimal("50.00"),
+            payment_method=ExpenseRecord.PaymentMethod.UPI,
+        )
+
+        response = self.client.get(
+            "/api/finance/cashbook/?date_from=2026-12-06&date_to=2026-12-08"
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        balances = {row["account_type"]: row for row in response.data["account_balances"]}
+        self.assertEqual(set(balances), set(accounts))
+        expected = {
+            "cash": (Decimal("1000.00"), Decimal("100.00"), Decimal("900.00")),
+            "bank": (Decimal("2000.00"), Decimal("200.00"), Decimal("1800.00")),
+            "upi": (Decimal("3000.00"), Decimal("50.00"), Decimal("2950.00")),
+        }
+        for account_type, (opening, outflow, closing) in expected.items():
+            with self.subTest(account_type=account_type):
+                row = balances[account_type]
+                self.assertEqual(Decimal(row["opening_balance"]), opening)
+                self.assertEqual(Decimal(row["expenses_since_opening"]), outflow)
+                self.assertEqual(Decimal(row["receipts_since_opening"]), Decimal("0.00"))
+                self.assertEqual(Decimal(row["supplier_payments_since_opening"]), Decimal("0.00"))
+                self.assertEqual(Decimal(row["balance"]), closing)
+                self.assertEqual(
+                    Decimal(row["balance"]),
+                    opening + Decimal(row["receipts_since_opening"])
+                    - Decimal(row["expenses_since_opening"])
+                    - Decimal(row["supplier_payments_since_opening"]),
+                )
+                self.assertEqual(row["as_of_date"], "2026-12-08")
+
+        # The date_from filter controls period totals, not the account's opening-to-date balance.
+        self.assertEqual(Decimal(response.data["expenses_total"]), Decimal("350.00"))
+        self.assertEqual(response.data["expense_count"], 3)
+
     def test_cashbook_marks_opening_accounts_unconfigured_instead_of_zero(self):
         response = self.client.get("/api/finance/cashbook/")
         self.assertEqual(response.status_code, 200, response.data)
