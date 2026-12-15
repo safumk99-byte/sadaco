@@ -1,660 +1,213 @@
-from decimal import Decimal
+import { useCallback, useEffect, useState } from "react";
+import { api } from "./api.js";
 
-from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
-from django.db import DatabaseError, connection, transaction
-from django.test import TestCase
-from django.utils import timezone
-from rest_framework.test import APIClient
+const rows=value=>Array.isArray(value)?value:value?.results||[];
+const money=value=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(value||0));
+const today=()=>new Date().toISOString().slice(0,10);
 
-from .finance_models import ExpenseRecord, FinanceAccount
-from .finance_services import record_expense
-from .inventory_models import InventoryMaterial, StockMovement
-from .inventory_services import stock_balance
-from .purchasing_models import Supplier, GoodsReceiptNote
-from .purchasing_services import create_goods_receipt, post_goods_receipt
-from .purchasing_services import (
-    create_purchase_request, submit_purchase_request, decide_purchase_request,
-    convert_purchase_request_to_order, create_supplier_invoice, record_supplier_payment,
-)
-from .models import AuditEvent, Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+export default function FinanceWorkspace({options,can,onError}){
+  const [cashbook,setCashbook]=useState(null);
+  const [report,setReport]=useState(null);
+  const [expenses,setExpenses]=useState([]);
+  const [suppliers,setSuppliers]=useState([]);
+  const [customers,setCustomers]=useState([]);
+  const [customerStatement,setCustomerStatement]=useState(null);
+  const [supplierStatement,setSupplierStatement]=useState(null);
+  const [statementLoading,setStatementLoading]=useState(false);
+  const [statementSelection,setStatementSelection]=useState({customer:"",supplier:""});
+  const [orders,setOrders]=useState([]);
+  const [accounts,setAccounts]=useState([]);
+  const [accountEditId,setAccountEditId]=useState("");
+  const [accountForm,setAccountForm]=useState({division:"",account_type:"cash",account_name:"",opening_balance:"",opening_date:today(),notes:""});
+  const [loading,setLoading]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [approvalTarget,setApprovalTarget]=useState("");
+  const [approvalReason,setApprovalReason]=useState("");
+  const [showForm,setShowForm]=useState(false);
+  const [filters,setFilters]=useState({division:"",date_from:"",date_to:""});
+  const [form,setForm]=useState({division:"",expense_date:today(),category:"",description:"",amount:"",payment_method:"",reference:"",supplier:"",sales_order:"",notes:""});
 
-
-class FinanceCashbookTests(TestCase):
-    def setUp(self):
-        self.division=Division.objects.create(code="finance-a",name="Finance Division",manager_purchase_limit=Decimal("500.00"))
-        self.other_division=Division.objects.create(code="finance-b",name="Other Division")
-        user=get_user_model().objects.create_user(username="finance-user",password="test-password-123")
-        self.staff=StaffProfile.objects.create(user=user,display_name="Finance User")
-        StaffDivision.objects.create(staff=self.staff,division=self.division)
-        role=Role.objects.create(code="finance-role",name="Finance User")
-        StaffRole.objects.create(staff=self.staff,role=role,division=self.division)
-        for code in ("finance.expense.record","finance.cashbook.view", "purchasing.request.create",
-            "purchasing.request.submit", "purchasing.request.approve", "purchasing.order.create",
-            "purchasing.invoice.create", "purchasing.payment.record",
-            "purchasing.receipt.create", "purchasing.receipt.post", "inventory.stock.post"):
-            permission,_=Permission.objects.get_or_create(code=code,defaults={"description":code})
-            RolePermission.objects.get_or_create(role=role,permission=permission)
-        self.client=APIClient()
-        self.client.force_authenticate(user=user)
-
-    def make_expense(self,**overrides):
-        values={
-            "division":self.division,"expense_date":"2026-12-06","category":"Utilities",
-            "description":"Workshop electricity bill","amount":Decimal("1250.00"),
-            "payment_method":ExpenseRecord.PaymentMethod.BANK,"created_by":self.staff,
-        }
-        values.update(overrides)
-        return ExpenseRecord.objects.create(**values)
-
-    def test_expense_record_is_division_scoped_and_immutable(self):
-        expense=self.make_expense()
-        self.assertEqual(expense.amount,Decimal("1250.00"))
-        with self.assertRaises(ValidationError):
-            ExpenseRecord.objects.filter(pk=expense.pk).update(description="changed")
-        with self.assertRaises(ValidationError):
-            expense.save()
-        with self.assertRaises(ValidationError):
-            expense.delete()
-        with self.assertRaises(DatabaseError):
-            with transaction.atomic():
-                with connection.cursor() as cursor:
-                    cursor.execute("UPDATE core_expenserecord SET description = %s",["rewritten"])
-
-    def test_expense_service_rejects_non_finite_amounts(self):
-        for invalid in ("NaN", "Infinity", "-Infinity"):
-            with self.subTest(amount=invalid):
-                with self.assertRaises(ValidationError):
-                    record_expense(
-                        division_id=self.division.pk,
-                        category="Utilities",
-                        description="Invalid expense",
-                        amount=invalid,
-                        payment_method=ExpenseRecord.PaymentMethod.CASH,
-                        actor=self.staff,
-                    )
-        self.assertEqual(ExpenseRecord.objects.filter(division=self.division).count(), 0)
-
-    def test_expense_api_records_audit_event_and_rejects_cross_division(self):
-        response=self.client.post("/api/finance/expenses/",{
-            "division":str(self.division.pk),"expense_date":"2026-12-06","category":"Transport",
-            "description":"Delivery fuel","amount":"450.00","payment_method":"cash",
-        },format="json")
-        self.assertEqual(response.status_code,201,response.data)
-        self.assertTrue(AuditEvent.objects.filter(entity_type="ExpenseRecord",entity_id=response.data["id"],action__in=["expense_recorded","expense_recorded_pending_approval"]).exists())
-        denied=self.client.post("/api/finance/expenses/",{
-            "division":str(self.other_division.pk),"expense_date":"2026-12-06","category":"Transport",
-            "description":"Out of scope","amount":"100.00","payment_method":"cash",
-        },format="json")
-        self.assertEqual(denied.status_code,400,denied.data)
-
-    def test_cashbook_summary_includes_expenses_and_scope(self):
-        self.make_expense()
-        self.make_expense(category="Transport",description="Local delivery",amount=Decimal("250.00"),
-            payment_method=ExpenseRecord.PaymentMethod.CASH)
-        response=self.client.get("/api/finance/cashbook/")
-        self.assertEqual(response.status_code,200,response.data)
-        self.assertEqual(Decimal(response.data["expenses_total"]),Decimal("1500.00"))
-        self.assertEqual(response.data["expense_count"],2)
-        self.assertEqual(len(response.data["entries"]),2)
-        self.assertEqual(Decimal(response.data["receipts_total"]),Decimal("0.00"))
-
-    def test_cashbook_date_filter(self):
-        self.make_expense(expense_date="2026-12-05")
-        self.make_expense(expense_date="2026-12-06",amount=Decimal("300.00"))
-        response=self.client.get("/api/finance/cashbook/?date_from=2026-12-06&date_to=2026-12-06")
-        self.assertEqual(response.status_code,200,response.data)
-        self.assertEqual(Decimal(response.data["expenses_total"]),Decimal("300.00"))
-        self.assertEqual(response.data["expense_count"],1)
+  const query=Object.entries(filters).filter(([,v])=>v).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(v)).join("&");
+  const load=useCallback(async()=>{
+    setLoading(true);
+    try{
+      const [book,reportData,expenseData,supplierData,orderData,customerData,accountData]=await Promise.all([
+        api.get("/finance/cashbook/"+(query?"?"+query:"")),
+        api.get("/finance/reports/"+(query?"?"+query:"")),
+        api.get("/finance/expenses/"+(query?"?"+query:"")),
+        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[]),api.get("/customers/").catch(()=>[]),
+        api.get("/finance/accounts/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>[])
+      ]);
+      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setCustomers(rows(customerData));setAccounts(rows(accountData));
+    }catch(error){onError(error.message);}
+    finally{setLoading(false);}
+  },[query,onError]);
+  useEffect(()=>{load();},[load]);
 
 
-    def test_finance_report_exposes_receivables_payables_and_profit_readiness(self):
-        response=self.client.get("/api/finance/reports/")
-        self.assertEqual(response.status_code,200,response.data)
-        self.assertEqual(Decimal(response.data["sales_total"]),Decimal("0"))
-        self.assertEqual(Decimal(response.data["customer_receivables"]),Decimal("0"))
-        self.assertEqual(Decimal(response.data["supplier_payables"]),Decimal("0"))
-        self.assertIsNone(response.data["gross_profit"])
-        self.assertIsNone(response.data["net_profit"])
-        self.assertEqual(response.data["profit_status"],"pending_job_costing_integration")
-        self.assertEqual(len(response.data["division_summary"]),1)
-        division = response.data["division_summary"][0]
-        self.assertIsNone(division["job_cost_total"])
-        self.assertIsNone(division["gross_profit"])
-        self.assertIsNone(division["net_profit"])
-        self.assertEqual(division["job_cost_coverage"], {
-            "orders": 0,
-            "orders_with_job_cards": 0,
-            "job_cards": 0,
-            "jobs_with_complete_costs": 0,
-        })
+  async function loadStatement(kind){
+    const selected=statementSelection[kind];
+    if(!selected)return;
+    setStatementLoading(true);onError("");
+    try{
+      const params=new URLSearchParams({[kind]:selected});
+      if(filters.division)params.set("division",filters.division);
+      if(filters.date_from)params.set("date_from",filters.date_from);
+      if(filters.date_to)params.set("date_to",filters.date_to);
+      const result=await api.get("/finance/"+(kind==="customer"?"customer-statements":"supplier-statements")+"/?"+params.toString());
+      if(kind==="customer")setCustomerStatement(result);else setSupplierStatement(result);
+    }catch(error){onError(error.message);}
+    finally{setStatementLoading(false);}
+  }
 
+  async function saveAccount(event){
+    event.preventDefault();setSaving(true);onError("");
+    try{
+      const payload={...accountForm,opening_balance:accountForm.opening_balance};
+      if(accountEditId)await api.patch("/finance/accounts/",{...payload,id:accountEditId});
+      else await api.post("/finance/accounts/",payload);
+      setAccountEditId("");setAccountForm({division:"",account_type:"cash",account_name:"",opening_balance:"",opening_date:today(),notes:""});await load();
+    }catch(error){onError(error.message);}finally{setSaving(false);}
+  }
+  function editAccount(account){
+    setAccountEditId(account.id);
+    setAccountForm({division:account.division,account_type:account.account_type,account_name:account.account_name,opening_balance:account.opening_balance,opening_date:account.opening_date,notes:account.notes||""});
+  }
+  async function decideExpense(decision){
+    if(!approvalTarget||!approvalReason.trim())return;
+    setSaving(true);onError("");
+    try{
+      await api.post("/finance/expenses/"+approvalTarget+"/approval/",{decision,reason:approvalReason.trim()});
+      setApprovalTarget("");setApprovalReason("");await load();
+    }catch(error){onError(error.message);}
+    finally{setSaving(false);}
+  }
 
-    def test_manager_expense_above_configured_limit_requires_founder_approval(self):
-        self.division.manager_expense_limit=Decimal("500.00")
-        self.division.save(update_fields=["manager_expense_limit"])
-        response=self.client.post("/api/finance/expenses/",{
-            "division":str(self.division.pk),"expense_date":"2026-12-06","category":"Equipment",
-            "description":"Unapproved equipment purchase","amount":"750.00","payment_method":"bank",
-        },format="json")
-        self.assertEqual(response.status_code,201,response.data)
-        self.assertTrue(response.data["approval_required"])
-        self.assertEqual(response.data["approval_status"],"pending")
-        book=self.client.get("/api/finance/cashbook/")
-        self.assertEqual(book.status_code,200,book.data)
-        self.assertEqual(Decimal(book.data["expenses_total"]),Decimal("0.00"))
+  async function submit(event){
+    event.preventDefault();setSaving(true);onError("");
+    try{
+      await api.post("/finance/expenses/",{
+        ...form,amount:Number(form.amount),supplier:form.supplier||null,sales_order:form.sales_order||null
+      });
+      setForm({division:"",expense_date:today(),category:"",description:"",amount:"",payment_method:"",reference:"",supplier:"",sales_order:"",notes:""});
+      setShowForm(false);await load();
+    }catch(error){onError(error.message);}
+    finally{setSaving(false);}
+  }
 
-    def test_manager_expense_within_configured_limit_is_recorded_without_approval(self):
-        self.division.manager_expense_limit=Decimal("500.00")
-        self.division.save(update_fields=["manager_expense_limit"])
-        response=self.client.post("/api/finance/expenses/",{
-            "division":str(self.division.pk),"expense_date":"2026-12-06","category":"Travel",
-            "description":"Local transport","amount":"250.00","payment_method":"cash",
-        },format="json")
-        self.assertEqual(response.status_code,201,response.data)
-        self.assertFalse(response.data["approval_required"])
-        self.assertEqual(response.data["approval_status"],"approved")
+  return <div className="operations-workspace">
+    <div className="toolbar">
+      <span className="muted">{loading?"Loading finance records…":"Division-scoped cashbook and expense register"}</span>
+      <span className="spacer"/>
+      {can("finance.expense.record")&&<button className="primary" onClick={()=>setShowForm(v=>!v)}>{showForm?"Close":"＋ Record expense"}</button>}
+      <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
+    </div>
+    <div className="form-grid panel">
+      <label>Division<select value={filters.division} onChange={e=>setFilters(v=>({...v,division:e.target.value}))}><option value="">All permitted divisions</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+      <label>From date<input type="date" value={filters.date_from} onChange={e=>setFilters(v=>({...v,date_from:e.target.value}))}/></label>
+      <label>To date<input type="date" value={filters.date_to} onChange={e=>setFilters(v=>({...v,date_to:e.target.value}))}/></label>
+    </div>
+    {showForm&&<form className="panel create-form" onSubmit={submit}>
+      <div className="panel-head"><div><h3>Record operating expense</h3><p className="muted">Expense records are append-only. Use a new correcting entry if an earlier record is wrong.</p></div></div>
+      <div className="form-grid">
+        <label>Division<select required value={form.division} onChange={e=>setForm(v=>({...v,division:e.target.value}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <label>Expense date<input type="date" required value={form.expense_date} onChange={e=>setForm(v=>({...v,expense_date:e.target.value}))}/></label>
+        <label>Category<input required maxLength="120" value={form.category} onChange={e=>setForm(v=>({...v,category:e.target.value}))} placeholder="e.g. Utilities, transport"/></label>
+        <label>Amount (INR)<input type="number" min="0.01" step="0.01" required value={form.amount} onChange={e=>setForm(v=>({...v,amount:e.target.value}))}/></label>
+        <label>Payment method<select required value={form.payment_method} onChange={e=>setForm(v=>({...v,payment_method:e.target.value}))}><option value="">Select method</option><option value="cash">Cash</option><option value="bank">Bank</option><option value="upi">UPI</option><option value="other">Other</option></select></label>
+        <label>Reference<input value={form.reference} onChange={e=>setForm(v=>({...v,reference:e.target.value}))}/></label>
+        <label>Supplier (optional)<select value={form.supplier} onChange={e=>setForm(v=>({...v,supplier:e.target.value}))}><option value="">None</option>{suppliers.filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label>Sales order (optional)<select value={form.sales_order} onChange={e=>setForm(v=>({...v,sales_order:e.target.value}))}><option value="">None</option>{orders.filter(s=>!form.division||s.division===form.division).map(s=><option key={s.id} value={s.id}>{s.order_number}</option>)}</select></label>
+      </div>
+      <label>Description<textarea required value={form.description} onChange={e=>setForm(v=>({...v,description:e.target.value}))}/></label>
+      <label>Notes<textarea value={form.notes} onChange={e=>setForm(v=>({...v,notes:e.target.value}))}/></label>
+      <div className="form-actions"><button type="button" className="secondary" onClick={()=>setShowForm(false)}>Cancel</button><button className="primary" disabled={saving}>{saving?"Saving…":"Save expense"}</button></div>
+    </form>}
+    {can("finance.expense.approve")&&<div className="panel create-form">
+      <div className="panel-head"><div><h3>Cash / Bank / UPI opening balances</h3><p className="muted">Configure the verified opening balance and date for each division. Current balances are calculated from recorded receipts, expenses and supplier payments.</p></div></div>
+      <form className="form-grid" onSubmit={saveAccount}>
+        <label>Division<select required value={accountForm.division} onChange={e=>setAccountForm(v=>({...v,division:e.target.value}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        <label>Account type<select required disabled={!!accountEditId} value={accountForm.account_type} onChange={e=>setAccountForm(v=>({...v,account_type:e.target.value}))}><option value="cash">Cash</option><option value="bank">Bank</option><option value="upi">UPI</option></select></label>
+        <label>Account name<input required value={accountForm.account_name} onChange={e=>setAccountForm(v=>({...v,account_name:e.target.value}))}/></label>
+        <label>Opening balance (INR)<input required type="number" step="0.01" value={accountForm.opening_balance} onChange={e=>setAccountForm(v=>({...v,opening_balance:e.target.value}))}/></label>
+        <label>Opening date<input required type="date" value={accountForm.opening_date} onChange={e=>setAccountForm(v=>({...v,opening_date:e.target.value}))}/></label>
+        <label>Notes<input value={accountForm.notes} onChange={e=>setAccountForm(v=>({...v,notes:e.target.value}))}/></label>
+        <button className="primary" disabled={saving}>{saving?"Saving…":accountEditId?"Update opening balance":"Add account opening"}</button>
+        {accountEditId&&<button type="button" className="secondary" onClick={()=>{setAccountEditId("");setAccountForm({division:"",account_type:"cash",account_name:"",opening_balance:"",opening_date:today(),notes:""});}}>Cancel edit</button>}
+      </form>
+    </div>}
+    {cashbook&&report&&<>
+      <div className="grid-cards">
+        <div className="panel metric-card"><span>Sales total</span><strong>{money(report.sales_total)}</strong><small>Order value in selected period</small></div>
+        <div className="panel metric-card"><span>Customer receivables</span><strong>{money(report.customer_receivables)}</strong><small>Outstanding customer balances</small></div>
+        <div className="panel metric-card"><span>Supplier payables</span><strong>{money(report.supplier_payables)}</strong><small>Outstanding supplier invoices</small></div>{report.gross_profit!==null&&<div className="panel metric-card"><span>Gross profit</span><strong>{money(report.gross_profit)}</strong><small>Sales less complete job costs</small></div>}
+      </div>
+      <div className="panel"><div className="panel-head"><div><h3>Profit reporting status</h3><p className="muted">{report.profit_note}</p></div></div><span className={report.gross_profit!==null?"status status-success":"status status-pending"}>{report.gross_profit!==null?"Gross profit calculated · Net profit pending":"Gross profit pending complete job costs"}</span>{report.job_cost_coverage&&<p className="muted">{report.job_cost_coverage.orders_with_job_cards} of {report.job_cost_coverage.orders} orders linked to job cards · {report.job_cost_coverage.jobs_with_complete_costs} of {report.job_cost_coverage.job_cards} jobs fully costed</p>}</div>
+      <div className="grid-cards">
+        <div className="panel metric-card"><span>Customer receipts</span><strong>{money(cashbook.receipts_total)}</strong><small>{cashbook.receipt_count} records</small></div>
+        <div className="panel metric-card"><span>Operating expenses</span><strong>{money(cashbook.expenses_total)}</strong><small>{cashbook.expense_count} records</small></div>
+        <div className="panel metric-card"><span>Supplier payments</span><strong>{money(cashbook.supplier_payments_total)}</strong><small>{cashbook.supplier_payment_count} records</small></div>
+        <div className="panel metric-card"><span>Net cash movement</span><strong>{money(cashbook.net_cash_movement)}</strong><small>Receipts less supplier payments and expenses</small></div>
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Cash / Bank / UPI balances</h3><p className="muted">Balances are opening balance plus recorded movements through the selected end date.</p></div></div>
+        {cashbook.account_balances?.length?<div className="table-scroll"><table><thead><tr><th>Division</th><th>Account</th><th>Opening balance</th><th>Receipts</th><th>Expenses</th><th>Supplier payments</th><th>Current balance</th>{can("finance.expense.approve")&&<th></th>}</tr></thead><tbody>{cashbook.account_balances.map(a=><tr key={a.id}><td>{a.division_name}</td><td>{a.account_name} · {a.account_type.toUpperCase()}</td><td>{money(a.opening_balance)}</td><td>{money(a.receipts_since_opening)}</td><td>{money(a.expenses_since_opening)}</td><td>{money(a.supplier_payments_since_opening)}</td><td><strong>{money(a.balance)}</strong></td>{can("finance.expense.approve")&&<td><button className="secondary" onClick={()=>editAccount(accounts.find(x=>x.id===a.id)||a)}>Edit</button></td>}</tr>)}</tbody></table></div>:<p className="muted">Opening balances are not configured. Founder must enter verified Cash, Bank and UPI opening balances; balances are not assumed to be zero.</p>}
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Daily income & expense</h3><p className="muted">Daily sales, receipts and outflows for the selected date range.</p></div></div>
+       <div className="table-scroll"><table><thead><tr><th>Date</th><th>Sales</th><th>Receipts</th><th>Expenses</th><th>Supplier payments</th><th>Net cash movement</th></tr></thead><tbody>{(report.daily_summary||[]).map(r=><tr key={r.period}><td>{r.period}</td><td>{money(r.sales)}</td><td>{money(r.receipts)}</td><td>{money(r.expenses)}</td><td>{money(r.supplier_payments)}</td><td>{money(r.net_cash_movement)}</td></tr>)}</tbody></table></div>
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Monthly income & expense</h3><p className="muted">Monthly sales, receipts and outflows for the selected date range.</p></div></div>
+       <div className="table-scroll"><table><thead><tr><th>Month</th><th>Sales</th><th>Receipts</th><th>Expenses</th><th>Supplier payments</th><th>Net cash movement</th></tr></thead><tbody>{(report.monthly_summary||[]).map(r=><tr key={r.period}><td>{r.period}</td><td>{money(r.sales)}</td><td>{money(r.receipts)}</td><td>{money(r.expenses)}</td><td>{money(r.supplier_payments)}</td><td>{money(r.net_cash_movement)}</td></tr>)}</tbody></table></div>
+      </div>
+      <div className="panel table-panel">
+        <div className="panel-head"><div><h3>Cashbook</h3><p className="muted">Customer receipts, supplier payments and operating expenses. This is not a complete double-entry general ledger.</p></div></div>
+        <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Description</th><th>Reference</th><th>Method</th><th>Recorded by</th><th>Amount</th></tr></thead><tbody>
+          {cashbook.entries.map(item=><tr key={item.entry_type+"-"+item.id}><td>{new Date(item.date).toLocaleDateString()}</td><td>{item.division_name}</td><td>{item.entry_type}</td><td>{item.description}</td><td>{item.reference||"—"}</td><td>{item.payment_method.replaceAll("_"," ")}</td><td>{item.recorded_by}</td><td>{item.entry_type==="receipt"?"+ ":"− "}{money(item.amount)}</td></tr>)}
+        </tbody></table>{!cashbook.entries.length&&<div className="empty">No cashbook entries for the selected filters.</div>}</div>
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Division finance summary</h3><p className="muted">Sales, receivables and recorded cash outflows by division.</p></div></div>
+        <div className="table-scroll"><table><thead><tr><th>Division</th><th>Sales</th><th>Receivables</th><th>Expenses</th><th>Supplier payments</th></tr></thead><tbody>{report.division_summary.map(item=><tr key={item.division_id}><td>{item.division_name}</td><td>{money(item.sales_total)}</td><td>{money(item.customer_receivables)}</td><td>{money(item.expenses)}</td><td>{money(item.supplier_payments)}</td></tr>)}</tbody></table></div>
+      </div>
 
+      <div className="panel table-panel">
+        <div className="panel-head"><div><h3>Customer account statement</h3><p className="muted">Sales orders are debits; recorded customer receipts are credits.</p></div></div>
+        <div className="form-grid">
+          <label>Customer<select value={statementSelection.customer} onChange={e=>{setStatementSelection(v=>({...v,customer:e.target.value}));setCustomerStatement(null);}}><option value="">Select customer</option>{customers.map(c=><option key={c.id} value={c.id}>{c.customer_code} — {c.display_name||c.name}</option>)}</select></label>
+          <button className="primary" disabled={!statementSelection.customer||statementLoading} onClick={()=>loadStatement("customer")}>{statementLoading?"Loading…":"View customer statement"}</button>
+        </div>
+        {customerStatement&&<><p className="muted">{customerStatement.account.name} · Opening balance: Not configured · Brought forward is calculated from recorded earlier transactions.</p>
+          <div className="grid-cards"><div className="metric-card"><span>Brought forward</span><strong>{money(customerStatement.brought_forward_balance)}</strong></div><div className="metric-card"><span>Period debits</span><strong>{money(customerStatement.period_debits)}</strong></div><div className="metric-card"><span>Period credits</span><strong>{money(customerStatement.period_credits)}</strong></div><div className="metric-card"><span>Closing balance</span><strong>{money(customerStatement.closing_balance)}</strong></div></div>
+          <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Reference</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody>{customerStatement.transactions.map((t,i)=><tr key={t.transaction_type+"-"+t.reference+"-"+i}><td>{t.date}</td><td>{t.division_name}</td><td>{t.transaction_type}</td><td>{t.reference}</td><td>{t.description}</td><td>{money(t.debit)}</td><td>{money(t.credit)}</td><td>{money(t.balance)}</td></tr>)}</tbody></table>{!customerStatement.transactions.length&&<div className="empty">No customer transactions in this date range.</div>}</div>
+        </>}
+      </div>
+      <div className="panel table-panel">
+        <div className="panel-head"><div><h3>Supplier account statement</h3><p className="muted">Supplier invoices are debits; recorded supplier payments are credits.</p></div></div>
+        <div className="form-grid">
+          <label>Supplier<select value={statementSelection.supplier} onChange={e=>{setStatementSelection(v=>({...v,supplier:e.target.value}));setSupplierStatement(null);}}><option value="">Select supplier</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.supplier_code} — {s.name}</option>)}</select></label>
+          <button className="primary" disabled={!statementSelection.supplier||statementLoading} onClick={()=>loadStatement("supplier")}>{statementLoading?"Loading…":"View supplier statement"}</button>
+        </div>
+        {supplierStatement&&<><p className="muted">{supplierStatement.account.name} · Opening balance: Not configured · Brought forward is calculated from recorded earlier transactions.</p>
+          <div className="grid-cards"><div className="metric-card"><span>Brought forward</span><strong>{money(supplierStatement.brought_forward_balance)}</strong></div><div className="metric-card"><span>Period debits</span><strong>{money(supplierStatement.period_debits)}</strong></div><div className="metric-card"><span>Period credits</span><strong>{money(supplierStatement.period_credits)}</strong></div><div className="metric-card"><span>Closing balance</span><strong>{money(supplierStatement.closing_balance)}</strong></div></div>
+          <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Reference</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody>{supplierStatement.transactions.map((t,i)=><tr key={t.transaction_type+"-"+t.reference+"-"+i}><td>{t.date}</td><td>{t.division_name}</td><td>{t.transaction_type}</td><td>{t.reference}</td><td>{t.description}</td><td>{money(t.debit)}</td><td>{money(t.credit)}</td><td>{money(t.balance)}</td></tr>)}</tbody></table>{!supplierStatement.transactions.length&&<div className="empty">No supplier transactions in this date range.</div>}</div>
+        </>}
+      </div>
+      <div className="panel table-panel"><div className="panel-head"><div><h3>Expense register</h3><p className="muted">Immutable division-scoped expense history.</p></div></div>
+        <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Category</th><th>Description</th><th>Supplier</th><th>Payment method</th><th>Amount</th><th>Approval</th></tr></thead><tbody>{expenses.map(item=><tr key={item.id}><td>{item.expense_date}</td><td>{item.division_name}</td><td>{item.category}</td><td>{item.description}</td><td>{item.supplier_name||"—"}</td><td>{item.payment_method}</td><td>{money(item.amount)}</td><td>{item.approval_status==="pending"?(can("finance.expense.approve")?<button className="secondary" onClick={()=>{setApprovalTarget(item.id);setApprovalReason("");}}>Review</button>:<span className="status status-pending">Pending Founder</span>):<span className="status">{item.approval_status}</span>}</td></tr>)}</tbody></table>{!expenses.length&&<div className="empty">No expenses recorded.</div>}</div>
+        {approvalTarget&&<div className="panel"><h4>Founder expense decision</h4><label>Decision reason<textarea required value={approvalReason} onChange={e=>setApprovalReason(e.target.value)} placeholder="Explain the approval or rejection decision"/></label><div className="form-actions"><button className="secondary" onClick={()=>setApprovalTarget("")}>Cancel</button><button className="secondary" disabled={saving||!approvalReason.trim()} onClick={()=>decideExpense("rejected")}>Reject</button><button className="primary" disabled={saving||!approvalReason.trim()} onClick={()=>decideExpense("approved")}>Approve</button></div></div>}
+      </div>
+    </>}
+  </div>;
+}
 
-    def test_supplier_payment_flows_into_cashbook_and_configured_account_balance(self):
-        supplier = Supplier.objects.create(
-            division=self.division, supplier_code="SUP-FIN-001", name="Finance Integration Supplier",
+    def test_account_statement_options_are_limited_to_finance_divisions(self):
+        from .models import Customer, SalesOrder
+        customer = Customer.objects.create(customer_code="CUST-OPT-001", display_name="Visible Customer")
+        SalesOrder.objects.create(
+            order_number="SO-OPT-001", customer=customer, division=self.division,
+            order_date="2026-12-05", grand_total=Decimal("100.00"),
+            balance_due=Decimal("100.00"), created_by=self.staff,
         )
-        material = InventoryMaterial.objects.create(
-            division=self.division, material_code="FIN-ACR-001", name="Acrylic Sheet",
-            category="Acrylic", unit="sheet",
-        )
-        request = create_purchase_request(
-            division_id=self.division.pk, supplier_id=supplier.pk,
-            request_number="PR-FIN-001", required_by=None, notes="Cashbook integration",
-            lines=[{"material_id": material.pk, "quantity": "2", "estimated_unit_rate": "100"}],
-            actor=self.staff,
-        )
-        submit_purchase_request(request_id=request.pk, actor=self.staff)
-        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
-        request_line = request.lines.get()
-        order = convert_purchase_request_to_order(
-            request_id=request.pk, purchase_order_number="PO-FIN-001",
-            order_date=timezone.localdate(), expected_date=None,
-            rates=[{"request_line_id": str(request_line.pk), "unit_rate": "110"}],
-            notes="", actor=self.staff,
-        )
-        invoice = create_supplier_invoice(
-            purchase_order_id=order.pk, invoice_number="INV-FIN-001",
-            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
-            variance_reason="", reference="SUP-REF-001", notes="", actor=self.staff,
-        )
-        FinanceAccount.objects.create(
-            division=self.division, account_type="cash", account_name="Main Cash",
-            opening_balance=Decimal("1000.00"), opening_date=timezone.localdate(),
-            created_by=self.staff,
-        )
-
-        supplier_payment = record_supplier_payment(
-            invoice_id=invoice.pk, payment_date=timezone.localdate(), amount="75",
-            method="cash", reference="CASH-PAY-001", notes="Part payment", actor=self.staff,
-        )
-
-        response = self.client.get("/api/finance/cashbook/")
+        response = self.client.get("/api/finance/account-statement-options/")
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(Decimal(response.data["supplier_payments_total"]), Decimal("75.00"))
-        self.assertEqual(Decimal(response.data["outflows_total"]), Decimal("75.00"))
-        self.assertEqual(Decimal(response.data["net_cash_movement"]), Decimal("-75.00"))
-        self.assertEqual(Decimal(response.data["supplier_payments_by_method"]["cash"]), Decimal("75.00"))
-        cash = next(row for row in response.data["account_balances"] if row["account_type"] == "cash")
-        self.assertEqual(Decimal(cash["supplier_payments_since_opening"]), Decimal("75.00"))
-        self.assertEqual(Decimal(cash["balance"]), Decimal("925.00"))
-        entry = next(row for row in response.data["entries"] if row["id"] == str(supplier_payment.pk))
-        self.assertEqual(entry["entry_type"], "supplier_payment")
-        self.assertEqual(entry["reference"], "CASH-PAY-001")
-        self.assertIn("Finance Integration Supplier", entry["description"])
-
-    def test_purchase_grn_posts_only_accepted_quantity_once_to_stock_ledger(self):
-        # The 5 × ₹110 PO total is ₹550; raise this test division limit
-        # so the test exercises GRN posting rather than Founder escalation.
-        self.division.manager_purchase_limit = Decimal("600.00")
-        self.division.save(update_fields=["manager_purchase_limit"])
-        supplier = Supplier.objects.create(
-            division=self.division, supplier_code="SUP-GRN-001", name="GRN Supplier",
-        )
-        material = InventoryMaterial.objects.create(
-            division=self.division, material_code="GRN-ACR-001", name="Acrylic Sheet",
-            category="Acrylic", unit="sheet",
-        )
-        request = create_purchase_request(
-            division_id=self.division.pk, supplier_id=supplier.pk,
-            request_number="PR-GRN-001", required_by=None, notes="GRN stock integration",
-            lines=[{"material_id": material.pk, "quantity": "5", "estimated_unit_rate": "100"}],
-            actor=self.staff,
-        )
-        submit_purchase_request(request_id=request.pk, actor=self.staff)
-        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
-        request_line = request.lines.get()
-        order = convert_purchase_request_to_order(
-            request_id=request.pk, purchase_order_number="PO-GRN-001",
-            order_date=timezone.localdate(), expected_date=None,
-            rates=[{"request_line_id": str(request_line.pk), "unit_rate": "110"}],
-            notes="", actor=self.staff,
-        )
-        po_line = order.lines.get()
-        invoice = create_supplier_invoice(
-            purchase_order_id=order.pk, invoice_number="INV-GRN-001",
-            invoice_date=timezone.localdate(), due_date=None, total_amount="550",
-            variance_reason="", reference="GRN-INV-001", notes="", actor=self.staff,
-        )
-        receipt = create_goods_receipt(
-            purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
-            grn_number="GRN-001", received_date=timezone.localdate(),
-            lines=[{
-                "purchase_order_line_id": str(po_line.pk),
-                "received_quantity": "5", "accepted_quantity": "4",
-                "rejected_quantity": "1", "discrepancy_reason": "One sheet damaged",
-            }],
-            notes="Partial accepted quantity", actor=self.staff,
-        )
-        posted = post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
-        self.assertEqual(posted.status, GoodsReceiptNote.Status.POSTED)
-        self.assertEqual(stock_balance(material), Decimal("4"))
-        movement = StockMovement.objects.get(goods_receipt_note=receipt)
-        self.assertEqual(movement.movement_type, StockMovement.MovementType.PURCHASE_RECEIPT)
-        self.assertEqual(movement.quantity, Decimal("4"))
-        self.assertEqual(movement.unit_rate, Decimal("110"))
-        order.refresh_from_db()
-        self.assertEqual(order.status, "partially_received")
-        with self.assertRaises(ValidationError):
-            post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
-        self.assertEqual(StockMovement.objects.filter(goods_receipt_note=receipt).count(), 1)
-
-
-    def test_all_rejected_grn_posts_no_stock_and_does_not_increase_inventory(self):
-        self.division.manager_purchase_limit = Decimal("600.00")
-        self.division.save(update_fields=["manager_purchase_limit"])
-        supplier = Supplier.objects.create(division=self.division, supplier_code="SUP-REJ-001", name="Rejected Supplier")
-        material = InventoryMaterial.objects.create(division=self.division, material_code="REJ-ACR-001", name="Acrylic", category="Acrylic", unit="sheet")
-        request = create_purchase_request(division_id=self.division.pk, supplier_id=supplier.pk,
-            request_number="PR-REJ-001", required_by=None, notes="Rejected receipt",
-            lines=[{"material_id": material.pk, "quantity": "2", "estimated_unit_rate": "100"}], actor=self.staff)
-        submit_purchase_request(request_id=request.pk, actor=self.staff)
-        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
-        line = request.lines.get()
-        order = convert_purchase_request_to_order(request_id=request.pk, purchase_order_number="PO-REJ-001",
-            order_date=timezone.localdate(), expected_date=None,
-            rates=[{"request_line_id": str(line.pk), "unit_rate": "110"}], notes="", actor=self.staff)
-        invoice = create_supplier_invoice(purchase_order_id=order.pk, invoice_number="INV-REJ-001",
-            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
-            variance_reason="", reference="", notes="", actor=self.staff)
-        receipt = create_goods_receipt(purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
-            grn_number="GRN-REJ-001", received_date=timezone.localdate(),
-            lines=[{"purchase_order_line_id": str(order.lines.get().pk), "received_quantity": "2",
-                "accepted_quantity": "0", "rejected_quantity": "2", "discrepancy_reason": "All sheets damaged"}],
-            notes="", actor=self.staff)
-        post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
-        self.assertEqual(stock_balance(material), Decimal("0"))
-        self.assertFalse(StockMovement.objects.filter(goods_receipt_note=receipt).exists())
-        order.refresh_from_db()
-        self.assertEqual(order.status, "issued")
-
-    def test_two_draft_grns_cannot_over_receive_same_purchase_order(self):
-        self.division.manager_purchase_limit = Decimal("600.00")
-        self.division.save(update_fields=["manager_purchase_limit"])
-        supplier = Supplier.objects.create(division=self.division, supplier_code="SUP-OVR-001", name="Overreceipt Supplier")
-        material = InventoryMaterial.objects.create(division=self.division, material_code="OVR-ACR-001", name="Acrylic", category="Acrylic", unit="sheet")
-        request = create_purchase_request(division_id=self.division.pk, supplier_id=supplier.pk,
-            request_number="PR-OVR-001", required_by=None, notes="Cumulative receipt",
-            lines=[{"material_id": material.pk, "quantity": "5", "estimated_unit_rate": "100"}], actor=self.staff)
-        submit_purchase_request(request_id=request.pk, actor=self.staff)
-        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
-        line = request.lines.get()
-        order = convert_purchase_request_to_order(request_id=request.pk, purchase_order_number="PO-OVR-001",
-            order_date=timezone.localdate(), expected_date=None,
-            rates=[{"request_line_id": str(line.pk), "unit_rate": "110"}], notes="", actor=self.staff)
-        invoice = create_supplier_invoice(purchase_order_id=order.pk, invoice_number="INV-OVR-001",
-            invoice_date=timezone.localdate(), due_date=None, total_amount="550",
-            variance_reason="", reference="", notes="", actor=self.staff)
-        po_line_id = str(order.lines.get().pk)
-        def draft(number, qty):
-            return create_goods_receipt(purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
-                grn_number=number, received_date=timezone.localdate(),
-                lines=[{"purchase_order_line_id": po_line_id, "received_quantity": qty,
-                    "accepted_quantity": qty, "rejected_quantity": "0"}], notes="", actor=self.staff)
-        first = draft("GRN-OVR-001", "3")
-        second = draft("GRN-OVR-002", "3")
-        post_goods_receipt(receipt_id=first.pk, actor=self.staff)
-        with self.assertRaises(ValidationError):
-            post_goods_receipt(receipt_id=second.pk, actor=self.staff)
-        self.assertEqual(stock_balance(material), Decimal("3"))
-        self.assertEqual(StockMovement.objects.filter(purchase_order_line_id=po_line_id).count(), 1)
-        second.refresh_from_db()
-        self.assertEqual(second.status, GoodsReceiptNote.Status.DRAFT)
-
-    def test_cashbook_calculates_cash_balance_from_opening_balance_and_expenses(self):
-        FinanceAccount.objects.create(
-            division=self.division, account_type="cash", account_name="Main Cash",
-            opening_balance=Decimal("1000.00"), opening_date="2026-12-01",
-            created_by=self.staff,
-        )
-        self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("125.00"),
-            payment_method=ExpenseRecord.PaymentMethod.CASH,
-        )
-        response = self.client.get("/api/finance/cashbook/?date_to=2026-12-06")
-        self.assertEqual(response.status_code, 200, response.data)
-        cash = next(row for row in response.data["account_balances"] if row["account_type"] == "cash")
-        self.assertEqual(Decimal(cash["balance"]), Decimal("875.00"))
-        self.assertEqual(response.data["account_balance_status"], "configured")
-
-    def test_finance_account_rejects_bulk_create_validation_bypass(self):
-        with self.assertRaises(ValidationError):
-            FinanceAccount.objects.bulk_create([
-                FinanceAccount(
-                    division=self.division,
-                    account_type="cash",
-                    account_name="   ",
-                    opening_balance=Decimal("100.00"),
-                    opening_date="2026-12-01",
-                    created_by=self.staff,
-                )
-            ])
-        self.assertFalse(FinanceAccount.objects.filter(division=self.division).exists())
-
-    def test_cashbook_reconciles_cash_bank_and_upi_from_each_opening_date(self):
-        accounts = {
-            "cash": FinanceAccount.objects.create(
-                division=self.division, account_type="cash", account_name="Main Cash",
-                opening_balance=Decimal("1000.00"), opening_date="2026-12-01",
-                created_by=self.staff,
-            ),
-            "bank": FinanceAccount.objects.create(
-                division=self.division, account_type="bank", account_name="Operating Bank",
-                opening_balance=Decimal("2000.00"), opening_date="2026-12-05",
-                created_by=self.staff,
-            ),
-            "upi": FinanceAccount.objects.create(
-                division=self.division, account_type="upi", account_name="Business UPI",
-                opening_balance=Decimal("3000.00"), opening_date="2026-12-07",
-                created_by=self.staff,
-            ),
-        }
-        self.make_expense(
-            expense_date="2026-11-30", amount=Decimal("25.00"),
-            payment_method=ExpenseRecord.PaymentMethod.CASH,
-            description="Before cash opening date",
-        )
-        self.make_expense(
-            expense_date="2026-12-03", amount=Decimal("25.00"),
-            payment_method=ExpenseRecord.PaymentMethod.CASH,
-            description="After opening date but before report period",
-        )
-        self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("100.00"),
-            payment_method=ExpenseRecord.PaymentMethod.CASH,
-        )
-        self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("200.00"),
-            payment_method=ExpenseRecord.PaymentMethod.BANK,
-        )
-        self.make_expense(
-            expense_date="2026-12-07", amount=Decimal("50.00"),
-            payment_method=ExpenseRecord.PaymentMethod.UPI,
-        )
-
-        response = self.client.get(
-            "/api/finance/cashbook/?date_from=2026-12-06&date_to=2026-12-08"
-        )
-        self.assertEqual(response.status_code, 200, response.data)
-        balances = {row["account_type"]: row for row in response.data["account_balances"]}
-        self.assertEqual(set(balances), set(accounts))
-        expected = {
-            "cash": (Decimal("1000.00"), Decimal("125.00"), Decimal("875.00")),
-            "bank": (Decimal("2000.00"), Decimal("200.00"), Decimal("1800.00")),
-            "upi": (Decimal("3000.00"), Decimal("50.00"), Decimal("2950.00")),
-        }
-        for account_type, (opening, outflow, closing) in expected.items():
-            with self.subTest(account_type=account_type):
-                row = balances[account_type]
-                self.assertEqual(Decimal(row["opening_balance"]), opening)
-                self.assertEqual(Decimal(row["expenses_since_opening"]), outflow)
-                self.assertEqual(Decimal(row["receipts_since_opening"]), Decimal("0.00"))
-                self.assertEqual(Decimal(row["supplier_payments_since_opening"]), Decimal("0.00"))
-                self.assertEqual(Decimal(row["balance"]), closing)
-                self.assertEqual(
-                    Decimal(row["balance"]),
-                    opening + Decimal(row["receipts_since_opening"])
-                    - Decimal(row["expenses_since_opening"])
-                    - Decimal(row["supplier_payments_since_opening"]),
-                )
-                self.assertEqual(row["as_of_date"], "2026-12-08")
-
-        # The date_from filter controls period totals, not the account's opening-to-date balance.
-        self.assertEqual(Decimal(response.data["expenses_total"]), Decimal("350.00"))
-        self.assertEqual(response.data["expense_count"], 3)
-
-    def test_cashbook_marks_opening_accounts_unconfigured_instead_of_zero(self):
-        response = self.client.get("/api/finance/cashbook/")
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data["account_balance_status"], "opening_accounts_not_configured")
-        self.assertEqual(response.data["account_balances"], [])
-
-    def test_finance_reports_include_daily_and_monthly_income_expense_summaries(self):
-        self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("300.00"),
-            payment_method=ExpenseRecord.PaymentMethod.BANK,
-        )
-        response = self.client.get("/api/finance/reports/?date_from=2026-12-01&date_to=2026-12-31")
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(len(response.data["daily_summary"]), 1)
-        self.assertEqual(response.data["daily_summary"][0]["period"], "2026-12-06")
-        self.assertEqual(Decimal(response.data["daily_summary"][0]["expenses"]), Decimal("300.00"))
-        self.assertEqual(len(response.data["monthly_summary"]), 1)
-        self.assertEqual(response.data["monthly_summary"][0]["period"], "2026-12")
-
-
-    def test_statement_reconciliation_matches_ledger_and_completes_only_at_zero_variance(self):
-        account = FinanceAccount.objects.create(
-            division=self.division, account_type="bank", account_name="Main Bank",
-            opening_balance=Decimal("500.00"), opening_date="2026-12-01",
-            created_by=self.staff,
-        )
-        expense = self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("100.00"),
-            payment_method=ExpenseRecord.PaymentMethod.BANK,
-        )
-        created = self.client.post("/api/finance/reconciliations/", {
-            "account": str(account.pk), "period_start": "2026-12-06",
-            "period_end": "2026-12-06", "statement_opening_balance": "500.00",
-            "statement_closing_balance": "400.00",
-        }, format="json")
-        self.assertEqual(created.status_code, 201, created.data)
-        reconciliation_id = created.data["id"]
-        line = self.client.post(f"/api/finance/reconciliations/{reconciliation_id}/lines/", {
-            "transaction_date": "2026-12-06", "description": "Workshop bill",
-            "direction": "debit", "amount": "100.00", "reference": "BANK-100",
-        }, format="json")
-        self.assertEqual(line.status_code, 201, line.data)
-        matched = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/lines/{line.data['id']}/match/",
-            {"source_type": "expense", "source_id": str(expense.pk)}, format="json",
-        )
-        self.assertEqual(matched.status_code, 200, matched.data)
-        completed = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/complete/", {}, format="json",
-        )
-        self.assertEqual(completed.status_code, 200, completed.data)
-        self.assertEqual(completed.data["status"], "reconciled")
-        self.assertEqual(Decimal(completed.data["book_closing_balance"]), Decimal("400.00"))
-        self.assertEqual(Decimal(completed.data["variance"]), Decimal("0.00"))
-
-
-    def _create_reconciliation(self, account, closing="400.00"):
-        response = self.client.post("/api/finance/reconciliations/", {
-            "account": str(account.pk), "period_start": "2026-12-06",
-            "period_end": "2026-12-06", "statement_opening_balance": "500.00",
-            "statement_closing_balance": closing,
-        }, format="json")
-        self.assertEqual(response.status_code, 201, response.data)
-        return response.data["id"]
-
-    def _create_bank_account(self):
-        return FinanceAccount.objects.create(
-            division=self.division, account_type="bank", account_name="Reconciliation Bank",
-            opening_balance=Decimal("500.00"), opening_date="2026-12-01",
-            created_by=self.staff,
-        )
-
-    def test_reconciliation_rejects_statement_line_arithmetic_mismatch(self):
-        account = self._create_bank_account()
-        expense = self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("100.00"),
-            payment_method=ExpenseRecord.PaymentMethod.BANK,
-        )
-        reconciliation_id = self._create_reconciliation(account, closing="401.00")
-        line = self.client.post(f"/api/finance/reconciliations/{reconciliation_id}/lines/", {
-            "transaction_date": "2026-12-06", "description": "Bank expense",
-            "direction": "debit", "amount": "100.00",
-        }, format="json")
-        self.assertEqual(line.status_code, 201, line.data)
-        matched = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/lines/{line.data['id']}/match/",
-            {"source_type": "expense", "source_id": str(expense.pk)}, format="json",
-        )
-        self.assertEqual(matched.status_code, 200, matched.data)
-        completed = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/complete/", {}, format="json",
-        )
-        self.assertEqual(completed.status_code, 400, completed.data)
-        self.assertIn("statement_closing_balance", completed.data)
-        reconciliation = self.client.get("/api/finance/reconciliations/")
-        self.assertEqual(reconciliation.data[0]["status"], "open")
-
-    def test_reconciliation_rejects_unmatched_book_transaction(self):
-        account = self._create_bank_account()
-        first = self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("100.00"),
-            payment_method=ExpenseRecord.PaymentMethod.BANK,
-            description="Matched expense",
-        )
-        self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("25.00"),
-            payment_method=ExpenseRecord.PaymentMethod.BANK,
-            description="Unmatched expense",
-        )
-        reconciliation_id = self._create_reconciliation(account, closing="400.00")
-        line = self.client.post(f"/api/finance/reconciliations/{reconciliation_id}/lines/", {
-            "transaction_date": "2026-12-06", "description": "Matched bank expense",
-            "direction": "debit", "amount": "100.00",
-        }, format="json")
-        self.assertEqual(line.status_code, 201, line.data)
-        matched = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/lines/{line.data['id']}/match/",
-            {"source_type": "expense", "source_id": str(first.pk)}, format="json",
-        )
-        self.assertEqual(matched.status_code, 200, matched.data)
-        completed = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/complete/", {}, format="json",
-        )
-        self.assertEqual(completed.status_code, 400, completed.data)
-        self.assertIn("unmatched_book_transactions", completed.data)
-
-    def test_reconciliation_prevents_matching_one_book_entry_twice(self):
-        account = self._create_bank_account()
-        expense = self.make_expense(
-            expense_date="2026-12-06", amount=Decimal("100.00"),
-            payment_method=ExpenseRecord.PaymentMethod.BANK,
-        )
-        reconciliation_id = self._create_reconciliation(account, closing="300.00")
-        line_ids = []
-        for description in ("First statement line", "Duplicate statement line"):
-            line = self.client.post(f"/api/finance/reconciliations/{reconciliation_id}/lines/", {
-                "transaction_date": "2026-12-06", "description": description,
-                "direction": "debit", "amount": "100.00",
-            }, format="json")
-            self.assertEqual(line.status_code, 201, line.data)
-            line_ids.append(line.data["id"])
-        first = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/lines/{line_ids[0]}/match/",
-            {"source_type": "expense", "source_id": str(expense.pk)}, format="json",
-        )
-        self.assertEqual(first.status_code, 200, first.data)
-        duplicate = self.client.post(
-            f"/api/finance/reconciliations/{reconciliation_id}/lines/{line_ids[1]}/match/",
-            {"source_type": "expense", "source_id": str(expense.pk)}, format="json",
-        )
-        self.assertEqual(duplicate.status_code, 400, duplicate.data)
-
-    def test_customer_statement_has_datewise_orders_receipts_and_derived_brought_forward(self):
-        from .models import Customer, PaymentRecord, SalesOrder
-        customer = Customer.objects.create(customer_code="CUST-FIN-001", display_name="Finance Customer")
-        order = SalesOrder.objects.create(
-            order_number="SO-FIN-001", customer=customer, division=self.division,
-            order_date="2026-12-05", grand_total=Decimal("1000.00"),
-            advance_received=Decimal("300.00"), balance_due=Decimal("700.00"),
-            created_by=self.staff,
-        )
-        PaymentRecord.objects.create(
-            sales_order=order, payment_type=PaymentRecord.PaymentType.ADVANCE,
-            amount=Decimal("300.00"), payment_method=PaymentRecord.PaymentMethod.CASH,
-            recorded_by=self.staff, recorded_at=timezone.make_aware(
-                timezone.datetime(2026, 12, 6, 10, 0, 0)
-            ),
-        )
-        response = self.client.get(
-            f"/api/finance/customer-statements/?customer={customer.pk}&date_from=2026-12-06"
-        )
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data["opening_balance_status"], "not_configured")
-        self.assertEqual(Decimal(response.data["brought_forward_balance"]), Decimal("1000.00"))
-        self.assertEqual(Decimal(response.data["period_credits"]), Decimal("300.00"))
-        self.assertEqual(Decimal(response.data["closing_balance"]), Decimal("700.00"))
-        self.assertEqual(response.data["transaction_count"], 1)
-        self.assertEqual(response.data["transactions"][0]["transaction_type"], "receipt")
-
-    def test_supplier_statement_has_datewise_invoice_payment_and_derived_brought_forward(self):
-        supplier = Supplier.objects.create(
-            division=self.division, supplier_code="SUP-STMT-001", name="Statement Supplier",
-        )
-        material = InventoryMaterial.objects.create(
-            division=self.division, material_code="STMT-ACR-001", name="Statement Acrylic",
-            category="Acrylic", unit="sheet",
-        )
-        request = create_purchase_request(
-            division_id=self.division.pk, supplier_id=supplier.pk,
-            request_number="PR-STMT-001", required_by=None, notes="Supplier statement test",
-            lines=[{"material_id": material.pk, "quantity": "2", "estimated_unit_rate": "100"}],
-            actor=self.staff,
-        )
-        submit_purchase_request(request_id=request.pk, actor=self.staff)
-        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
-        request_line = request.lines.get()
-        order = convert_purchase_request_to_order(
-            request_id=request.pk, purchase_order_number="PO-STMT-001",
-            order_date=timezone.localdate(), expected_date=None,
-            rates=[{"request_line_id": str(request_line.pk), "unit_rate": "110"}],
-            notes="", actor=self.staff,
-        )
-        invoice = create_supplier_invoice(
-            purchase_order_id=order.pk, invoice_number="INV-STMT-001",
-            invoice_date="2026-12-05", due_date=None, total_amount="220",
-            variance_reason="", reference="STMT-REF-001", notes="", actor=self.staff,
-        )
-        record_supplier_payment(
-            invoice_id=invoice.pk, payment_date="2026-12-06", amount="75",
-            method="cash", reference="STMT-PAY-001", notes="Statement part payment", actor=self.staff,
-        )
-        response = self.client.get(
-            f"/api/finance/supplier-statements/?supplier={supplier.pk}&date_from=2026-12-06"
-        )
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data["opening_balance_status"], "not_configured")
-        self.assertEqual(Decimal(response.data["brought_forward_balance"]), Decimal("220.00"))
-        self.assertEqual(Decimal(response.data["period_credits"]), Decimal("75.00"))
-        self.assertEqual(Decimal(response.data["closing_balance"]), Decimal("145.00"))
-        self.assertEqual(response.data["transaction_count"], 1)
-        self.assertEqual(response.data["transactions"][0]["transaction_type"], "payment")
-
-    def test_account_statements_reject_invalid_date_range_and_missing_account(self):
-        missing = self.client.get("/api/finance/customer-statements/")
-        self.assertEqual(missing.status_code, 400)
-        customer = self.client.get("/api/finance/customer-statements/?customer=00000000-0000-0000-0000-000000000001&date_from=bad")
-        self.assertEqual(customer.status_code, 400)
-        customer = self.client.get("/api/finance/customer-statements/?customer=00000000-0000-0000-0000-000000000001&date_from=2026-12-10&date_to=2026-12-01")
-        self.assertEqual(customer.status_code, 400)
+        self.assertEqual([row["id"] for row in response.data["customers"]], [str(customer.pk)])
+        denied = self.client.get(f"/api/finance/account-statement-options/?division={self.other_division.pk}")
+        self.assertEqual(denied.status_code, 403)
