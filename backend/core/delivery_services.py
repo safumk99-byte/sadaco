@@ -90,6 +90,8 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
         delivery.installation_completed_at = timezone.now()
         delivery.customer_confirmation = customer_confirmation.strip()
     evidence = None
+    if new_status in {DeliveryJob.Status.DELIVERED, DeliveryJob.Status.INSTALLATION_COMPLETED} and not evidence_file_id:
+        raise ValidationError({"evidence_file": "Upload delivery or installation photo/evidence before completing this handover."})
     if evidence_file_id:
         evidence = StoredFile.objects.filter(pk=evidence_file_id, uploaded_by=actor).first()
         if evidence is None:
