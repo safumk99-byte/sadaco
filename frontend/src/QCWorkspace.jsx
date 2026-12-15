@@ -56,6 +56,7 @@ export default function QCWorkspace({ user, options, onError }) {
   async function submit(event) {
     event.preventDefault();setSaving(true);onError("");
     try {
+      if(!evidence) throw new Error("Upload an inspection photo or evidence before saving the QC inspection.");
       let evidenceId=null;
       if(evidence) {
         const qcStage=selectedJob?.stages?.find(stage=>stage.stage_code==="final-assembly-qc");
@@ -104,8 +105,8 @@ export default function QCWorkspace({ user, options, onError }) {
         <button type="button" className="secondary" onClick={()=>setDefects(items=>items.filter((_,i)=>i!==index))}>Remove defect</button>
       </div>)}
       <label>Inspection remarks<textarea value={remarks} onChange={event=>setRemarks(event.target.value)}/></label>
-      <label>Inspection photo / evidence<input type="file" accept="image/*,.pdf" onChange={event=>setEvidence(event.target.files?.[0]||null)}/></label>
-      <div className="form-actions"><button type="button" className="secondary" onClick={reset}>Reset</button><button className="primary" disabled={saving||!jobCard}>{saving?"Saving…":"Save QC inspection"}</button></div>
+      <label>Inspection photo / evidence (required)<input type="file" accept="image/*,.pdf" required onChange={event=>setEvidence(event.target.files?.[0]||null)}/></label>
+      <div className="form-actions"><button type="button" className="secondary" onClick={reset}>Reset</button><button className="primary" disabled={saving||!jobCard||!evidence}>{saving?"Saving…":"Save QC inspection"}</button></div>
     </form>
     <div className="panel table-panel">
       <div className="panel-head"><div><h3>QC inspection history</h3><p className="muted">Inspection records are immutable; corrections are recorded as re-inspections.</p></div></div>
