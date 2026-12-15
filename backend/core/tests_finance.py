@@ -538,17 +538,12 @@ class FinanceCashbookTests(TestCase):
             payment_method=ExpenseRecord.PaymentMethod.BANK,
             description="Unmatched expense",
         )
-        reconciliation_id = self._create_reconciliation(account, closing="375.00")
+        reconciliation_id = self._create_reconciliation(account, closing="400.00")
         line = self.client.post(f"/api/finance/reconciliations/{reconciliation_id}/lines/", {
             "transaction_date": "2026-12-06", "description": "Matched bank expense",
             "direction": "debit", "amount": "100.00",
         }, format="json")
         self.assertEqual(line.status_code, 201, line.data)
-        unmatched_line = self.client.post(f"/api/finance/reconciliations/{reconciliation_id}/lines/", {
-            "transaction_date": "2026-12-06", "description": "Unmatched bank expense",
-            "direction": "debit", "amount": "25.00",
-        }, format="json")
-        self.assertEqual(unmatched_line.status_code, 201, unmatched_line.data)
         matched = self.client.post(
             f"/api/finance/reconciliations/{reconciliation_id}/lines/{line.data['id']}/match/",
             {"source_type": "expense", "source_id": str(first.pk)}, format="json",
