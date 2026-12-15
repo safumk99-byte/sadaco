@@ -10,7 +10,7 @@ export default function FinanceWorkspace({options,can,onError}){
   const [report,setReport]=useState(null);
   const [expenses,setExpenses]=useState([]);
   const [suppliers,setSuppliers]=useState([]);
-  const [customers,setCustomers]=useState([]);
+  const [customers,setCustomers]=useState([]);\n  const [statementOptions,setStatementOptions]=useState({customers:[],suppliers:[]});
   const [customerStatement,setCustomerStatement]=useState(null);
   const [supplierStatement,setSupplierStatement]=useState(null);
   const [statementLoading,setStatementLoading]=useState(false);
@@ -31,14 +31,14 @@ export default function FinanceWorkspace({options,can,onError}){
   const load=useCallback(async()=>{
     setLoading(true);
     try{
-      const [book,reportData,expenseData,supplierData,orderData,customerData,accountData]=await Promise.all([
+      const [book,reportData,expenseData,supplierData,orderData,customerData,accountData,statementOptionData]=await Promise.all([
         api.get("/finance/cashbook/"+(query?"?"+query:"")),
         api.get("/finance/reports/"+(query?"?"+query:"")),
         api.get("/finance/expenses/"+(query?"?"+query:"")),
         api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[]),api.get("/customers/").catch(()=>[]),
-        api.get("/finance/accounts/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>[])
+        api.get("/finance/accounts/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>[]),api.get("/finance/account-statement-options/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>({customers:[],suppliers:[]}))
       ]);
-      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setCustomers(rows(customerData));setAccounts(rows(accountData));
+      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setCustomers(rows(customerData));setAccounts(rows(accountData));setStatementOptions(statementOptionData||{customers:[],suppliers:[]});
     }catch(error){onError(error.message);}
     finally{setLoading(false);}
   },[query,onError]);
@@ -171,7 +171,7 @@ export default function FinanceWorkspace({options,can,onError}){
       <div className="panel table-panel">
         <div className="panel-head"><div><h3>Customer account statement</h3><p className="muted">Sales orders are debits; recorded customer receipts are credits.</p></div></div>
         <div className="form-grid">
-          <label>Customer<select value={statementSelection.customer} onChange={e=>{setStatementSelection(v=>({...v,customer:e.target.value}));setCustomerStatement(null);}}><option value="">Select customer</option>{customers.map(c=><option key={c.id} value={c.id}>{c.customer_code} — {c.display_name||c.name}</option>)}</select></label>
+          <label>Customer<select value={statementSelection.customer} onChange={e=>{setStatementSelection(v=>({...v,customer:e.target.value}));setCustomerStatement(null);}}><option value="">Select customer</option>{statementOptions.customers.map(c=><option key={c.id} value={c.id}>{c.customer_code} — {c.display_name}</option>)}</select></label>
           <button className="primary" disabled={!statementSelection.customer||statementLoading} onClick={()=>loadStatement("customer")}>{statementLoading?"Loading…":"View customer statement"}</button>
         </div>
         {customerStatement&&<><p className="muted">{customerStatement.account.name} · Opening balance: Not configured · Brought forward is calculated from recorded earlier transactions.</p>
@@ -182,7 +182,7 @@ export default function FinanceWorkspace({options,can,onError}){
       <div className="panel table-panel">
         <div className="panel-head"><div><h3>Supplier account statement</h3><p className="muted">Supplier invoices are debits; recorded supplier payments are credits.</p></div></div>
         <div className="form-grid">
-          <label>Supplier<select value={statementSelection.supplier} onChange={e=>{setStatementSelection(v=>({...v,supplier:e.target.value}));setSupplierStatement(null);}}><option value="">Select supplier</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.supplier_code} — {s.name}</option>)}</select></label>
+          <label>Supplier<select value={statementSelection.supplier} onChange={e=>{setStatementSelection(v=>({...v,supplier:e.target.value}));setSupplierStatement(null);}}><option value="">Select supplier</option>{statementOptions.suppliers.map(s=><option key={s.id} value={s.id}>{s.supplier_code} — {s.name}</option>)}</select></label>
           <button className="primary" disabled={!statementSelection.supplier||statementLoading} onClick={()=>loadStatement("supplier")}>{statementLoading?"Loading…":"View supplier statement"}</button>
         </div>
         {supplierStatement&&<><p className="muted">{supplierStatement.account.name} · Opening balance: Not configured · Brought forward is calculated from recorded earlier transactions.</p>
