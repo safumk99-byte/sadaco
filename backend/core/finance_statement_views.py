@@ -34,8 +34,9 @@ def _statement_dates(request):
 
 def _statement_response(*, account, account_type, transactions, date_from, date_to):
     transactions.sort(key=lambda row: (row["date"], row["created_at"], row["id"]))
+    balance_delta = (lambda row: row["credit"] - row["debit"]) if account_type == "supplier" else (lambda row: row["debit"] - row["credit"])
     brought_forward = sum(
-        (row["debit"] - row["credit"] for row in transactions if date_from and row["date"] < date_from),
+        (balance_delta(row) for row in transactions if date_from and row["date"] < date_from),
         Decimal("0.00"),
     ) if date_from else Decimal("0.00")
     in_period = [
@@ -46,7 +47,7 @@ def _statement_response(*, account, account_type, transactions, date_from, date_
     running = brought_forward
     output = []
     for row in in_period:
-        running += row["debit"] - row["credit"]
+        running += balance_delta(row)
         output.append({
             "date": row["date"].isoformat(),
             "transaction_type": row["transaction_type"],
@@ -148,7 +149,7 @@ class CustomerAccountStatementView(APIView):
                 "description": f"{payment.get_payment_type_display()} received ({payment.get_payment_method_display()})",
                 "division_id": str(payment.sales_order.division_id),
                 "division_name": payment.sales_order.division.name,
-                "debit": Decimal("0.00"), "credit": payment.amount,
+                "debit": payment.amount, "credit": Decimal("0.00"),
             })
         return Response(_statement_response(
             account={
@@ -196,7 +197,7 @@ class SupplierAccountStatementView(APIView):
                 "created_at": invoice.created_at.isoformat(), "transaction_type": "supplier_invoice",
                 "reference": invoice.invoice_number, "description": "Supplier invoice",
                 "division_id": str(division.pk), "division_name": division.name,
-                "debit": invoice.total_amount, "credit": Decimal("0.00"),
+                "debit": Decimal("0.00"), "credit": invoice.total_amount,
             })
         for payment in payments:
             invoice = payment.supplier_invoice
