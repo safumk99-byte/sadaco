@@ -497,8 +497,7 @@ class ProductionAPITests(TestCase):
         )
         JobCostAdjustment.objects.create(
             job_card=job, cost_type=JobCostAdjustment.CostType.FINISHING,
-            description="Actual finishing", amount=Decimal("8.0000"),
-            created_by=self.manager,
+            description="Actual finishing", amount=Decimal("8.0000"),            created_by=self.manager,
         )
         JobCostClosure.objects.create(job_card=job, closed_by=self.manager)
         summary = calculate_job_cost(job)
@@ -997,8 +996,7 @@ class ProductionDataModelTests(TestCase):
     def test_finance_report_uses_complete_job_costs_for_gross_profit(self):
         JobCostAdjustment.objects.create(
             job_card=self.job_card, cost_type="finishing",
-            description="Finishing cost", amount=Decimal("25.0000"),
-            created_by=self.manager,
+            description="Finishing cost", amount=Decimal("25.0000"),            created_by=self.manager,
         )
         JobCostClosure.objects.create(job_card=self.job_card, closed_by=self.manager, notes="Reviewed")
         response = self.client.get("/api/finance/reports/")
@@ -1487,14 +1485,9 @@ class ProductionDataModelTests(TestCase):
             format="json",
         )
 
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data["cost_status"], "incomplete")
-        self.assertIsNone(response.data["actual_cost"])
-        self.assertFalse(response.data["closure"]["closed"])
-        self.assertTrue(any(
-            "material lines are awaiting" in reason.lower()
-            for reason in response.data["incomplete_reasons"]
-        ))
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("material_reconciliation", response.data)
+        self.assertIn("fully reconciled before closing", response.data["detail"].lower())
         unlinked = [
             row for row in response.data["material_reconciliation"]
             if row["source_issue_id"] == str(issue.pk)
