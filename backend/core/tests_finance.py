@@ -381,6 +381,11 @@ class FinanceCashbookTests(TestCase):
             description="Before cash opening date",
         )
         self.make_expense(
+            expense_date="2026-12-03", amount=Decimal("25.00"),
+            payment_method=ExpenseRecord.PaymentMethod.CASH,
+            description="After opening date but before report period",
+        )
+        self.make_expense(
             expense_date="2026-12-06", amount=Decimal("100.00"),
             payment_method=ExpenseRecord.PaymentMethod.CASH,
         )
@@ -400,7 +405,7 @@ class FinanceCashbookTests(TestCase):
         balances = {row["account_type"]: row for row in response.data["account_balances"]}
         self.assertEqual(set(balances), set(accounts))
         expected = {
-            "cash": (Decimal("1000.00"), Decimal("100.00"), Decimal("900.00")),
+            "cash": (Decimal("1000.00"), Decimal("125.00"), Decimal("875.00")),
             "bank": (Decimal("2000.00"), Decimal("200.00"), Decimal("1800.00")),
             "upi": (Decimal("3000.00"), Decimal("50.00"), Decimal("2950.00")),
         }
