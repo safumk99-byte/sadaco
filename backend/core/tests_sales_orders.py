@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from .services import record_design_approval
 from .site_visit_models import SiteVisit
+from .site_visit_services import complete_site_visit, decide_site_visit, submit_site_visit_for_approval
 
 from .models import (
     AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard, OrderAssignment, OrderStatusEvent, Permission, ProductionStage, Quotation,
@@ -27,7 +28,7 @@ class SalesOrderAPITests(TestCase):
         StaffDivision.objects.create(staff=self.manager, division=self.division)
         role = Role.objects.create(code="order-api-manager", name="Order API Manager")
         StaffRole.objects.create(staff=self.manager, role=role, division=self.division)
-        for code in ("sales_order.view", "sales_order.manage", "sales_order.transition", "crm.customer.view"):
+        for code in ("sales_order.view", "sales_order.manage", "sales_order.transition", "crm.customer.view", "quotation.view", "quotation.manage", "interior.sitevisit.view", "interior.sitevisit.record", "interior.sitevisit.approve"):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": f"Sales order test permission {code}"}
             )
@@ -65,6 +66,107 @@ class SalesOrderAPITests(TestCase):
         order = SalesOrder.objects.get(pk=response.data["id"])
         self.assertTrue(OrderStatusEvent.objects.filter(
             sales_order=order, to_status=SalesOrder.Status.ADVANCE_PENDING
+        ).exists())
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="SalesOrder", entity_id=order.pk, action="created"
+        ).exists())
+
+    def test_approved_site_visit_to_accepted_quotation_and_sales_order_api_lifecycle(self):
+        visit_response = self.client.post(
+            "/api/interior/site-visits/",
+            {
+                "division": str(self.division.pk),
+                "customer": str(self.customer.pk),
+                "visit_reference": "SV-END-TO-END-001",
+                "scheduled_at": (timezone.now() + timezone.timedelta(days=1)).isoformat(),
+                "site_address": "Customer installation site",
+            },
+            format="json",
+        )
+        self.assertEqual(visit_response.status_code, 201, visit_response.data)
+        visit_id = visit_response.data["id"]
+        visit = complete_site_visit(
+            visit_id=visit_id, actor=self.manager, visited_at=timezone.now(),
+            measurements={"wall_width_mm": 2400, "wall_height_mm": 1800},
+            visit_report="Measured and verified at customer site.",
+            wall_space_condition="Sound wall surface.",
+        )
+        self.assertEqual(visit.status, SiteVisit.Status.COMPLETED)
+        visit = submit_site_visit_for_approval(visit_id=visit.pk, actor=self.manager)
+        visit = decide_site_visit(
+            visit_id=visit.pk, actor=self.manager, approve=True,
+            note="Measurements reviewed and approved.",
+        )
+        self.assertEqual(visit.status, SiteVisit.Status.APPROVED)
+
+        quotation_response = self.client.post(
+            "/api/quotations/",
+            {
+                "quotation_number": "QT-END-TO-END-001",
+                "customer": str(self.customer.pk),
+                "division": str(self.division.pk),
+                "site_visit": str(visit.pk),
+                "discount_amount": "0.00",
+                "tax_rate": "0.0000",
+                "currency": "INR",
+                "items": [{
+                    "line_number": 1,
+                    "description": "Custom fabricated sign",
+                    "dimensions": {"width_mm": 2400, "height_mm": 1800},
+                    "quantity": "1.000",
+                    "unit": "piece",
+                    "material_cost": "400.00",
+                    "labour_cost": "150.00",
+                    "machine_cost": "100.00",
+                    "finishing_cost": "50.00",
+                    "packing_cost": "25.00",
+                    "delivery_installation_cost": "75.00",
+                    "unit_price": "1000.00",
+                }],
+            },
+            format="json",
+        )
+        self.assertEqual(quotation_response.status_code, 201, quotation_response.data)
+        quotation_id = quotation_response.data["id"]
+        self.assertEqual(str(quotation_response.data["site_visit"]), str(visit.pk))
+        self.assertEqual(quotation_response.data["subtotal"], "1000.00")
+
+        for target in (Quotation.Status.PENDING, Quotation.Status.SENT, Quotation.Status.ACCEPTED):
+            transition = self.client.post(
+                f"/api/quotations/{quotation_id}/transition/",
+                {"status": target, "reason": "Customer-approved commercial proposal."},
+                format="json",
+            )
+            self.assertEqual(transition.status_code, 200, transition.data)
+        self.assertEqual(transition.data["status"], Quotation.Status.ACCEPTED)
+
+        order_response = self.client.post(
+            "/api/sales-orders/",
+            {
+                "order_number": "SO-END-TO-END-001",
+                "quotation": str(quotation_id),
+                "installation_required": True,
+                "installation_address": visit.site_address,
+            },
+            format="json",
+        )
+        self.assertEqual(order_response.status_code, 201, order_response.data)
+        order = SalesOrder.objects.get(pk=order_response.data["id"])
+        self.assertEqual(order.quotation_id, quotation_id)
+        self.assertEqual(order.quotation.site_visit_id, visit.pk)
+        self.assertEqual(
+            order.quotation.site_visit.measurements,
+            {"wall_width_mm": 2400, "wall_height_mm": 1800},
+        )
+        self.assertEqual(order.items.count(), 1)
+        self.assertEqual(order.items.first().description, "Custom fabricated sign")
+        self.assertEqual(order.grand_total, Decimal("1000.00"))
+        self.assertEqual(order.advance_required, Decimal("500.00"))
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="SiteVisit", entity_id=visit.pk, action="approved"
+        ).exists())
+        self.assertTrue(AuditEvent.objects.filter(
+            entity_type="Quotation", entity_id=quotation_id, action="created"
         ).exists())
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="SalesOrder", entity_id=order.pk, action="created"
