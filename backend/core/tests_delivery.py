@@ -60,6 +60,10 @@ class DeliveryWorkflowTests(TestCase):
         with self.assertRaises(ValidationError):
             transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
                 actor=self.manager,customer_confirmation="",evidence_file_id=self.evidence.pk)
+        with self.assertRaises(ValidationError):
+            transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
+                actor=self.manager,customer_confirmation="Received by customer.")
+        delivery.refresh_from_db()
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
             actor=self.manager,customer_confirmation="Received by customer.",evidence_file_id=self.evidence.pk)
         self.assertIsNotNone(delivery.delivered_at)
