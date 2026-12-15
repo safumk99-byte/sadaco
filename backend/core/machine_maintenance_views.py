@@ -80,9 +80,8 @@ class MachineMaintenanceView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         machine = MachineAsset.objects.filter(pk=data["machine"], is_active=True).first()
-        if machine is None or not _scope(MachineMaintenanceRecord.objects.all(), profile).filter(machine=machine).exists() and not (
-            permission_scope_division_ids(profile, "production.machine.record") is None
-        ):
+        allowed_divisions = permission_scope_division_ids(profile, "production.machine.record")
+        if machine is None or (allowed_divisions is not None and machine.division_id not in allowed_divisions):
             raise NotFound("Machine not found.")
         if machine.status == MachineAsset.Status.OUT_OF_SERVICE:
             raise ValidationError({"machine": "Out-of-service machines cannot be scheduled for maintenance."})
