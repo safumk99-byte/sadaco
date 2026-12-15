@@ -20,6 +20,7 @@ from .finance_views import ExpenseRecordViewSet, CashbookView
 from .finance_report_views import FinanceReportsView
 from .finance_account_views import FinanceAccountView
 from .job_costing_views import JobLabourRateView
+from .finance_reconciliation_views import FinanceReconciliationView, FinanceReconciliationLinesView, FinanceReconciliationMatchView, FinanceReconciliationCompleteView
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -65,6 +66,10 @@ urlpatterns = [
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
     path("finance/cashbook/", CashbookView.as_view(), name="finance-cashbook"),
     path("finance/accounts/", FinanceAccountView.as_view(), name="finance-accounts"),
+    path("finance/reconciliations/", FinanceReconciliationView.as_view(), name="finance-reconciliations"),
+    path("finance/reconciliations/<uuid:reconciliation_id>/lines/", FinanceReconciliationLinesView.as_view(), name="finance-reconciliation-lines"),
+    path("finance/reconciliations/<uuid:reconciliation_id>/lines/<uuid:line_id>/match/", FinanceReconciliationMatchView.as_view(), name="finance-reconciliation-match"),
+    path("finance/reconciliations/<uuid:reconciliation_id>/complete/", FinanceReconciliationCompleteView.as_view(), name="finance-reconciliation-complete"),
     path("finance/reports/", FinanceReportsView.as_view(), name="finance-reports"),
     path("finance/job-labour-rates/", JobLabourRateView.as_view(), name="finance-job-labour-rates"),
     path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
