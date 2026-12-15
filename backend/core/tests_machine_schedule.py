@@ -216,3 +216,65 @@ class MachineScheduleWorkflowTests(TestCase):
             )
         schedule.refresh_from_db()
         self.assertEqual(schedule.status, MachineSchedule.Status.IN_PROGRESS)
+
+
+    def test_maintenance_lifecycle_blocks_machine_and_restores_availability(self):
+        from .machine_schedule_models import MachineMaintenanceRecord
+        record = MachineMaintenanceRecord.objects.create(
+            machine=self.machine, maintenance_type=MachineMaintenanceRecord.MaintenanceType.PREVENTIVE,
+            description="Quarterly spindle service", scheduled_at=timezone.now(),
+            created_by=self.manager,
+        )
+        from .machine_maintenance_views import MachineMaintenanceTransitionView
+        from rest_framework.test import APIRequestFactory, force_authenticate
+        factory = APIRequestFactory()
+        request = factory.post("/api/production/machine-maintenance/%s/transition/" % record.pk,
+            {"action": "start"}, format="json")
+        force_authenticate(request, user=self.manager.user)
+        response = MachineMaintenanceTransitionView.as_view()(request, record_id=record.pk)
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        self.machine.refresh_from_db()
+        self.assertEqual(self.machine.status, MachineAsset.Status.MAINTENANCE)
+        with self.assertRaises(ValidationError):
+            self.create_schedule(
+                scheduled_start=self.end + timedelta(hours=1),
+                scheduled_end=self.end + timedelta(hours=3),
+            )
+        request = factory.post("/api/production/machine-maintenance/%s/transition/" % record.pk,
+            {"action": "complete", "cost": "1250.00", "downtime_minutes": 90}, format="json")
+        force_authenticate(request, user=self.manager.user)
+        response = MachineMaintenanceTransitionView.as_view()(request, record_id=record.pk)
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        record.refresh_from_db()
+        self.machine.refresh_from_db()
+        self.assertEqual(record.status, MachineMaintenanceRecord.Status.COMPLETED)
+        self.assertEqual(record.cost, Decimal("1250.00"))
+        self.assertEqual(record.downtime_minutes, 90)
+        self.assertEqual(self.machine.status, MachineAsset.Status.ACTIVE)
+        with self.assertRaises(ValidationError):
+            record.notes = "tampered"
+            record.save()
+
+    def test_machine_kpis_report_completed_runtime_and_separate_waste_units(self):
+        from .machine_maintenance_views import MachineKPIView
+        from rest_framework.test import APIRequestFactory, force_authenticate
+        schedule = self.create_schedule()
+        schedule.status = MachineSchedule.Status.COMPLETED
+        schedule.actual_start = timezone.now() - timedelta(hours=2)
+        schedule.actual_end = timezone.now() - timedelta(hours=1)
+        schedule.downtime_minutes = 15
+        schedule.downtime_reason = "Tool change"
+        schedule.waste_quantity = Decimal("0.5")
+        schedule.waste_unit = "sq_ft"
+        schedule.waste_reason = "Edge trim"
+        schedule.save()
+        factory = APIRequestFactory()
+        request = factory.get("/api/production/machine-kpis/")
+        force_authenticate(request, user=self.manager.user)
+        response = MachineKPIView.as_view()(request)
+        self.assertEqual(response.status_code, 200, getattr(response, "data", None))
+        row = next(item for item in response.data["machines"] if item["machine_id"] == str(self.machine.pk))
+        self.assertEqual(row["completed_jobs"], 1)
+        self.assertEqual(row["schedule_runtime_hours"], 1.0)
+        self.assertEqual(row["production_downtime_minutes"], 15)
+        self.assertEqual(row["waste_by_unit"], {"sq_ft": "0.500"})
