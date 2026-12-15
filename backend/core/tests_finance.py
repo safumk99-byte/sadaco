@@ -176,7 +176,7 @@ class FinanceCashbookTests(TestCase):
         request_line = request.lines.get()
         order = convert_purchase_request_to_order(
             request_id=request.pk, purchase_order_number="PO-FIN-001",
-            order_date=timezone.localdate(), expected_date=None,
+            order_date="2026-12-04", expected_date=None,
             rates=[{"request_line_id": str(request_line.pk), "unit_rate": "110"}],
             notes="", actor=self.staff,
         )
