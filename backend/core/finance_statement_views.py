@@ -76,6 +76,37 @@ def _statement_response(*, account, account_type, transactions, date_from, date_
     }
 
 
+class FinanceStatementOptionsView(APIView):
+    permission_classes = [IsActiveStaff]
+
+    def get(self, request):
+        profile = active_staff_profile(request.user)
+        division_ids = _finance_division_scope(profile)
+        division_id = request.query_params.get("division")
+        if division_id and division_ids is not None and str(division_id) not in {str(value) for value in division_ids}:
+            raise PermissionDenied("You do not have finance access to this division.")
+        orders = SalesOrder.objects.exclude(status=SalesOrder.Status.CANCELLED)
+        invoices = SupplierInvoice.objects.select_related("supplier")
+        if division_ids is not None:
+            orders = orders.filter(division_id__in=division_ids)
+            invoices = invoices.filter(purchase_order__division_id__in=division_ids)
+        if division_id:
+            orders = orders.filter(division_id=division_id)
+            invoices = invoices.filter(purchase_order__division_id=division_id)
+        customers = Customer.objects.filter(orders__in=orders).distinct().order_by("display_name")
+        suppliers = Supplier.objects.filter(invoices__in=invoices).distinct().order_by("name")
+        return Response({
+            "customers": [{
+                "id": str(row.pk), "customer_code": row.customer_code,
+                "display_name": row.display_name,
+            } for row in customers],
+            "suppliers": [{
+                "id": str(row.pk), "supplier_code": row.supplier_code,
+                "name": row.name,
+            } for row in suppliers],
+        })
+
+
 class CustomerAccountStatementView(APIView):
     permission_classes = [IsActiveStaff]
 
