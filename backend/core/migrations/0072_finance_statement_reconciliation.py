@@ -1,6 +1,7 @@
 import uuid
 
 import django.db.models.deletion
+import django.utils.timezone
 from django.db import migrations, models
 
 
@@ -23,7 +24,7 @@ class Migration(migrations.Migration):
                 ("status", models.CharField(choices=[("open", "Open"), ("reconciled", "Reconciled")], default="open", max_length=16)),
                 ("notes", models.TextField(blank=True)),
                 ("reconciled_at", models.DateTimeField(blank=True, null=True)),
-                ("created_at", models.DateTimeField(default=__import__("django.utils.timezone", fromlist=["now"]).now)),
+                ("created_at", models.DateTimeField(default=django.utils.timezone.now)),
                 ("account", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="reconciliations", to="core.financeaccount")),
                 ("created_by", models.ForeignKey(on_delete=django.db.models.deletion.PROTECT, related_name="created_finance_reconciliations", to="core.staffprofile")),
                 ("reconciled_by", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.PROTECT, related_name="completed_finance_reconciliations", to="core.staffprofile")),
