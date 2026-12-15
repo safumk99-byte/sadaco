@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from .delivery_models import DeliveryJob
 from .delivery_services import create_delivery_job, transition_delivery
-from .models import JobCard, Permission, Role, RolePermission
+from .models import JobCard, Permission, Role, RolePermission, StoredFile
 from .qc_services import record_qc_inspection
 from .tests_production_api import ProductionAPITests
 
@@ -16,6 +16,7 @@ class DeliveryWorkflowTests(TestCase):
         response = ProductionAPITests.create_job_card(self, "DELIVERY-TEST-JOB")
         self.assertEqual(response.status_code, 201, response.data)
         self.job = JobCard.objects.get(pk=response.data["id"])
+        self.evidence = StoredFile.objects.create(storage_key="delivery-test/evidence.jpg", original_name="evidence.jpg", mime_type="image/jpeg", byte_size=128, checksum_sha256="b".ljust(64, "0"), uploaded_by=self.manager)
         self.job.sales_order.approved_credit = True
         self.job.sales_order.save(update_fields=["approved_credit"])
         role = Role.objects.get(code="manager")
@@ -30,7 +31,7 @@ class DeliveryWorkflowTests(TestCase):
 
     def clear_qc_and_packing(self):
         record_qc_inspection(job_card_id=self.job.pk,checklist_results=self.checklist,
-            defects=[],actor=self.manager,remarks="QC passed.")
+            defects=[],actor=self.manager,remarks="QC passed.",evidence_file_id=self.evidence.pk)
         packing = self.job.stages.get(stage_code="packing-installation")
         packing.status = "completed"
         packing.save()
@@ -58,17 +59,17 @@ class DeliveryWorkflowTests(TestCase):
         self.assertEqual(delivery.status,DeliveryJob.Status.OUT_FOR_DELIVERY)
         with self.assertRaises(ValidationError):
             transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
-                actor=self.manager,customer_confirmation="")
+                actor=self.manager,customer_confirmation="",evidence_file_id=self.evidence.pk)
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
-            actor=self.manager,customer_confirmation="Received by customer.")
+            actor=self.manager,customer_confirmation="Received by customer.",evidence_file_id=self.evidence.pk)
         self.assertIsNotNone(delivery.delivered_at)
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.INSTALLATION_PENDING,
             actor=self.manager,notes="Site installation pending.")
         with self.assertRaises(ValidationError):
             transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.INSTALLATION_COMPLETED,
-                actor=self.manager,customer_confirmation="")
+                actor=self.manager,customer_confirmation="",evidence_file_id=self.evidence.pk)
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.INSTALLATION_COMPLETED,
-            actor=self.manager,customer_confirmation="Installation accepted.")
+            actor=self.manager,customer_confirmation="Installation accepted.",evidence_file_id=self.evidence.pk)
         self.assertEqual(delivery.status,DeliveryJob.Status.INSTALLATION_COMPLETED)
         self.assertIsNotNone(delivery.installation_completed_at)
         self.assertEqual(delivery.events.count(),6)
