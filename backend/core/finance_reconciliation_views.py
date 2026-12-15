@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
@@ -112,7 +113,7 @@ class FinanceReconciliationLinesView(APIView):
         if ids == []:
             raise PermissionDenied("Cashbook permission is required for reconciliation.")
         try:
-            row = FinanceStatementReconciliation.objects.select_for_update().select_related("account").get(pk=reconciliation_id)
+            row = FinanceStatementReconciliation.objects.select_related("account").get(pk=reconciliation_id)
         except (FinanceStatementReconciliation.DoesNotExist, ValueError, TypeError):
             raise ValidationError({"reconciliation": "Reconciliation was not found."})
         if ids is not None and row.account.division_id not in ids:
@@ -217,12 +218,7 @@ class FinanceReconciliationCompleteView(APIView):
         if any(not line.source_id for line in lines):
             raise ValidationError("Every statement line must be matched before completion.")
         from django.db.models import Sum
-        from .finance_views import CashbookView
-        # Reuse the same ledger definition as Cashbook for the account's point-in-time book balance.
-        request_query = type("Query", (), {"query_params": {
-            "division": str(row.account.division_id), "date_to": row.period_end.isoformat()
-        }})()
-        # Calculate the account-specific balance directly to avoid an API self-call.
+        # Calculate account balances directly from immutable ledger sources.
         from .models import PaymentRecord
         from .purchasing_models import SupplierPayment
         account = row.account
@@ -233,7 +229,7 @@ class FinanceReconciliationCompleteView(APIView):
         expenses = ExpenseRecord.objects.filter(
             division_id=account.division_id, payment_method=account.account_type,
             expense_date__gte=account.opening_date, expense_date__lte=row.period_end
-        ).filter(models.Q(approval_required=False) | models.Q(approvals__decision="approved")).distinct().aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        ).filter(Q(approval_required=False) | models.Q(approvals__decision="approved")).distinct().aggregate(total=Sum("amount"))["total"] or Decimal("0")
         supplier_payments = SupplierPayment.objects.filter(
             supplier_invoice__purchase_order__division_id=account.division_id, method=account.account_type,
             payment_date__gte=account.opening_date, payment_date__lte=row.period_end
