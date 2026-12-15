@@ -79,7 +79,7 @@ class SupplierPaymentConcurrencyTests(TransactionTestCase):
     def test_concurrent_payments_cannot_overpay_the_same_invoice(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
-        from django.db import close_old_connections
+        from django.db import close_old_connections, connections
 
         barrier = Barrier(2)
 
@@ -99,7 +99,7 @@ class SupplierPaymentConcurrencyTests(TransactionTestCase):
                 except ValidationError:
                     return "rejected"
             finally:
-                close_old_connections()
+                connections.close_all()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes = list(pool.map(attempt_payment, ["RACE-PAY-1", "RACE-PAY-2"]))
