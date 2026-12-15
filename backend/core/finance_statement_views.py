@@ -149,7 +149,7 @@ class CustomerAccountStatementView(APIView):
                 "description": f"{payment.get_payment_type_display()} received ({payment.get_payment_method_display()})",
                 "division_id": str(payment.sales_order.division_id),
                 "division_name": payment.sales_order.division.name,
-                "debit": payment.amount, "credit": Decimal("0.00"),
+                "debit": Decimal("0.00"), "credit": payment.amount,
             })
         return Response(_statement_response(
             account={
@@ -208,7 +208,7 @@ class SupplierAccountStatementView(APIView):
                 "reference": payment.reference or invoice.invoice_number,
                 "description": "Supplier payment",
                 "division_id": str(division.pk), "division_name": division.name,
-                "debit": Decimal("0.00"), "credit": payment.amount,
+                "debit": payment.amount, "credit": Decimal("0.00"),
             })
         return Response(_statement_response(
             account={
