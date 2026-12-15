@@ -656,10 +656,17 @@ class FinanceCashbookTests(TestCase):
     def test_account_statements_reject_invalid_date_range_and_missing_account(self):
         missing = self.client.get("/api/finance/customer-statements/")
         self.assertEqual(missing.status_code, 400)
-        customer = self.client.get("/api/finance/customer-statements/?customer=00000000-0000-0000-0000-000000000001&date_from=bad")
-        self.assertEqual(customer.status_code, 400)
-        customer = self.client.get("/api/finance/customer-statements/?customer=00000000-0000-0000-0000-000000000001&date_from=2026-12-10&date_to=2026-12-01")
-        self.assertEqual(customer.status_code, 400)
+        from .models import Customer, SalesOrder
+        account = Customer.objects.create(customer_code="CUST-DATE-001", display_name="Date Filter Customer")
+        SalesOrder.objects.create(
+            order_number="SO-DATE-001", customer=account, division=self.division,
+            order_date="2026-12-05", grand_total=Decimal("100.00"),
+            balance_due=Decimal("100.00"), created_by=self.staff,
+        )
+        invalid_date = self.client.get(f"/api/finance/customer-statements/?customer={account.pk}&date_from=bad")
+        self.assertEqual(invalid_date.status_code, 400)
+        invalid_range = self.client.get(f"/api/finance/customer-statements/?customer={account.pk}&date_from=2026-12-10&date_to=2026-12-01")
+        self.assertEqual(invalid_range.status_code, 400)
 
     def test_account_statement_options_are_limited_to_finance_divisions(self):
         from .models import Customer, SalesOrder
