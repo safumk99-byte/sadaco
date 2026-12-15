@@ -152,7 +152,7 @@ class SalesOrderAPITests(TestCase):
         )
         self.assertEqual(order_response.status_code, 201, order_response.data)
         order = SalesOrder.objects.get(pk=order_response.data["id"])
-        self.assertEqual(order.quotation_id, quotation_id)
+        self.assertEqual(str(order.quotation_id), str(quotation_id))
         self.assertEqual(order.quotation.site_visit_id, visit.pk)
         self.assertEqual(
             order.quotation.site_visit.measurements,
