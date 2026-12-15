@@ -210,6 +210,10 @@ class FinanceCashbookTests(TestCase):
         self.assertIn("Finance Integration Supplier", entry["description"])
 
     def test_purchase_grn_posts_only_accepted_quantity_once_to_stock_ledger(self):
+        # The 5 × ₹110 PO total is ₹550; raise this test division limit
+        # so the test exercises GRN posting rather than Founder escalation.
+        self.division.manager_purchase_limit = Decimal("600.00")
+        self.division.save(update_fields=["manager_purchase_limit"])
         supplier = Supplier.objects.create(
             division=self.division, supplier_code="SUP-GRN-001", name="GRN Supplier",
         )
