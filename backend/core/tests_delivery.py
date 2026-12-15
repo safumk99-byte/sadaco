@@ -57,6 +57,14 @@ class DeliveryWorkflowTests(TestCase):
         delivery = transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.OUT_FOR_DELIVERY,
             actor=self.manager,notes="Dispatched.")
         self.assertEqual(delivery.status,DeliveryJob.Status.OUT_FOR_DELIVERY)
+        # Even with customer acceptance and evidence, installation cannot skip
+        # the explicit Installation Pending state.
+        with self.assertRaises(ValidationError):
+            transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.INSTALLATION_COMPLETED,
+                actor=self.manager,customer_confirmation="Installation accepted.",
+                evidence_file_id=self.evidence.pk)
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status,DeliveryJob.Status.OUT_FOR_DELIVERY)
         with self.assertRaises(ValidationError):
             transition_delivery(delivery_id=delivery.pk,new_status=DeliveryJob.Status.DELIVERED,
                 actor=self.manager,customer_confirmation="",evidence_file_id=self.evidence.pk)
