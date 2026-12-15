@@ -13,6 +13,12 @@ async function signIn(page, context) {
   let postedSupplier = null;
   let postedRequest = null;
   let postedOrder = null;
+  let invoices = [];
+  let receipts = [];
+  let payments = [];
+  let postedInvoice = null;
+  let postedReceipt = null;
+  let postedPayment = null;
   await context.addCookies([{
     name: "csrftoken", value: "phase2-e2e-csrf",
     domain: "127.0.0.1", path: "/", sameSite: "Lax"
@@ -108,6 +114,61 @@ async function signIn(page, context) {
     if (path === "/api/purchasing/orders/" && request.method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(purchaseOrders) });
     }
+    if (path === "/api/purchasing/invoices/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(invoices) });
+    }
+    if (path === "/api/purchasing/invoices/" && request.method() === "POST") {
+      postedInvoice = request.postDataJSON();
+      const created = {
+        id: "invoice-e2e-1", ...postedInvoice,
+        purchase_order: "po-e2e-1", purchase_order_number: "PO-E2E-001",
+        supplier: "supplier-e2e-1", supplier_name: "E2E Board Supplier",
+        amount_paid: "0.00", balance_due: postedInvoice.total_amount,
+        payment_status: "unpaid"
+      };
+      invoices = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    if (path === "/api/purchasing/goods-receipts/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(receipts) });
+    }
+    if (path === "/api/purchasing/goods-receipts/" && request.method() === "POST") {
+      postedReceipt = request.postDataJSON();
+      const created = {
+        id: "grn-e2e-1", ...postedReceipt, purchase_order: "po-e2e-1",
+        purchase_order_number: "PO-E2E-001", supplier_invoice: "invoice-e2e-1",
+        supplier_invoice_number: "INV-E2E-001", status: "draft",
+        lines: postedReceipt.lines.map(line => ({
+          ...line, id: "grn-line-e2e-1", material_code: "E2E-PANEL"
+        }))
+      };
+      receipts = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    const postGrnMatch = path.match(/^\/api\/purchasing\/goods-receipts\/([^/]+)\/post\/$/);
+    if (postGrnMatch && request.method() === "POST") {
+      receipts = receipts.map(item => item.id === postGrnMatch[1] ? { ...item, status: "posted" } : item);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(receipts[0]) });
+    }
+    if (path === "/api/purchasing/payments/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payments) });
+    }
+    if (path === "/api/purchasing/payments/" && request.method() === "POST") {
+      postedPayment = request.postDataJSON();
+      const paid = Number(postedPayment.amount);
+      invoices = invoices.map(item => ({
+        ...item,
+        amount_paid: paid.toFixed(2),
+        balance_due: (Number(item.total_amount) - paid).toFixed(2),
+        payment_status: paid >= Number(item.total_amount) ? "paid" : "partially_paid"
+      }));
+      const created = {
+        id: "payment-e2e-1", ...postedPayment, invoice_number: "INV-E2E-001",
+        recorded_by_name: "Phase 2 Manager"
+      };
+      payments = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
     if (path === "/api/finance/expenses/" && request.method() === "POST") {
       postedExpense = request.postDataJSON();
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
@@ -128,7 +189,11 @@ async function signIn(page, context) {
   await page.getByLabel("Password").fill("test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator("h1")).toHaveText("Overview");
-  return Object.assign(() => postedExpense, { material: () => postedMaterial, movement: () => postedMovement, supplier: () => postedSupplier, request: () => postedRequest, order: () => postedOrder });
+  return Object.assign(() => postedExpense, {
+    material: () => postedMaterial, movement: () => postedMovement,
+    supplier: () => postedSupplier, request: () => postedRequest, order: () => postedOrder,
+    invoice: () => postedInvoice, receipt: () => postedReceipt, payment: () => postedPayment
+  });
 }
 
 test("Phase 2 operational workspaces render and expose their primary workflow controls", async ({ page, context }) => {
@@ -213,6 +278,52 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
   expect(getPostedExpense.order()).toMatchObject({
     purchase_order_number: "PO-E2E-001",
     lines: [{ request_line_id: "request-line-e2e-1", unit_rate: "850" }]
+  });
+
+  await page.getByRole("button", { name: "Supplier invoices", exact: true }).click();
+  await page.getByRole("button", { name: /Record invoice/ }).click();
+  const invoiceForm = page.locator("form.create-form");
+  await invoiceForm.getByLabel("Purchase order").selectOption("po-e2e-1");
+  await invoiceForm.getByLabel("Invoice number").fill("INV-E2E-001");
+  await invoiceForm.getByLabel("Invoice total (INR)").fill("21250");
+  await invoiceForm.getByRole("button", { name: "Record invoice" }).click();
+  await expect.poll(() => getPostedExpense.invoice()).not.toBeNull();
+  expect(getPostedExpense.invoice()).toMatchObject({
+    purchase_order: "po-e2e-1", invoice_number: "INV-E2E-001", total_amount: "21250"
+  });
+
+  await page.getByRole("button", { name: "Goods receipts", exact: true }).click();
+  await page.getByRole("button", { name: /Create GRN/ }).click();
+  const grnForm = page.locator("form.create-form");
+  await grnForm.getByLabel("Purchase order").selectOption("po-e2e-1");
+  await grnForm.getByLabel("Supplier invoice").selectOption("invoice-e2e-1");
+  await grnForm.getByLabel("GRN number").fill("GRN-E2E-001");
+  await grnForm.getByLabel("Received quantity").fill("25");
+  await grnForm.getByLabel("Accepted quantity").fill("24");
+  await grnForm.getByLabel("Rejected quantity").fill("1");
+  await grnForm.getByLabel("Discrepancy reason").fill("One sheet damaged");
+  await grnForm.getByRole("button", { name: "Save draft GRN" }).click();
+  await expect.poll(() => getPostedExpense.receipt()).not.toBeNull();
+  expect(getPostedExpense.receipt()).toMatchObject({
+    purchase_order: "po-e2e-1", supplier_invoice: "invoice-e2e-1",
+    grn_number: "GRN-E2E-001",
+    lines: [{ received_quantity: "25", accepted_quantity: "24", rejected_quantity: "1" }]
+  });
+  await page.getByRole("button", { name: "Post to stock" }).click();
+  await expect(page.getByText("posted", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Payments", exact: true }).click();
+  await page.getByRole("button", { name: /Record payment/ }).click();
+  const paymentForm = page.locator("form.create-form");
+  await paymentForm.getByLabel("Supplier invoice").selectOption("invoice-e2e-1");
+  await paymentForm.getByLabel("Amount (INR)").fill("1000");
+  await paymentForm.getByLabel("Method").selectOption("bank");
+  await paymentForm.getByLabel("Transaction reference").fill("UTR-E2E-001");
+  await paymentForm.getByRole("button", { name: "Record payment" }).click();
+  await expect.poll(() => getPostedExpense.payment()).not.toBeNull();
+  expect(getPostedExpense.payment()).toMatchObject({
+    supplier_invoice: "invoice-e2e-1", amount: "1000", method: "bank",
+    reference: "UTR-E2E-001"
   });
 
   await page.locator("button.nav-item").filter({ hasText: "Quality control" }).click();
