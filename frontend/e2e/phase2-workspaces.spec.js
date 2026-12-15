@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 async function signIn(page, context) {
   let signedIn = false;
+  let postedExpense = null;
   await context.addCookies([{
     name: "csrftoken", value: "phase2-e2e-csrf",
     domain: "127.0.0.1", path: "/", sameSite: "Lax"
@@ -44,6 +45,12 @@ async function signIn(page, context) {
           customers: [], enquiries: [], sources: []
         })
       });
+    }
+    if (path === "/api/finance/expenses/" && request.method() === "POST") {
+      postedExpense = request.postDataJSON();
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
+        id: "expense-e2e-1", ...postedExpense, approval_status: "pending"
+      }) });
     }
     if (path === "/api/finance/cashbook/") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ entries: [], account_balances: [], totals: {} }) });
@@ -99,4 +106,22 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
   await expect(expenseForm.locator("select").first()).toBeVisible();
   await expect(expenseForm.locator('input[type="number"]').first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Save expense" })).toBeVisible();
+
+  await expenseForm.locator("select").first().selectOption("division-1");
+  await expenseForm.getByLabel("Category").fill("Transport");
+  await expenseForm.getByLabel("Amount (INR)").fill("1250");
+  await expenseForm.getByLabel("Payment method").selectOption("cash");
+  await expenseForm.getByLabel("Description").fill("Delivery vehicle fuel");
+  await page.getByRole("button", { name: "Save expense" }).click();
+
+  await expect.poll(() => postedExpense).not.toBeNull();
+  expect(postedExpense).toMatchObject({
+    division: "division-1",
+    category: "Transport",
+    amount: 1250,
+    payment_method: "cash",
+    description: "Delivery vehicle fuel",
+    supplier: null,
+    sales_order: null
+  });
 });
