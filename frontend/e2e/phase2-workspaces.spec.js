@@ -3,6 +3,10 @@ import { test, expect } from "@playwright/test";
 async function signIn(page, context) {
   let signedIn = false;
   let postedExpense = null;
+  let postedMaterial = null;
+  let postedMovement = null;
+  let inventoryMaterials = [];
+  let inventoryMovements = [];
   await context.addCookies([{
     name: "csrftoken", value: "phase2-e2e-csrf",
     domain: "127.0.0.1", path: "/", sameSite: "Lax"
@@ -46,6 +50,24 @@ async function signIn(page, context) {
         })
       });
     }
+    if (path === "/api/inventory/materials/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(inventoryMaterials) });
+    }
+    if (path === "/api/inventory/materials/" && request.method() === "POST") {
+      postedMaterial = request.postDataJSON();
+      const created = { id: "material-e2e-1", ...postedMaterial, current_stock: 0, is_active: true, low_stock: false };
+      inventoryMaterials = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    if (path === "/api/inventory/stock-movements/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(inventoryMovements) });
+    }
+    if (path === "/api/inventory/stock-movements/" && request.method() === "POST") {
+      postedMovement = request.postDataJSON();
+      const created = { id: "movement-e2e-1", ...postedMovement, material_code: "E2E-PANEL", material_name: "E2E Test Panel", direction: "in", unit_rate: postedMovement.unit_rate };
+      inventoryMovements = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
     if (path === "/api/finance/expenses/" && request.method() === "POST") {
       postedExpense = request.postDataJSON();
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
@@ -66,7 +88,7 @@ async function signIn(page, context) {
   await page.getByLabel("Password").fill("test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator("h1")).toHaveText("Overview");
-  return () => postedExpense;
+  return Object.assign(() => postedExpense, { material: () => postedMaterial, movement: () => postedMovement });
 }
 
 test("Phase 2 operational workspaces render and expose their primary workflow controls", async ({ page, context }) => {
@@ -75,6 +97,34 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
   await page.locator("button.nav-item").filter({ hasText: "Inventory management" }).click();
   await expect(page.locator("h1")).toHaveText("Inventory management");
   await expect(page.getByRole("button", { name: "Material master" })).toBeVisible();
+
+  await page.getByRole("button", { name: /Add material/ }).click();
+  const materialForm = page.locator("form.create-form");
+  await materialForm.getByLabel("Division").selectOption("division-1");
+  await materialForm.getByLabel("Material code").fill("E2E-PANEL");
+  await materialForm.getByLabel("Material name").fill("E2E Test Panel");
+  await materialForm.getByLabel("Category").fill("Board");
+  await materialForm.getByRole("button", { name: "Save material" }).click();
+  await expect.poll(() => getPostedExpense.material()).not.toBeNull();
+  expect(getPostedExpense.material()).toMatchObject({
+    division: "division-1", material_code: "E2E-PANEL",
+    name: "E2E Test Panel", category: "Board", unit: "sheet"
+  });
+
+  await page.getByRole("button", { name: "Stock ledger" }).click();
+  await page.getByRole("button", { name: /Post stock movement/ }).click();
+  const movementForm = page.locator("form.create-form");
+  await movementForm.getByLabel("Material").selectOption("material-e2e-1");
+  await movementForm.getByLabel("Movement type").selectOption("opening");
+  await movementForm.getByLabel("Quantity (sheet)").fill("25");
+  await movementForm.getByLabel("Unit rate (optional)").fill("850");
+  await movementForm.getByLabel("Reference / invoice").fill("OPENING-E2E-001");
+  await movementForm.getByRole("button", { name: "Post movement" }).click();
+  await expect.poll(() => getPostedExpense.movement()).not.toBeNull();
+  expect(getPostedExpense.movement()).toMatchObject({
+    material: "material-e2e-1", movement_type: "opening",
+    quantity: "25", unit_rate: "850", reference: "OPENING-E2E-001"
+  });
   await page.getByRole("button", { name: "Stock ledger" }).click();
   await expect(page.getByRole("heading", { name: "Stock ledger" })).toBeVisible();
   await page.getByRole("button", { name: "Reusable offcuts" }).click();
