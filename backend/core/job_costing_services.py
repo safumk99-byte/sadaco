@@ -4,7 +4,7 @@ from django.db.models import Sum
 
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
-from .models import WorkTimeEntry
+from .models import JobCardMaterialLine, WorkTimeEntry
 from .job_costing_models import JobCostAdjustment, JobCostEstimate, JobCostClosure
 
 
@@ -111,6 +111,34 @@ def calculate_job_cost(job):
             "wastage_quantity": wastage_qty,
             "reusable_offcut_quantity": offcut_qty,
             "unallocated_quantity": remaining,
+        })
+    # Every active raw-material JOB_ISSUE must be represented by exactly one
+    # JobCardMaterialLine. The OneToOne relation prevents duplicate links, but
+    # legacy/directly-created ledger rows can still be unlinked; never close a
+    # job cost while any such issue is omitted from physical reconciliation.
+    active_job_issues = list(StockMovement.objects.filter(
+        job_card=job,
+        movement_type=StockMovement.MovementType.JOB_ISSUE,
+        reversal_of__isnull=True,
+        reversed_by__isnull=True,
+    ).order_by("created_at"))
+    linked_issue_ids = set(JobCardMaterialLine.objects.filter(
+        job_card=job,
+        source_issue__in=active_job_issues,
+    ).values_list("source_issue_id", flat=True))
+    unlinked_job_issues = [
+        issue for issue in active_job_issues if issue.pk not in linked_issue_ids
+    ]
+    for issue in unlinked_job_issues:
+        material_reconciliation.append({
+            "material_line_id": None,
+            "source_issue_id": str(issue.pk),
+            "status": "unlinked_issue",
+            "issued_quantity": issue.quantity,
+            "actual_quantity": None,
+            "wastage_quantity": Decimal("0"),
+            "reusable_offcut_quantity": Decimal("0"),
+            "unallocated_quantity": issue.quantity,
         })
     incomplete_material_reconciliation = [
         row for row in material_reconciliation if row["status"] != "balanced"
