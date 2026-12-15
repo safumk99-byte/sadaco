@@ -7,6 +7,12 @@ async function signIn(page, context) {
   let postedMovement = null;
   let inventoryMaterials = [];
   let inventoryMovements = [];
+  let suppliers = [];
+  let purchaseRequests = [];
+  let purchaseOrders = [];
+  let postedSupplier = null;
+  let postedRequest = null;
+  let postedOrder = null;
   await context.addCookies([{
     name: "csrftoken", value: "phase2-e2e-csrf",
     domain: "127.0.0.1", path: "/", sameSite: "Lax"
@@ -68,6 +74,40 @@ async function signIn(page, context) {
       inventoryMovements = [created];
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
     }
+    if (path === "/api/purchasing/suppliers/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(suppliers) });
+    }
+    if (path === "/api/purchasing/suppliers/" && request.method() === "POST") {
+      postedSupplier = request.postDataJSON();
+      const created = { id: "supplier-e2e-1", ...postedSupplier, is_active: true };
+      suppliers = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    if (path === "/api/purchasing/requests/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(purchaseRequests) });
+    }
+    if (path === "/api/purchasing/requests/" && request.method() === "POST") {
+      postedRequest = request.postDataJSON();
+      const created = { id: "request-e2e-1", ...postedRequest, status: "draft", supplier_name: "E2E Board Supplier", estimated_total: 21250, lines: [{ id: "request-line-e2e-1", material_code: "E2E-PANEL", material_name: "E2E Test Panel", quantity: "25", estimated_unit_rate: "850" }] };
+      purchaseRequests = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    const requestActionMatch = path.match(/^\\/api\\/purchasing\\/requests\\/([^/]+)\\/(submit|approve)\\/$/);
+    if (requestActionMatch && request.method() === "POST") {
+      const [, requestId, action] = requestActionMatch;
+      purchaseRequests = purchaseRequests.map(item => item.id === requestId ? { ...item, status: action === "submit" ? "pending_approval" : "approved" } : item);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(purchaseRequests[0]) });
+    }
+    const convertMatch = path.match(/^\\/api\\/purchasing\\/requests\\/([^/]+)\\/convert-to-order\\/$/);
+    if (convertMatch && request.method() === "POST") {
+      postedOrder = request.postDataJSON();
+      const created = { id: "po-e2e-1", purchase_order_number: postedOrder.purchase_order_number, supplier_name: "E2E Board Supplier", order_date: postedOrder.order_date, expected_date: postedOrder.expected_date, total_amount: 21250, status: "issued", lines: [{ id: "po-line-e2e-1", material_code: "E2E-PANEL", quantity: "25" }] };
+      purchaseOrders = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    if (path === "/api/purchasing/orders/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(purchaseOrders) });
+    }
     if (path === "/api/finance/expenses/" && request.method() === "POST") {
       postedExpense = request.postDataJSON();
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({
@@ -88,7 +128,7 @@ async function signIn(page, context) {
   await page.getByLabel("Password").fill("test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator("h1")).toHaveText("Overview");
-  return Object.assign(() => postedExpense, { material: () => postedMaterial, movement: () => postedMovement });
+  return Object.assign(() => postedExpense, { material: () => postedMaterial, movement: () => postedMovement, supplier: () => postedSupplier, request: () => postedRequest, order: () => postedOrder });
 }
 
 test("Phase 2 operational workspaces render and expose their primary workflow controls", async ({ page, context }) => {
@@ -138,6 +178,42 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
     await page.getByRole("button", { name: tab, exact: true }).click();
     await expect(page.getByRole("heading", { name: tab })).toBeVisible();
   }
+  await page.getByRole("button", { name: "Suppliers", exact: true }).click();
+  await page.getByRole("button", { name: /Add supplier/ }).click();
+  const supplierForm = page.locator("form.create-form");
+  await supplierForm.getByLabel("Division").selectOption("division-1");
+  await supplierForm.getByLabel("Supplier code").fill("SUP-E2E-01");
+  await supplierForm.getByLabel("Supplier name").fill("E2E Board Supplier");
+  await supplierForm.getByRole("button", { name: "Save supplier" }).click();
+  await expect.poll(() => getPostedExpense.supplier()).not.toBeNull();
+  expect(getPostedExpense.supplier()).toMatchObject({ division: "division-1", supplier_code: "SUP-E2E-01", name: "E2E Board Supplier" });
+
+  await page.getByRole("button", { name: "Purchase requests", exact: true }).click();
+  await page.getByRole("button", { name: /New request/ }).click();
+  const requestForm = page.locator("form.create-form");
+  await requestForm.getByLabel("Division").selectOption("division-1");
+  await requestForm.getByLabel("Supplier").selectOption("supplier-e2e-1");
+  await requestForm.getByLabel("Request number").fill("PR-E2E-001");
+  await requestForm.getByLabel("Material").selectOption("material-e2e-1");
+  await requestForm.getByLabel("Quantity").fill("25");
+  await requestForm.getByLabel("Estimated unit rate (optional)").fill("850");
+  await requestForm.getByRole("button", { name: "Save draft request" }).click();
+  await expect.poll(() => getPostedExpense.request()).not.toBeNull();
+  expect(getPostedExpense.request()).toMatchObject({ division: "division-1", supplier: "supplier-e2e-1", request_number: "PR-E2E-001" });
+
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText("pending approval", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page.getByRole("button", { name: "Create PO", exact: true }).click();
+  const poForm = page.locator("form.create-form");
+  await poForm.getByLabel("Purchase order number").fill("PO-E2E-001");
+  await poForm.getByLabel("Agreed unit rate (INR)").fill("850");
+  await poForm.getByRole("button", { name: "Issue purchase order" }).click();
+  await expect.poll(() => getPostedExpense.order()).not.toBeNull();
+  expect(getPostedExpense.order()).toMatchObject({
+    purchase_order_number: "PO-E2E-001",
+    lines: [{ request_line_id: "request-line-e2e-1", unit_rate: "850" }]
+  });
 
   await page.locator("button.nav-item").filter({ hasText: "Quality control" }).click();
   await expect(page.locator("h1")).toHaveText("Quality control");
