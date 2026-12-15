@@ -95,7 +95,7 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
   await page.getByRole("button", { name: "Accounts & finance" }).click();
   await expect(page.locator("h1")).toHaveText("Accounts & finance");
   await page.getByRole("button", { name: /Record expense/ }).click();
-  await expect(page.getByLabel("Division", { exact: true })).toBeVisible();
+  await expect(page.locator("form.create-form").getByLabel("Division", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Amount (INR)")).toBeVisible();
   await expect(page.getByRole("button", { name: "Save expense" })).toBeVisible();
 });
