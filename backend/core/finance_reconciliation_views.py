@@ -229,7 +229,7 @@ class FinanceReconciliationCompleteView(APIView):
         expenses = ExpenseRecord.objects.filter(
             division_id=account.division_id, payment_method=account.account_type,
             expense_date__gte=account.opening_date, expense_date__lte=row.period_end
-        ).filter(Q(approval_required=False) | models.Q(approvals__decision="approved")).distinct().aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        ).filter(Q(approval_required=False) | Q(approvals__decision="approved")).distinct().aggregate(total=Sum("amount"))["total"] or Decimal("0")
         supplier_payments = SupplierPayment.objects.filter(
             supplier_invoice__purchase_order__division_id=account.division_id, method=account.account_type,
             payment_date__gte=account.opening_date, payment_date__lte=row.period_end
@@ -243,7 +243,7 @@ class FinanceReconciliationCompleteView(APIView):
         prior_expenses = ExpenseRecord.objects.filter(
             division_id=account.division_id, payment_method=account.account_type,
             expense_date__gte=account.opening_date, expense_date__lt=row.period_start
-        ).filter(models.Q(approval_required=False) | models.Q(approvals__decision="approved")).distinct().aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        ).filter(Q(approval_required=False) | Q(approvals__decision="approved")).distinct().aggregate(total=Sum("amount"))["total"] or Decimal("0")
         prior_supplier = SupplierPayment.objects.filter(
             supplier_invoice__purchase_order__division_id=account.division_id, method=account.account_type,
             payment_date__gte=account.opening_date, payment_date__lt=row.period_start
