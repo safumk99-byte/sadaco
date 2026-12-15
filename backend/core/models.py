@@ -1455,4 +1455,4 @@ from .finance_models import (  # noqa: E402,F401
 # Phase 2 job-costing rate history.
 from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure  # noqa: E402,F401
 
-from .machine_schedule_models import MachineAsset, MachineSchedule  # noqa: E402,F401
+from .machine_schedule_models import MachineAsset, MachineSchedule, MachineMaintenanceRecord  # noqa: E402,F401
