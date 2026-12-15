@@ -54,11 +54,11 @@ def record_qc_inspection(*, job_card_id, checklist_results, defects, actor,
             "assigned_to_name": assigned.display_name if assigned else None,
         })
 
-    evidence = None
-    if evidence_file_id:
-        evidence = StoredFile.objects.filter(pk=evidence_file_id).first()
-        if evidence is None or evidence.uploaded_by_id != actor.pk:
-            raise ValidationError({"evidence_file": "Select a file uploaded by the current inspector."})
+    if not evidence_file_id:
+        raise ValidationError({"evidence_file": "Upload inspection photo or evidence before saving the QC inspection."})
+    evidence = StoredFile.objects.filter(pk=evidence_file_id, uploaded_by=actor).first()
+    if evidence is None:
+        raise ValidationError({"evidence_file": "Select a file uploaded by the current inspector."})
 
     latest_inspection = QCInspection.objects.select_for_update().filter(job_card=job).order_by("-inspection_number").first()
     previous = None
