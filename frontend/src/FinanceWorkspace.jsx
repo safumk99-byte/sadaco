@@ -10,6 +10,11 @@ export default function FinanceWorkspace({options,can,onError}){
   const [report,setReport]=useState(null);
   const [expenses,setExpenses]=useState([]);
   const [suppliers,setSuppliers]=useState([]);
+  const [customers,setCustomers]=useState([]);
+  const [customerStatement,setCustomerStatement]=useState(null);
+  const [supplierStatement,setSupplierStatement]=useState(null);
+  const [statementLoading,setStatementLoading]=useState(false);
+  const [statementSelection,setStatementSelection]=useState({customer:"",supplier:""});
   const [orders,setOrders]=useState([]);
   const [accounts,setAccounts]=useState([]);
   const [accountEditId,setAccountEditId]=useState("");
@@ -26,18 +31,34 @@ export default function FinanceWorkspace({options,can,onError}){
   const load=useCallback(async()=>{
     setLoading(true);
     try{
-      const [book,reportData,expenseData,supplierData,orderData,accountData]=await Promise.all([
+      const [book,reportData,expenseData,supplierData,orderData,customerData,accountData]=await Promise.all([
         api.get("/finance/cashbook/"+(query?"?"+query:"")),
         api.get("/finance/reports/"+(query?"?"+query:"")),
         api.get("/finance/expenses/"+(query?"?"+query:"")),
-        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[]),
+        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[]),api.get("/customers/").catch(()=>[]),
         api.get("/finance/accounts/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>[])
       ]);
-      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setAccounts(rows(accountData));
+      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setCustomers(rows(customerData));setAccounts(rows(accountData));
     }catch(error){onError(error.message);}
     finally{setLoading(false);}
   },[query,onError]);
   useEffect(()=>{load();},[load]);
+
+
+  async function loadStatement(kind){
+    const selected=statementSelection[kind];
+    if(!selected)return;
+    setStatementLoading(true);onError("");
+    try{
+      const params=new URLSearchParams({[kind]:selected});
+      if(filters.division)params.set("division",filters.division);
+      if(filters.date_from)params.set("date_from",filters.date_from);
+      if(filters.date_to)params.set("date_to",filters.date_to);
+      const result=await api.get("/finance/"+(kind==="customer"?"customer-statements":"supplier-statements")+"/?"+params.toString());
+      if(kind==="customer")setCustomerStatement(result);else setSupplierStatement(result);
+    }catch(error){onError(error.message);}
+    finally{setStatementLoading(false);}
+  }
 
   async function saveAccount(event){
     event.preventDefault();setSaving(true);onError("");
@@ -145,6 +166,29 @@ export default function FinanceWorkspace({options,can,onError}){
       </div>
       <div className="panel table-panel"><div className="panel-head"><div><h3>Division finance summary</h3><p className="muted">Sales, receivables and recorded cash outflows by division.</p></div></div>
         <div className="table-scroll"><table><thead><tr><th>Division</th><th>Sales</th><th>Receivables</th><th>Expenses</th><th>Supplier payments</th></tr></thead><tbody>{report.division_summary.map(item=><tr key={item.division_id}><td>{item.division_name}</td><td>{money(item.sales_total)}</td><td>{money(item.customer_receivables)}</td><td>{money(item.expenses)}</td><td>{money(item.supplier_payments)}</td></tr>)}</tbody></table></div>
+      </div>
+
+      <div className="panel table-panel">
+        <div className="panel-head"><div><h3>Customer account statement</h3><p className="muted">Sales orders are debits; recorded customer receipts are credits.</p></div></div>
+        <div className="form-grid">
+          <label>Customer<select value={statementSelection.customer} onChange={e=>{setStatementSelection(v=>({...v,customer:e.target.value}));setCustomerStatement(null);}}><option value="">Select customer</option>{customers.map(c=><option key={c.id} value={c.id}>{c.customer_code} — {c.display_name||c.name}</option>)}</select></label>
+          <button className="primary" disabled={!statementSelection.customer||statementLoading} onClick={()=>loadStatement("customer")}>{statementLoading?"Loading…":"View customer statement"}</button>
+        </div>
+        {customerStatement&&<><p className="muted">{customerStatement.account.name} · Opening balance: Not configured · Brought forward is calculated from recorded earlier transactions.</p>
+          <div className="grid-cards"><div className="metric-card"><span>Brought forward</span><strong>{money(customerStatement.brought_forward_balance)}</strong></div><div className="metric-card"><span>Period debits</span><strong>{money(customerStatement.period_debits)}</strong></div><div className="metric-card"><span>Period credits</span><strong>{money(customerStatement.period_credits)}</strong></div><div className="metric-card"><span>Closing balance</span><strong>{money(customerStatement.closing_balance)}</strong></div></div>
+          <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Reference</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody>{customerStatement.transactions.map((t,i)=><tr key={t.transaction_type+"-"+t.reference+"-"+i}><td>{t.date}</td><td>{t.division_name}</td><td>{t.transaction_type}</td><td>{t.reference}</td><td>{t.description}</td><td>{money(t.debit)}</td><td>{money(t.credit)}</td><td>{money(t.balance)}</td></tr>)}</tbody></table>{!customerStatement.transactions.length&&<div className="empty">No customer transactions in this date range.</div>}</div>
+        </>}
+      </div>
+      <div className="panel table-panel">
+        <div className="panel-head"><div><h3>Supplier account statement</h3><p className="muted">Supplier invoices are debits; recorded supplier payments are credits.</p></div></div>
+        <div className="form-grid">
+          <label>Supplier<select value={statementSelection.supplier} onChange={e=>{setStatementSelection(v=>({...v,supplier:e.target.value}));setSupplierStatement(null);}}><option value="">Select supplier</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.supplier_code} — {s.name}</option>)}</select></label>
+          <button className="primary" disabled={!statementSelection.supplier||statementLoading} onClick={()=>loadStatement("supplier")}>{statementLoading?"Loading…":"View supplier statement"}</button>
+        </div>
+        {supplierStatement&&<><p className="muted">{supplierStatement.account.name} · Opening balance: Not configured · Brought forward is calculated from recorded earlier transactions.</p>
+          <div className="grid-cards"><div className="metric-card"><span>Brought forward</span><strong>{money(supplierStatement.brought_forward_balance)}</strong></div><div className="metric-card"><span>Period debits</span><strong>{money(supplierStatement.period_debits)}</strong></div><div className="metric-card"><span>Period credits</span><strong>{money(supplierStatement.period_credits)}</strong></div><div className="metric-card"><span>Closing balance</span><strong>{money(supplierStatement.closing_balance)}</strong></div></div>
+          <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Type</th><th>Reference</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody>{supplierStatement.transactions.map((t,i)=><tr key={t.transaction_type+"-"+t.reference+"-"+i}><td>{t.date}</td><td>{t.division_name}</td><td>{t.transaction_type}</td><td>{t.reference}</td><td>{t.description}</td><td>{money(t.debit)}</td><td>{money(t.credit)}</td><td>{money(t.balance)}</td></tr>)}</tbody></table>{!supplierStatement.transactions.length&&<div className="empty">No supplier transactions in this date range.</div>}</div>
+        </>}
       </div>
       <div className="panel table-panel"><div className="panel-head"><div><h3>Expense register</h3><p className="muted">Immutable division-scoped expense history.</p></div></div>
         <div className="table-scroll"><table><thead><tr><th>Date</th><th>Division</th><th>Category</th><th>Description</th><th>Supplier</th><th>Payment method</th><th>Amount</th><th>Approval</th></tr></thead><tbody>{expenses.map(item=><tr key={item.id}><td>{item.expense_date}</td><td>{item.division_name}</td><td>{item.category}</td><td>{item.description}</td><td>{item.supplier_name||"—"}</td><td>{item.payment_method}</td><td>{money(item.amount)}</td><td>{item.approval_status==="pending"?(can("finance.expense.approve")?<button className="secondary" onClick={()=>{setApprovalTarget(item.id);setApprovalReason("");}}>Review</button>:<span className="status status-pending">Pending Founder</span>):<span className="status">{item.approval_status}</span>}</td></tr>)}</tbody></table>{!expenses.length&&<div className="empty">No expenses recorded.</div>}</div>
