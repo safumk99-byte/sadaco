@@ -447,3 +447,39 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual(Decimal(response.data["daily_summary"][0]["expenses"]), Decimal("300.00"))
         self.assertEqual(len(response.data["monthly_summary"]), 1)
         self.assertEqual(response.data["monthly_summary"][0]["period"], "2026-12")
+
+
+    def test_statement_reconciliation_matches_ledger_and_completes_only_at_zero_variance(self):
+        account = FinanceAccount.objects.create(
+            division=self.division, account_type="bank", account_name="Main Bank",
+            opening_balance=Decimal("500.00"), opening_date="2026-12-01",
+            created_by=self.staff,
+        )
+        expense = self.make_expense(
+            expense_date="2026-12-06", amount=Decimal("100.00"),
+            payment_method=ExpenseRecord.PaymentMethod.BANK,
+        )
+        created = self.client.post("/api/finance/reconciliations/", {
+            "account": str(account.pk), "period_start": "2026-12-06",
+            "period_end": "2026-12-06", "statement_opening_balance": "500.00",
+            "statement_closing_balance": "400.00",
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        reconciliation_id = created.data["id"]
+        line = self.client.post(f"/api/finance/reconciliations/{reconciliation_id}/lines/", {
+            "transaction_date": "2026-12-06", "description": "Workshop bill",
+            "direction": "debit", "amount": "100.00", "reference": "BANK-100",
+        }, format="json")
+        self.assertEqual(line.status_code, 201, line.data)
+        matched = self.client.post(
+            f"/api/finance/reconciliations/{reconciliation_id}/lines/{line.data['id']}/match/",
+            {"source_type": "expense", "source_id": str(expense.pk)}, format="json",
+        )
+        self.assertEqual(matched.status_code, 200, matched.data)
+        completed = self.client.post(
+            f"/api/finance/reconciliations/{reconciliation_id}/complete/", {}, format="json",
+        )
+        self.assertEqual(completed.status_code, 200, completed.data)
+        self.assertEqual(completed.data["status"], "reconciled")
+        self.assertEqual(Decimal(completed.data["book_closing_balance"]), Decimal("400.00"))
+        self.assertEqual(Decimal(completed.data["variance"]), Decimal("0.00"))
