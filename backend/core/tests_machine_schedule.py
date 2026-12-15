@@ -99,6 +99,59 @@ class MachineScheduleWorkflowTests(TestCase):
             AuditEvent.objects.filter(entity_type="MachineSchedule", entity_id=schedule.pk).count(), 3,
         )
 
+    def test_hold_resume_and_cancel_follow_allowed_state_transitions(self):
+        schedule = self.create_schedule()
+
+        with self.assertRaises(ValidationError):
+            transition_machine_schedule(
+                schedule_id=schedule.pk, action="resume", actor=self.manager,
+            )
+
+        started = transition_machine_schedule(
+            schedule_id=schedule.pk, action="start", actor=self.manager,
+        )
+        self.assertEqual(started.status, MachineSchedule.Status.IN_PROGRESS)
+
+        held = transition_machine_schedule(
+            schedule_id=schedule.pk, action="hold", actor=self.manager,
+        )
+        self.assertEqual(held.status, MachineSchedule.Status.ON_HOLD)
+
+        with self.assertRaises(ValidationError):
+            transition_machine_schedule(
+                schedule_id=schedule.pk, action="hold", actor=self.manager,
+            )
+
+        resumed = transition_machine_schedule(
+            schedule_id=schedule.pk, action="resume", actor=self.manager,
+        )
+        self.assertEqual(resumed.status, MachineSchedule.Status.IN_PROGRESS)
+
+        completed = transition_machine_schedule(
+            schedule_id=schedule.pk, action="complete", actor=self.manager,
+        )
+        self.assertEqual(completed.status, MachineSchedule.Status.COMPLETED)
+
+        with self.assertRaises(ValidationError):
+            transition_machine_schedule(
+                schedule_id=schedule.pk, action="cancel", actor=self.manager,
+            )
+
+        cancellable = self.create_schedule(
+            scheduled_start=self.end + timedelta(hours=1),
+            scheduled_end=self.end + timedelta(hours=3),
+        )
+        cancelled = transition_machine_schedule(
+            schedule_id=cancellable.pk, action="cancel", actor=self.manager,
+        )
+        self.assertEqual(cancelled.status, MachineSchedule.Status.CANCELLED)
+        self.assertEqual(
+            AuditEvent.objects.filter(
+                entity_type="MachineSchedule", entity_id=schedule.pk,
+            ).count(),
+            5,
+        )
+
     def test_overlapping_machine_schedule_is_rejected(self):
         self.create_schedule()
         with self.assertRaises(ValidationError):
