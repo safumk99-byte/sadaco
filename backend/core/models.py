@@ -1447,7 +1447,9 @@ from .site_visit_models import SiteVisit  # noqa: E402,F401
 
 
 # Phase 2 cashbook and operating expense records.
-from .finance_models import ExpenseRecord, ExpenseApproval, FinanceAccount  # noqa: E402,F401
+from .finance_models import (  # noqa: E402,F401
+    ExpenseRecord, ExpenseApproval, FinanceAccount, FinanceStatementReconciliation, FinanceStatementLine,
+)
 
 
 # Phase 2 job-costing rate history.
