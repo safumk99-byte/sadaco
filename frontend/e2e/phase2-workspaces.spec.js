@@ -86,7 +86,7 @@ async function signIn(page, context) {
       deliveries = [created];
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
     }
-    const deliveryTransitionMatch = path.match(/^\\/api\\/production\\/deliveries\\/([^/]+)\\/transition\\/$/);
+    const deliveryTransitionMatch = path.match(/^\/api\/production\/deliveries\/([^/]+)\/transition\/$/);
     if (deliveryTransitionMatch && request.method() === "POST") {
       const payload = request.postDataJSON();
       deliveries = deliveries.map(item => item.id === deliveryTransitionMatch[1] ? { ...item, status: payload.status, scheduled_at: payload.scheduled_at || item.scheduled_at, assigned_staff_name: payload.assigned_staff ? "Production Staff" : item.assigned_staff_name, events: [...item.events, { id: `event-${item.events.length + 1}`, occurred_at: new Date().toISOString(), actor_name: "Phase 2 Manager", to_status: payload.status, notes: payload.notes || payload.customer_confirmation || "" }] } : item);
