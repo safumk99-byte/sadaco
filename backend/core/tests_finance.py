@@ -9,8 +9,10 @@ from rest_framework.test import APIClient
 
 from .finance_models import ExpenseRecord, FinanceAccount
 from .finance_services import record_expense
-from .inventory_models import InventoryMaterial
-from .purchasing_models import Supplier
+from .inventory_models import InventoryMaterial, StockMovement
+from .inventory_services import stock_balance
+from .purchasing_models import Supplier, GoodsReceiptNote
+from .purchasing_services import create_goods_receipt, post_goods_receipt
 from .purchasing_services import (
     create_purchase_request, submit_purchase_request, decide_purchase_request,
     convert_purchase_request_to_order, create_supplier_invoice, record_supplier_payment,
@@ -29,7 +31,8 @@ class FinanceCashbookTests(TestCase):
         StaffRole.objects.create(staff=self.staff,role=role,division=self.division)
         for code in ("finance.expense.record","finance.cashbook.view", "purchasing.request.create",
             "purchasing.request.submit", "purchasing.request.approve", "purchasing.order.create",
-            "purchasing.invoice.create", "purchasing.payment.record"):
+            "purchasing.invoice.create", "purchasing.payment.record",
+            "purchasing.receipt.create", "purchasing.receipt.post", "inventory.stock.post"):
             permission,_=Permission.objects.get_or_create(code=code,defaults={"description":code})
             RolePermission.objects.get_or_create(role=role,permission=permission)
         self.client=APIClient()
@@ -205,6 +208,57 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual(entry["entry_type"], "supplier_payment")
         self.assertEqual(entry["reference"], "CASH-PAY-001")
         self.assertIn("Finance Integration Supplier", entry["description"])
+
+    def test_purchase_grn_posts_only_accepted_quantity_once_to_stock_ledger(self):
+        supplier = Supplier.objects.create(
+            division=self.division, supplier_code="SUP-GRN-001", name="GRN Supplier",
+        )
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="GRN-ACR-001", name="Acrylic Sheet",
+            category="Acrylic", unit="sheet",
+        )
+        request = create_purchase_request(
+            division_id=self.division.pk, supplier_id=supplier.pk,
+            request_number="PR-GRN-001", required_by=None, notes="GRN stock integration",
+            lines=[{"material_id": material.pk, "quantity": "5", "estimated_unit_rate": "100"}],
+            actor=self.staff,
+        )
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
+        request_line = request.lines.get()
+        order = convert_purchase_request_to_order(
+            request_id=request.pk, purchase_order_number="PO-GRN-001",
+            order_date=timezone.localdate(), expected_date=None,
+            rates=[{"request_line_id": str(request_line.pk), "unit_rate": "110"}],
+            notes="", actor=self.staff,
+        )
+        po_line = order.lines.get()
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-GRN-001",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="550",
+            variance_reason="", reference="GRN-INV-001", notes="", actor=self.staff,
+        )
+        receipt = create_goods_receipt(
+            purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+            grn_number="GRN-001", received_date=timezone.localdate(),
+            lines=[{
+                "purchase_order_line_id": str(po_line.pk),
+                "received_quantity": "5", "accepted_quantity": "4",
+                "rejected_quantity": "1", "discrepancy_reason": "One sheet damaged",
+            }],
+            notes="Partial accepted quantity", actor=self.staff,
+        )
+        posted = post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
+        self.assertEqual(posted.status, GoodsReceiptNote.Status.POSTED)
+        self.assertEqual(stock_balance(material), Decimal("4"))
+        movement = StockMovement.objects.get(goods_receipt_note=receipt)
+        self.assertEqual(movement.movement_type, StockMovement.MovementType.PURCHASE_RECEIPT)
+        self.assertEqual(movement.quantity, Decimal("4"))
+        self.assertEqual(movement.unit_rate, Decimal("110"))
+        self.assertEqual(order.status, "partially_received")
+        with self.assertRaises(ValidationError):
+            post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
+        self.assertEqual(StockMovement.objects.filter(goods_receipt_note=receipt).count(), 1)
 
     def test_cashbook_calculates_cash_balance_from_opening_balance_and_expenses(self):
         FinanceAccount.objects.create(
