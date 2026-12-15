@@ -43,7 +43,10 @@ export default function DeliveryWorkspace({ options, onError }) {
         data.scheduled_at=schedules[item.id]?.scheduled_at;
         data.assigned_staff=schedules[item.id]?.assigned_staff;
       }
-      if(status==="delivered"||status==="installation_completed")data.customer_confirmation=confirmations[item.id]||"";
+      if(status==="delivered"||status==="installation_completed") {
+        data.customer_confirmation=confirmations[item.id]||"";
+        if(!evidenceFiles[item.id]) throw new Error("Upload delivery or installation photo/evidence before completing this handover.");
+      }
       if(evidenceFiles[item.id]){
         const job=jobs.find(record=>record.id===item.job_card);
         const packingStage=job?.stages?.find(stage=>stage.stage_code==="packing-installation");
@@ -89,16 +92,16 @@ export default function DeliveryWorkspace({ options, onError }) {
             <button className="secondary" disabled={saving||!schedules[item.id]?.scheduled_at||!schedules[item.id]?.assigned_staff} onClick={()=>transition(item,"scheduled")}>Schedule</button>
           </>}
           {item.status==="scheduled"&&<button className="primary" disabled={saving} onClick={()=>transition(item,"out_for_delivery")}>Dispatch</button>}
-          {(item.status==="out_for_delivery"||item.status==="installation_pending")&&<input aria-label="Delivery or installation evidence" type="file" accept="image/*,.pdf" onChange={e=>setEvidenceFiles(v=>({...v,[item.id]:e.target.files?.[0]||null}))}/>}
+          {(item.status==="out_for_delivery"||item.status==="delivered"||item.status==="installation_pending")&&<label>Handover photo / evidence (required to complete)<input aria-label="Delivery or installation evidence" type="file" accept="image/*,.pdf" onChange={e=>setEvidenceFiles(v=>({...v,[item.id]:e.target.files?.[0]||null}))}/></label>}
           {item.status==="out_for_delivery"&&<>
             <input aria-label="Customer delivery confirmation" placeholder="Customer confirmation" value={confirmations[item.id]||""} onChange={e=>setConfirmations(v=>({...v,[item.id]:e.target.value}))}/>
-            <button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()} onClick={()=>transition(item,"delivered")}>Mark delivered</button>
+            <button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()||!evidenceFiles[item.id]} onClick={()=>transition(item,"delivered")}>Mark delivered</button>
           </>}
           {item.status==="delivered"&&item.installation_required&&<button className="secondary" disabled={saving} onClick={()=>transition(item,"installation_pending")}>Installation pending</button>}
-          {item.status==="delivered"&&!item.installation_required&&<button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()} onClick={()=>transition(item,"installation_completed")}>Complete handover</button>}
+          {item.status==="delivered"&&!item.installation_required&&<button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()||!evidenceFiles[item.id]} onClick={()=>transition(item,"installation_completed")}>Complete handover</button>}
           {item.status==="installation_pending"&&<>
             <input aria-label="Installation confirmation" placeholder="Customer installation confirmation" value={confirmations[item.id]||""} onChange={e=>setConfirmations(v=>({...v,[item.id]:e.target.value}))}/>
-            <button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()} onClick={()=>transition(item,"installation_completed")}>Complete installation</button>
+            <button className="primary" disabled={saving||!(confirmations[item.id]||"").trim()||!evidenceFiles[item.id]} onClick={()=>transition(item,"installation_completed")}>Complete installation</button>
           </>}
         </div>
       </div>)}
