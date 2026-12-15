@@ -260,7 +260,7 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual(movement.quantity, Decimal("4"))
         self.assertEqual(movement.unit_rate, Decimal("110"))
         order.refresh_from_db()
-        self.assertEqual(order.status, "received")
+        self.assertEqual(order.status, "partially_received")
         with self.assertRaises(ValidationError):
             post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
         self.assertEqual(StockMovement.objects.filter(goods_receipt_note=receipt).count(), 1)
