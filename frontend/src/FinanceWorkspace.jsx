@@ -10,7 +10,6 @@ export default function FinanceWorkspace({options,can,onError}){
   const [report,setReport]=useState(null);
   const [expenses,setExpenses]=useState([]);
   const [suppliers,setSuppliers]=useState([]);
-  const [customers,setCustomers]=useState([]);
   const [statementOptions,setStatementOptions]=useState({customers:[],suppliers:[]});
   const [customerStatement,setCustomerStatement]=useState(null);
   const [supplierStatement,setSupplierStatement]=useState(null);
@@ -32,14 +31,14 @@ export default function FinanceWorkspace({options,can,onError}){
   const load=useCallback(async()=>{
     setLoading(true);
     try{
-      const [book,reportData,expenseData,supplierData,orderData,customerData,accountData,statementOptionData]=await Promise.all([
+      const [book,reportData,expenseData,supplierData,orderData,accountData,statementOptionData]=await Promise.all([
         api.get("/finance/cashbook/"+(query?"?"+query:"")),
         api.get("/finance/reports/"+(query?"?"+query:"")),
         api.get("/finance/expenses/"+(query?"?"+query:"")),
-        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[]),api.get("/customers/").catch(()=>[]),
+        api.get("/purchasing/suppliers/").catch(()=>[]),api.get("/sales-orders/").catch(()=>[]),
         api.get("/finance/accounts/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>[]),api.get("/finance/account-statement-options/"+(filters.division?"?division="+encodeURIComponent(filters.division):"")).catch(()=>({customers:[],suppliers:[]}))
       ]);
-      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setCustomers(rows(customerData));setAccounts(rows(accountData));setStatementOptions(statementOptionData||{customers:[],suppliers:[]});
+      setCashbook(book);setReport(reportData);setExpenses(rows(expenseData));setSuppliers(rows(supplierData));setOrders(rows(orderData));setAccounts(rows(accountData));setStatementOptions(statementOptionData||{customers:[],suppliers:[]});
     }catch(error){onError(error.message);}
     finally{setLoading(false);}
   },[query,onError]);
