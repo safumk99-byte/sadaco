@@ -145,3 +145,72 @@ class MachineSchedule(UUIDModel, TimeStampedModel):
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
+
+
+class MachineMaintenanceRecord(UUIDModel, TimeStampedModel):
+    class MaintenanceType(models.TextChoices):
+        PREVENTIVE = "preventive", "Preventive"
+        CORRECTIVE = "corrective", "Corrective"
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    machine = models.ForeignKey(MachineAsset, on_delete=models.PROTECT, related_name="maintenance_records")
+    maintenance_type = models.CharField(max_length=16, choices=MaintenanceType.choices)
+    description = models.TextField()
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.SCHEDULED)
+    scheduled_at = models.DateTimeField()
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    performed_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, null=True, blank=True, related_name="machine_maintenance_performed")
+    created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="machine_maintenance_created")
+    cost = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    downtime_minutes = models.PositiveIntegerField(default=0)
+    notes = models.TextField(blank=True)
+    evidence = models.ForeignKey(StoredFile, on_delete=models.PROTECT, null=True, blank=True, related_name="machine_maintenance_evidence")
+
+    class Meta:
+        ordering = ["-scheduled_at"]
+        indexes = [
+            models.Index(fields=["machine", "status", "scheduled_at"], name="ix_machine_maint_asset"),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=Q(cost__gte=0), name="ck_machine_maint_cost_nonnegative"),
+        ]
+
+    def clean(self):
+        errors = {}
+        if not self.description.strip():
+            errors["description"] = "Maintenance description is required."
+        if self.cost is None or self.cost < 0:
+            errors["cost"] = "Maintenance cost cannot be negative."
+        if self.machine_id and self.performed_by_id and not staff_has_division_access(self.performed_by_id, self.machine.division_id):
+            errors["performed_by"] = "Maintenance performer must have access to the machine division."
+        if self.machine_id and self.created_by_id and not staff_has_division_access(self.created_by_id, self.machine.division_id):
+            errors["created_by"] = "Maintenance author must have access to the machine division."
+        if self.evidence_id and self.machine_id and not staff_has_division_access(self.evidence.uploaded_by_id, self.machine.division_id):
+            errors["evidence"] = "Evidence must be uploaded by staff with access to the machine division."
+        if self.status == self.Status.IN_PROGRESS and self.started_at is None:
+            errors["started_at"] = "Started time is required for in-progress maintenance."
+        if self.status == self.Status.COMPLETED and (self.started_at is None or self.completed_at is None):
+            errors["completed_at"] = "Completed maintenance requires start and completion timestamps."
+        if self.started_at and self.completed_at and self.completed_at <= self.started_at:
+            errors["completed_at"] = "Completion must be later than maintenance start."
+        if self.status != self.Status.COMPLETED and (self.cost != 0 or self.downtime_minutes or self.performed_by_id or self.evidence_id):
+            errors["status"] = "Final cost, downtime, performer and evidence can only be recorded on completion."
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            previous = type(self).objects.filter(pk=self.pk).values("status").first()
+            if previous and previous["status"] == self.Status.COMPLETED:
+                raise ValidationError("Completed maintenance history is immutable.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Maintenance history cannot be deleted.")
