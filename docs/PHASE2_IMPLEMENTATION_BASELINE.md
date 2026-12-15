@@ -51,3 +51,33 @@ Statuses: Ready, Scheduled, Out for Delivery, Delivered, Installation Pending, I
 ## Phase 2 initial work order
 
 Start with P2.1 Inventory because purchasing, job material issues, CNC consumption, offcuts, job costing and stock valuation depend on a reliable material master and stock ledger. Do not implement costing formulas by assumption; use only the supplied formula/rate appendix and leave unsupplied values configurable.
+
+## Finance acceptance audit — current branch review
+
+This section records implementation evidence against the final requirements; it is not a completion sign-off.
+
+### Verified in code
+
+- Operating expenses record division, date, category, description, amount, Cash/Bank/UPI/Other method, reference, optional supplier/order links and actor. Expense entries are append-only and audited.
+- Founder approval is required when a Manager expense exceeds the configured division limit or no limit is configured. Approval/rejection decisions require a reason and are retained.
+- Supplier invoices and supplier payments are linked to purchase orders/invoices. Customer receipts are linked to sales orders.
+- Cashbook reporting exposes customer receipts, supplier payments, approved operating expenses, receivables, payables and payment-method totals.
+- Cash/Bank/UPI opening balances are Founder-configured; account balances are derived from opening balance and recorded movements. Missing opening balances are shown as unconfigured, not assumed to be zero.
+- Daily and monthly sales/receipt/expense/supplier-payment summaries and division-level sales, receivables, expenses and supplier payments are implemented.
+- Statement reconciliation models, API actions and automated tests cover statement lines, matching, duplicate-match prevention, unmatched transactions and zero-variance completion.
+- Gross profit is withheld unless all in-period orders have linked job cards and all job costs are complete. Job-cost completeness checks material rates, labour rates, open timers, physical material reconciliation and current cost closure.
+
+### Remaining finance acceptance gaps
+
+- **Net profit is not calculated.** The report deliberately returns net_profit as null; operating-expense allocation and the treatment of costs already included in job costing need a verified, non-duplicating rule.
+- **Department profitability is not implemented.** Current reporting is division-level. Job cards have departments, but sales orders do not carry a department allocation; multi-department order revenue cannot be assigned without an approved allocation rule.
+- **Profit and loss acceptance remains partial.** Sales, gross-profit status, expenses, receivables and payables are exposed, but a complete P&L including a verified net-profit figure is not yet available.
+- The cashbook is an operational cash-movement report, not a complete double-entry general ledger. This is an implementation boundary; the final requirements must be checked before treating a general ledger as an additional acceptance requirement.
+
+### Decisions that must not be guessed
+
+1. How order revenue is allocated when one order has job cards in multiple departments.
+2. Which expense categories/entries are operating overhead versus direct job costs, and how to prevent duplicate inclusion.
+3. Which tax/revenue basis is to be used for P&L reporting where order totals include tax.
+
+Until those rules are confirmed against the source specification or by the Founder, the application must display profit as pending rather than fabricate a value.
