@@ -553,7 +553,7 @@ test("Finance workspace displays customer and supplier account statements", asyn
   await customerPanel.getByLabel("Customer").selectOption("customer-e2e-1");
   await customerPanel.getByRole("button", { name: "View customer statement" }).click();
   await expect(customerPanel.getByText("E2E Customer · Opening balance: Not configured", { exact: false })).toBeVisible();
-  await expect(customerPanel.getByText("SO-E2E-001")).toBeVisible();
+  await expect(customerPanel.getByText("SO-E2E-001", { exact: true }).first()).toBeVisible();
   await expect(customerPanel.getByText("₹1,200.00", { exact: true }).first()).toBeVisible();
 
   const supplierPanel = page.locator(".panel").filter({ has: page.getByRole("heading", { name: "Supplier account statement" }) });
