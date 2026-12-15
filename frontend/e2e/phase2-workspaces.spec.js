@@ -92,13 +92,13 @@ async function signIn(page, context) {
       purchaseRequests = [created];
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
     }
-    const requestActionMatch = path.match(/^\\/api\\/purchasing\\/requests\\/([^/]+)\\/(submit|approve)\\/$/);
+    const requestActionMatch = path.match(/^\/api\/purchasing\/requests\/([^/]+)\/(submit|approve)\/$/);
     if (requestActionMatch && request.method() === "POST") {
       const [, requestId, action] = requestActionMatch;
       purchaseRequests = purchaseRequests.map(item => item.id === requestId ? { ...item, status: action === "submit" ? "pending_approval" : "approved" } : item);
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(purchaseRequests[0]) });
     }
-    const convertMatch = path.match(/^\\/api\\/purchasing\\/requests\\/([^/]+)\\/convert-to-order\\/$/);
+    const convertMatch = path.match(/^\/api\/purchasing\/requests\/([^/]+)\/convert-to-order\/$/);
     if (convertMatch && request.method() === "POST") {
       postedOrder = request.postDataJSON();
       const created = { id: "po-e2e-1", purchase_order_number: postedOrder.purchase_order_number, supplier_name: "E2E Board Supplier", order_date: postedOrder.order_date, expected_date: postedOrder.expected_date, total_amount: 21250, status: "issued", lines: [{ id: "po-line-e2e-1", material_code: "E2E-PANEL", quantity: "25" }] };
