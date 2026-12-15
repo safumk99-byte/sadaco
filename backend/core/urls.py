@@ -13,6 +13,7 @@ from .inventory_views import InventoryMaterialViewSet, MaterialRateViewSet, Offc
 from .purchasing_views import SupplierViewSet, PurchaseRequestViewSet, PurchaseOrderViewSet, SupplierInvoiceViewSet, GoodsReceiptViewSet, SupplierPaymentViewSet
 from .machine_views import MachineRateViewSet, MachineOperationViewSet
 from .machine_schedule_views import MachineAssetViewSet, MachineScheduleViewSet
+from .machine_maintenance_views import MachineMaintenanceView, MachineMaintenanceTransitionView, MachineKPIView
 from .qc_views import QCInspectionViewSet
 from .delivery_views import DeliveryJobViewSet
 from .site_visit_views import SiteVisitViewSet
@@ -64,6 +65,9 @@ urlpatterns = [
     path("auth/logout/", session_logout, name="auth-logout"),
     path("auth/me/", session_me, name="auth-me"),
     path("founder-dashboard/", FounderDashboardView.as_view(), name="founder-dashboard"),
+    path("production/machine-maintenance/", MachineMaintenanceView.as_view(), name="machine-maintenance"),
+    path("production/machine-maintenance/<uuid:record_id>/transition/", MachineMaintenanceTransitionView.as_view(), name="machine-maintenance-transition"),
+    path("production/machine-kpis/", MachineKPIView.as_view(), name="machine-kpis"),
     path("finance/cashbook/", CashbookView.as_view(), name="finance-cashbook"),
     path("finance/accounts/", FinanceAccountView.as_view(), name="finance-accounts"),
     path("finance/reconciliations/", FinanceReconciliationView.as_view(), name="finance-reconciliations"),
