@@ -2,7 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 
-from .models import JobCard, ProductionStage, Permission, Role, RolePermission
+from .models import JobCard, ProductionStage, Permission, Role, RolePermission, StoredFile
 from .qc_models import QCInspection
 from .qc_services import record_qc_inspection
 from .tests_production_api import ProductionAPITests
@@ -14,6 +14,7 @@ class QCInspectionTests(TestCase):
         response = ProductionAPITests.create_job_card(self, "QC-TEST-JOB")
         self.assertEqual(response.status_code, 201, response.data)
         self.job = JobCard.objects.get(pk=response.data["id"])
+        self.evidence = StoredFile.objects.create(storage_key="qc-test/evidence.jpg", original_name="evidence.jpg", mime_type="image/jpeg", byte_size=128, checksum_sha256="a".ljust(64, "0"), uploaded_by=self.manager)
         role = Role.objects.get(code="manager")
         permission, _ = Permission.objects.get_or_create(
             code="production.qc.inspect",
@@ -29,7 +30,7 @@ class QCInspectionTests(TestCase):
     def test_passed_inspection_completes_qc_stage(self):
         inspection = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-            actor=self.manager, remarks="All checklist items passed.",
+            actor=self.manager, evidence_file_id=self.evidence.pk, remarks="All checklist items passed.",
         )
         self.assertEqual(inspection.status, QCInspection.Status.PASSED)
         stage = self.job.stages.get(stage_code="final-assembly-qc")
