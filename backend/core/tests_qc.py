@@ -38,6 +38,14 @@ class QCInspectionTests(TestCase):
         self.assertEqual(stage.status, ProductionStage.Status.COMPLETED)
         self.assertEqual(inspection.inspection_number, 1)
 
+    def test_inspection_requires_uploaded_evidence(self):
+        with self.assertRaises(ValidationError):
+            record_qc_inspection(
+                job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+                actor=self.manager,
+            )
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
+
     def test_failed_item_creates_rework_assignment_and_reinspection_history(self):
         self.results["polishing"] = {"result": "failed", "reason": ""}
         stage = self.job.stages.get(stage_code="polishing-painting")
@@ -48,7 +56,7 @@ class QCInspectionTests(TestCase):
                 "severity": "major", "description": "Visible uneven finish",
                 "rework_stage": str(stage.pk), "assigned_to": str(self.manager.pk),
             }],
-            actor=self.manager, remarks="Return to polishing.",
+            actor=self.manager, evidence_file_id=self.evidence.pk, remarks="Return to polishing.",
         )
         self.assertEqual(inspection.status, QCInspection.Status.REWORK_REQUIRED)
         stage.refresh_from_db()
@@ -62,14 +70,14 @@ class QCInspectionTests(TestCase):
         with self.assertRaises(ValidationError):
             record_qc_inspection(
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-                actor=self.manager, reinspection_of_id=inspection.pk,
+                actor=self.manager, evidence_file_id=self.evidence.pk, reinspection_of_id=inspection.pk,
                 remarks="Cannot re-inspect before production rework is complete.",
             )
         stage.status = ProductionStage.Status.COMPLETED
         stage.save()
         passed = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-            actor=self.manager, reinspection_of_id=inspection.pk,
+            actor=self.manager, evidence_file_id=self.evidence.pk, reinspection_of_id=inspection.pk,
             remarks="Rework verified and passed.",
         )
         self.assertEqual(passed.status, QCInspection.Status.PASSED)
@@ -86,26 +94,26 @@ class QCInspectionTests(TestCase):
                 "severity": "major", "description": "Dimension outside approved tolerance",
                 "rework_stage": str(stage.pk),
             }],
-            actor=self.manager,
+            actor=self.manager, evidence_file_id=self.evidence.pk,
         )
         stage.status = ProductionStage.Status.COMPLETED
         stage.save()
         with self.assertRaises(ValidationError):
             record_qc_inspection(
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-                actor=self.manager,
+                actor=self.manager, evidence_file_id=self.evidence.pk,
             )
         self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 1)
 
     def test_passed_job_cannot_receive_an_unlinked_duplicate_inspection(self):
         first = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-            actor=self.manager,
+            actor=self.manager, evidence_file_id=self.evidence.pk,
         )
         with self.assertRaises(ValidationError):
             record_qc_inspection(
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-                actor=self.manager,
+                actor=self.manager, evidence_file_id=self.evidence.pk,
             )
         self.assertEqual(first.status, QCInspection.Status.PASSED)
         self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 1)
@@ -120,7 +128,7 @@ class QCInspectionTests(TestCase):
                     "severity": "minor", "description": "Unreported checklist failure",
                     "rework_stage": str(stage.pk),
                 }],
-                actor=self.manager,
+                actor=self.manager, evidence_file_id=self.evidence.pk,
             )
         self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
 
@@ -129,7 +137,7 @@ class QCInspectionTests(TestCase):
         with self.assertRaises(ValidationError):
             record_qc_inspection(
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-                actor=self.manager,
+                actor=self.manager, evidence_file_id=self.evidence.pk,
             )
         self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
 
@@ -143,7 +151,7 @@ class QCInspectionTests(TestCase):
                 "severity": "major", "description": "Uneven finish",
                 "rework_stage": str(stage.pk),
             }],
-            actor=self.manager,
+            actor=self.manager, evidence_file_id=self.evidence.pk,
         )
         stage.status = ProductionStage.Status.COMPLETED
         stage.save()
@@ -154,12 +162,12 @@ class QCInspectionTests(TestCase):
                 "severity": "minor", "description": "Still uneven",
                 "rework_stage": str(stage.pk),
             }],
-            actor=self.manager, reinspection_of_id=first.pk,
+            actor=self.manager, evidence_file_id=self.evidence.pk, reinspection_of_id=first.pk,
         )
         with self.assertRaises(ValidationError):
             record_qc_inspection(
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-                actor=self.manager, reinspection_of_id=first.pk,
+                actor=self.manager, evidence_file_id=self.evidence.pk, reinspection_of_id=first.pk,
             )
         self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 2)
 
@@ -168,7 +176,7 @@ class QCInspectionTests(TestCase):
         with self.assertRaises(ValidationError):
             record_qc_inspection(
                 job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-                actor=self.manager,
+                actor=self.manager, evidence_file_id=self.evidence.pk,
             )
 
     def test_defect_must_target_stage_in_same_job(self):
@@ -183,13 +191,13 @@ class QCInspectionTests(TestCase):
                     "severity": "critical", "description": "Cracked edge",
                     "rework_stage": str(other_stage.pk),
                 }],
-                actor=self.manager,
+                actor=self.manager, evidence_file_id=self.evidence.pk,
             )
 
     def test_inspection_history_is_immutable_through_model_and_database(self):
         inspection = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-            actor=self.manager,
+            actor=self.manager, evidence_file_id=self.evidence.pk,
         )
         with self.assertRaises(ValidationError):
             QCInspection.objects.filter(pk=inspection.pk).update(remarks="rewritten")
@@ -218,7 +226,7 @@ class QCInspectionTests(TestCase):
         self.assertEqual(response.status_code, 400, response.data)
         record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results, defects=[],
-            actor=self.manager, remarks="All QC checks passed.",
+            actor=self.manager, evidence_file_id=self.evidence.pk, remarks="All QC checks passed.",
         )
         response = self.client.post(
             f"/api/production-stages/{packing.pk}/progress/",
