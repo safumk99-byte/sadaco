@@ -221,6 +221,36 @@ async function signIn(page, context) {
         id: "expense-e2e-1", ...postedExpense, approval_status: "pending"
       }) });
     }
+
+    if (path === "/api/finance/account-statement-options/") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        customers: [{ id: "customer-e2e-1", customer_code: "CUST-001", display_name: "E2E Customer" }],
+        suppliers: [{ id: "supplier-e2e-1", supplier_code: "SUP-001", name: "E2E Supplier" }]
+      }) });
+    }
+    if (path === "/api/finance/customer-statements/") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        account_type: "customer", account: { id: "customer-e2e-1", code: "CUST-001", name: "E2E Customer" },
+        opening_balance: null, opening_balance_status: "not_configured",
+        brought_forward_balance: "500.00", period_debits: "1000.00", period_credits: "300.00",
+        closing_balance: "1200.00", transaction_count: 2,
+        transactions: [
+          { date: "2026-12-05", transaction_type: "sales_order", reference: "SO-E2E-001", description: "Sales order", division_name: "SADACO Creatives", debit: "1000.00", credit: "0.00", balance: "1500.00" },
+          { date: "2026-12-06", transaction_type: "receipt", reference: "SO-E2E-001", description: "Advance received (Cash)", division_name: "SADACO Creatives", debit: "0.00", credit: "300.00", balance: "1200.00" }
+        ]
+      }) });
+    }
+    if (path === "/api/finance/supplier-statements/") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        account_type: "supplier", account: { id: "supplier-e2e-1", code: "SUP-001", name: "E2E Supplier" },
+        opening_balance: null, opening_balance_status: "not_configured",
+        brought_forward_balance: "800.00", period_debits: "0.00", period_credits: "250.00",
+        closing_balance: "550.00", transaction_count: 1,
+        transactions: [
+          { date: "2026-12-06", transaction_type: "payment", reference: "PAY-E2E-001", description: "Supplier payment", division_name: "SADACO CNC", debit: "0.00", credit: "250.00", balance: "550.00" }
+        ]
+      }) });
+    }
     if (path === "/api/finance/cashbook/") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ entries: [], account_balances: [], totals: {} }) });
     }
@@ -511,4 +541,25 @@ test("QC evidence and delivery-to-installation lifecycle can be completed from t
   await page.getByLabel("Installation confirmation").fill("Installation accepted by E2E Customer");
   await page.getByRole("button", { name: "Complete installation" }).click();
   await expect(page.getByText("installation completed", { exact: true })).toBeVisible();
+});
+
+
+test("Finance workspace displays customer and supplier account statements", async ({ page, context }) => {
+  await signIn(page, context);
+  await page.locator("button.nav-item").filter({ hasText: "Accounts & finance" }).click();
+  await expect(page.locator("h1")).toHaveText("Accounts & finance");
+
+  const customerPanel = page.locator(".panel").filter({ has: page.getByRole("heading", { name: "Customer account statement" }) });
+  await customerPanel.getByLabel("Customer").selectOption("customer-e2e-1");
+  await customerPanel.getByRole("button", { name: "View customer statement" }).click();
+  await expect(customerPanel.getByText("E2E Customer · Opening balance: Not configured", { exact: false })).toBeVisible();
+  await expect(customerPanel.getByText("SO-E2E-001")).toBeVisible();
+  await expect(customerPanel.getByText("₹1,200.00")).toBeVisible();
+
+  const supplierPanel = page.locator(".panel").filter({ has: page.getByRole("heading", { name: "Supplier account statement" }) });
+  await supplierPanel.getByLabel("Supplier").selectOption("supplier-e2e-1");
+  await supplierPanel.getByRole("button", { name: "View supplier statement" }).click();
+  await expect(supplierPanel.getByText("E2E Supplier · Opening balance: Not configured", { exact: false })).toBeVisible();
+  await expect(supplierPanel.getByText("PAY-E2E-001")).toBeVisible();
+  await expect(supplierPanel.getByText("₹550.00")).toBeVisible();
 });
