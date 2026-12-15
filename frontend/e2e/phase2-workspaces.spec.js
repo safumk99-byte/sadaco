@@ -19,6 +19,15 @@ async function signIn(page, context) {
   let postedInvoice = null;
   let postedReceipt = null;
   let postedPayment = null;
+  let postedQC = null;
+  let postedDelivery = null;
+  let deliveries = [];
+  let qcInspections = [];
+  let jobCards = [{ id: "job-e2e-1", job_number: "JOB-E2E-001", division: "division-1", stages: [
+    { id: "stage-qc-e2e-1", stage_code: "final-assembly-qc", stage_name: "Final Assembly / QC", status: "completed" },
+    { id: "stage-pack-e2e-1", stage_code: "packing-installation", stage_name: "Packing / Installation", status: "completed" },
+    { id: "stage-polish-e2e-1", stage_code: "polishing-painting", stage_name: "Polishing / Painting", status: "completed" }
+  ] }];
   await context.addCookies([{
     name: "csrftoken", value: "phase2-e2e-csrf",
     domain: "127.0.0.1", path: "/", sameSite: "Lax"
@@ -51,6 +60,37 @@ async function signIn(page, context) {
           ]
         })
       });
+    }
+    if (path === "/api/job-cards/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(jobCards) });
+    }
+    if (path === "/api/files/upload/" && request.method() === "POST") {
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: "evidence-e2e-1", original_name: "inspection-evidence.jpg" }) });
+    }
+    if (path === "/api/production/qc-inspections/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(qcInspections) });
+    }
+    if (path === "/api/production/qc-inspections/" && request.method() === "POST") {
+      postedQC = request.postDataJSON();
+      const failed = Object.values(postedQC.checklist_results).some(item => item.result === "failed");
+      const created = { id: `qc-e2e-${qcInspections.length + 1}`, job_card: "job-e2e-1", job_number: "JOB-E2E-001", inspection_number: qcInspections.length + 1, status: failed ? "rework_required" : "passed", inspector_name: "Phase 2 Manager", inspected_at: new Date().toISOString(), defects: postedQC.defects || [], reinspection_number: postedQC.reinspection_of ? 1 : null };
+      qcInspections = [...qcInspections, created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    if (path === "/api/production/deliveries/" && request.method() === "GET") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(deliveries) });
+    }
+    if (path === "/api/production/deliveries/" && request.method() === "POST") {
+      postedDelivery = request.postDataJSON();
+      const created = { id: "delivery-e2e-1", ...postedDelivery, job_card: "job-e2e-1", job_number: "JOB-E2E-001", order_number: "SO-E2E-001", division: "division-1", status: "ready", events: [], scheduled_at: null, assigned_staff_name: null };
+      deliveries = [created];
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
+    }
+    const deliveryTransitionMatch = path.match(/^\\/api\\/production\\/deliveries\\/([^/]+)\\/transition\\/$/);
+    if (deliveryTransitionMatch && request.method() === "POST") {
+      const payload = request.postDataJSON();
+      deliveries = deliveries.map(item => item.id === deliveryTransitionMatch[1] ? { ...item, status: payload.status, scheduled_at: payload.scheduled_at || item.scheduled_at, assigned_staff_name: payload.assigned_staff ? "Production Staff" : item.assigned_staff_name, events: [...item.events, { id: `event-${item.events.length + 1}`, occurred_at: new Date().toISOString(), actor_name: "Phase 2 Manager", to_status: payload.status, notes: payload.notes || payload.customer_confirmation || "" }] } : item);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(deliveries[0]) });
     }
     if (path === "/api/crm-form-options/") {
       return route.fulfill({
@@ -192,7 +232,8 @@ async function signIn(page, context) {
   return Object.assign(() => postedExpense, {
     material: () => postedMaterial, movement: () => postedMovement,
     supplier: () => postedSupplier, request: () => postedRequest, order: () => postedOrder,
-    invoice: () => postedInvoice, receipt: () => postedReceipt, payment: () => postedPayment
+    invoice: () => postedInvoice, receipt: () => postedReceipt, payment: () => postedPayment,
+    qc: () => postedQC, delivery: () => postedDelivery
   });
 }
 
@@ -362,4 +403,74 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
     supplier: null,
     sales_order: null
   });
+});
+
+
+test("QC evidence and delivery-to-installation lifecycle can be completed from the UI", async ({ page, context }) => {
+  const getters = await signIn(page, context);
+  await page.locator("button.nav-item").filter({ hasText: "Quality control" }).click();
+  await expect(page.locator("h1")).toHaveText("Quality control");
+  await page.getByLabel("Job card").selectOption("job-e2e-1");
+
+  for (const label of [
+    "Design conformity", "Measurements", "Cutting quality", "Assembly",
+    "Sticking / bonding", "Polishing", "Finishing", "Colour consistency",
+    "Electrical / LED", "Overall appearance", "Packing readiness"
+  ]) {
+    await page.getByLabel(label, { exact: true }).selectOption("passed");
+  }
+  await page.getByLabel("Inspection photo / evidence (required)").setInputFiles({
+    name: "qc-evidence.jpg", mimeType: "image/jpeg", buffer: Buffer.from("e2e-qc-evidence")
+  });
+  await page.getByRole("button", { name: "Save QC inspection" }).click();
+  await expect.poll(() => getters.qc()).not.toBeNull();
+  expect(getters.qc()).toMatchObject({
+    job_card: "job-e2e-1",
+    evidence_file: "evidence-e2e-1",
+    checklist_results: {
+      design: { result: "passed" },
+      polishing: { result: "passed" }
+    }
+  });
+  await expect(page.getByText("passed", { exact: true })).toBeVisible();
+
+  await page.locator("button.nav-item").filter({ hasText: "Delivery & installation" }).click();
+  await expect(page.locator("h1")).toHaveText("Delivery & installation");
+  await page.getByRole("button", { name: /Create delivery/ }).click();
+  await page.getByLabel("Production job").selectOption("job-e2e-1");
+  await page.getByLabel("Contact name").fill("E2E Customer");
+  await page.getByLabel("Contact phone").fill("9000000000");
+  await page.getByLabel("Delivery address").fill("SADACO E2E Test Address");
+  await page.getByLabel("Installation required").check();
+  await page.getByRole("button", { name: "Create delivery record" }).click();
+  await expect.poll(() => getters.delivery()).not.toBeNull();
+  expect(getters.delivery()).toMatchObject({
+    job_card: "job-e2e-1",
+    contact_name: "E2E Customer",
+    contact_phone: "9000000000",
+    installation_required: true
+  });
+
+  await page.getByLabel("Delivery schedule").fill("2026-12-16T10:00");
+  await page.getByLabel("Delivery staff").selectOption("staff-1");
+  await page.getByRole("button", { name: "Schedule" }).click();
+  await expect(page.getByText("scheduled", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Dispatch" }).click();
+  await expect(page.getByText("out for delivery", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Delivery or installation evidence").setInputFiles({
+    name: "delivery-evidence.jpg", mimeType: "image/jpeg", buffer: Buffer.from("e2e-delivery-evidence")
+  });
+  await page.getByLabel("Customer delivery confirmation").fill("Received by E2E Customer");
+  await page.getByRole("button", { name: "Mark delivered" }).click();
+  await expect(page.getByText("delivered", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Installation pending" }).click();
+  await expect(page.getByText("installation pending", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Delivery or installation evidence").setInputFiles({
+    name: "installation-evidence.jpg", mimeType: "image/jpeg", buffer: Buffer.from("e2e-installation-evidence")
+  });
+  await page.getByLabel("Installation confirmation").fill("Installation accepted by E2E Customer");
+  await page.getByRole("button", { name: "Complete installation" }).click();
+  await expect(page.getByText("installation completed", { exact: true })).toBeVisible();
 });
