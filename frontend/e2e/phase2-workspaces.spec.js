@@ -64,7 +64,7 @@ async function signIn(page, context) {
 test("Phase 2 operational workspaces render and expose their primary workflow controls", async ({ page, context }) => {
   await signIn(page, context);
 
-  await page.getByRole("button", { name: "Inventory management" }).click();
+  await page.locator("button.nav-item").filter({ hasText: "Inventory management" }).click();
   await expect(page.locator("h1")).toHaveText("Inventory management");
   await expect(page.getByRole("button", { name: "Material master" })).toBeVisible();
   await page.getByRole("button", { name: "Stock ledger" }).click();
@@ -74,25 +74,25 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
   await page.getByRole("button", { name: "Physical stocktake" }).click();
   await expect(page.getByRole("heading", { name: "Physical stocktake" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Purchasing" }).click();
+  await page.locator("button.nav-item").filter({ hasText: "Purchasing" }).click();
   await expect(page.locator("h1")).toHaveText("Purchasing");
   for (const tab of ["Suppliers", "Purchase requests", "Purchase orders", "Supplier invoices", "Goods receipts", "Payments"]) {
     await page.getByRole("button", { name: tab, exact: true }).click();
     await expect(page.getByRole("heading", { name: tab })).toBeVisible();
   }
 
-  await page.getByRole("button", { name: "Quality control" }).click();
+  await page.locator("button.nav-item").filter({ hasText: "Quality control" }).click();
   await expect(page.locator("h1")).toHaveText("Quality control");
   await expect(page.getByLabel("Job card")).toBeVisible();
   await expect(page.getByLabel("Inspection photo / evidence (required)")).toBeVisible();
 
-  await page.getByRole("button", { name: "Delivery & installation" }).click();
+  await page.locator("button.nav-item").filter({ hasText: "Delivery & installation" }).click();
   await expect(page.locator("h1")).toHaveText("Delivery & installation");
   await page.getByRole("button", { name: /Create delivery/ }).click();
   await expect(page.getByLabel("Production job")).toBeVisible();
   await expect(page.getByLabel("Installation required")).toBeVisible();
 
-  await page.getByRole("button", { name: "Accounts & finance" }).click();
+  await page.locator("button.nav-item").filter({ hasText: "Accounts & finance" }).click();
   await expect(page.locator("h1")).toHaveText("Accounts & finance");
   await page.getByRole("button", { name: /Record expense/ }).click();
   await expect(page.locator("form.create-form").getByLabel("Division", { exact: true })).toBeVisible();
