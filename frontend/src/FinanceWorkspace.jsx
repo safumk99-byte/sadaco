@@ -10,7 +10,8 @@ export default function FinanceWorkspace({options,can,onError}){
   const [report,setReport]=useState(null);
   const [expenses,setExpenses]=useState([]);
   const [suppliers,setSuppliers]=useState([]);
-  const [customers,setCustomers]=useState([]);\n  const [statementOptions,setStatementOptions]=useState({customers:[],suppliers:[]});
+  const [customers,setCustomers]=useState([]);
+  const [statementOptions,setStatementOptions]=useState({customers:[],suppliers:[]});
   const [customerStatement,setCustomerStatement]=useState(null);
   const [supplierStatement,setSupplierStatement]=useState(null);
   const [statementLoading,setStatementLoading]=useState(false);
