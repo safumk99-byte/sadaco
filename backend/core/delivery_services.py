@@ -52,7 +52,12 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
         DeliveryJob.Status.READY: {DeliveryJob.Status.SCHEDULED},
         DeliveryJob.Status.SCHEDULED: {DeliveryJob.Status.OUT_FOR_DELIVERY},
         DeliveryJob.Status.OUT_FOR_DELIVERY: {DeliveryJob.Status.DELIVERED},
-        DeliveryJob.Status.DELIVERED: {DeliveryJob.Status.INSTALLATION_PENDING, DeliveryJob.Status.INSTALLATION_COMPLETED},
+        # Installation is a mandatory intermediate state when required.
+        # A non-installation delivery ends at DELIVERED.
+        DeliveryJob.Status.DELIVERED: (
+            {DeliveryJob.Status.INSTALLATION_PENDING}
+            if delivery.installation_required else set()
+        ),
         DeliveryJob.Status.INSTALLATION_PENDING: {DeliveryJob.Status.INSTALLATION_COMPLETED},
         DeliveryJob.Status.INSTALLATION_COMPLETED: set(),
     }
