@@ -55,7 +55,7 @@ async function signIn(page, context) {
             "purchasing.supplier.view", "purchasing.supplier.manage", "purchasing.request.view", "purchasing.request.create",
             "purchasing.request.submit", "purchasing.request.approve", "purchasing.order.view", "purchasing.order.create",
             "purchasing.invoice.create", "purchasing.finance.view", "purchasing.receipt.view", "purchasing.receipt.create",
-            "purchasing.receipt.post", "purchasing.payment.record", "production.qc.inspect", "production.delivery.manage",
+            "purchasing.receipt.post", "purchasing.payment.record", "production.qc.inspect", "production.delivery.manage", "production.stage.manage",
             "finance.cashbook.view", "finance.expense.record", "finance.expense.approve"
           ]
         })
@@ -66,6 +66,12 @@ async function signIn(page, context) {
     }
     if (path === "/api/files/upload/" && request.method() === "POST") {
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: "evidence-e2e-1", original_name: "inspection-evidence.jpg" }) });
+    }
+    const stageProgressMatch = path.match(/^\\/api\\/production-stages\\/([^/]+)\\/progress\\/$/);
+    if (stageProgressMatch && request.method() === "POST") {
+      const payload = request.postDataJSON();
+      jobCards = jobCards.map(job => ({ ...job, stages: job.stages.map(stage => stage.id === stageProgressMatch[1] ? { ...stage, status: payload.status } : stage) }));
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: payload.status }) });
     }
     if (path === "/api/production/qc-inspections/" && request.method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(qcInspections) });
@@ -417,20 +423,52 @@ test("QC evidence and delivery-to-installation lifecycle can be completed from t
     "Sticking / bonding", "Polishing", "Finishing", "Colour consistency",
     "Electrical / LED", "Overall appearance", "Packing readiness"
   ]) {
-    await page.getByLabel(label, { exact: true }).selectOption("passed");
+    await page.getByLabel(label, { exact: true }).selectOption(label === "Polishing" ? "failed" : "passed");
   }
+  await page.getByRole("button", { name: /Add defect/ }).click();
+  await page.getByLabel("Checklist item").selectOption("polishing");
+  await page.getByLabel("Defect type").fill("Uneven surface finish");
+  await page.getByLabel("Severity").selectOption("major");
+  await page.getByLabel("Rework stage").selectOption("stage-polish-e2e-1");
+  await page.getByLabel("Assign to").selectOption("staff-1");
+  await page.getByLabel("Description").fill("Visible uneven finish requires correction.");
   await page.getByLabel("Inspection photo / evidence (required)").setInputFiles({
-    name: "qc-evidence.jpg", mimeType: "image/jpeg", buffer: Buffer.from("e2e-qc-evidence")
+    name: "qc-failed-evidence.jpg", mimeType: "image/jpeg", buffer: Buffer.from("e2e-qc-failed-evidence")
   });
   await page.getByRole("button", { name: "Save QC inspection" }).click();
   await expect.poll(() => getters.qc()).not.toBeNull();
   expect(getters.qc()).toMatchObject({
     job_card: "job-e2e-1",
     evidence_file: "evidence-e2e-1",
-    checklist_results: {
-      design: { result: "passed" },
-      polishing: { result: "passed" }
-    }
+    defects: [{ checklist_item: "polishing", severity: "major", rework_stage: "stage-polish-e2e-1", assigned_to: "staff-1" }]
+  });
+
+  await page.locator("button.nav-item").filter({ hasText: "Production" }).click();
+  await expect(page.locator("h1")).toHaveText("Production");
+  await page.getByRole("button", { name: "Manage production" }).click();
+  const polishingStage = page.locator(".revision-row").filter({ hasText: "Polishing / Painting" });
+  await polishingStage.locator("select").selectOption("completed");
+  await polishingStage.getByPlaceholder("Progress note").fill("Rework completed and checked by production.");
+  await polishingStage.getByRole("button", { name: "Report progress" }).click();
+
+  await page.locator("button.nav-item").filter({ hasText: "Quality control" }).click();
+  await page.getByLabel("Job card").selectOption("job-e2e-1");
+  await page.getByLabel("Re-inspection of").selectOption("qc-e2e-1");
+  for (const label of [
+    "Design conformity", "Measurements", "Cutting quality", "Assembly",
+    "Sticking / bonding", "Polishing", "Finishing", "Colour consistency",
+    "Electrical / LED", "Overall appearance", "Packing readiness"
+  ]) {
+    await page.getByLabel(label, { exact: true }).selectOption("passed");
+  }
+  await page.getByLabel("Inspection photo / evidence (required)").setInputFiles({
+    name: "qc-reinspection-evidence.jpg", mimeType: "image/jpeg", buffer: Buffer.from("e2e-qc-reinspection-evidence")
+  });
+  await page.getByRole("button", { name: "Save QC inspection" }).click();
+  await expect.poll(() => getters.qc()).toMatchObject({
+    reinspection_of: "qc-e2e-1",
+    evidence_file: "evidence-e2e-1",
+    checklist_results: { polishing: { result: "passed" } }
   });
   await expect(page.getByText("passed", { exact: true })).toBeVisible();
 
