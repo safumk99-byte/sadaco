@@ -1458,6 +1458,51 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(offcut.status, OffcutRecord.Status.CONSUMED)
 
 
+    def test_job_cost_closure_is_blocked_when_job_issue_has_no_material_line(self):
+        material = InventoryMaterial.objects.create(
+            division=self.division,
+            material_code="UNLINKED-JOB-ISSUE",
+            name="Unlinked job issue material",
+            category="Acrylic",
+            unit="sheet",
+        )
+        post_stock_movement(
+            material_id=material.pk,
+            movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("5"),
+            unit_rate=Decimal("100.0000"),
+            actor=self.manager,
+        )
+        issue = post_stock_movement(
+            material_id=material.pk,
+            movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("2"),
+            job_card_id=self.job_card.pk,
+            actor=self.manager,
+        )
+
+        response = self.client.post(
+            f"/api/job-cards/{self.job_card.pk}/costing/",
+            {"record_type": "close", "notes": "Attempt close with unlinked issue"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["cost_status"], "incomplete")
+        self.assertIsNone(response.data["actual_cost"])
+        self.assertFalse(response.data["closure"]["closed"])
+        self.assertTrue(any(
+            "material lines are awaiting" in reason.lower()
+            for reason in response.data["incomplete_reasons"]
+        ))
+        unlinked = [
+            row for row in response.data["material_reconciliation"]
+            if row["source_issue_id"] == str(issue.pk)
+        ]
+        self.assertEqual(len(unlinked), 1)
+        self.assertEqual(unlinked[0]["status"], "unlinked_issue")
+        self.assertEqual(Decimal(unlinked[0]["unallocated_quantity"]), Decimal("2.000"))
+
     def test_material_costing_end_to_end_reconciles_consumption_wastage_offcut_and_reuse(self):
         material = InventoryMaterial.objects.create(
             division=self.division,
