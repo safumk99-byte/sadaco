@@ -181,6 +181,8 @@ class FinanceReconciliationMatchView(APIView):
         if (division_id != account.division_id or method != account.account_type
                 or source_date != line.transaction_date or amount != line.amount or direction != line.direction):
             raise ValidationError("Book transaction does not match statement line division, account type, date, amount and direction.")
+        if FinanceStatementLine.objects.filter(source_type=source_type, source_id=source.pk).exists():
+            raise ValidationError("This book transaction is already matched to another statement line.")
         line.source_type = source_type
         line.source_id = source.pk
         line.matched_by = profile
