@@ -66,10 +66,11 @@ async function signIn(page, context) {
   await page.getByLabel("Password").fill("test-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator("h1")).toHaveText("Overview");
+  return () => postedExpense;
 }
 
 test("Phase 2 operational workspaces render and expose their primary workflow controls", async ({ page, context }) => {
-  await signIn(page, context);
+  const getPostedExpense = await signIn(page, context);
 
   await page.locator("button.nav-item").filter({ hasText: "Inventory management" }).click();
   await expect(page.locator("h1")).toHaveText("Inventory management");
@@ -114,8 +115,8 @@ test("Phase 2 operational workspaces render and expose their primary workflow co
   await expenseForm.getByLabel("Description").fill("Delivery vehicle fuel");
   await page.getByRole("button", { name: "Save expense" }).click();
 
-  await expect.poll(() => postedExpense).not.toBeNull();
-  expect(postedExpense).toMatchObject({
+  await expect.poll(() => getPostedExpense()).not.toBeNull();
+  expect(getPostedExpense()).toMatchObject({
     division: "division-1",
     category: "Transport",
     amount: 1250,
