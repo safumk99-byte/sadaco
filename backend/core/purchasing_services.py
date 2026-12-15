@@ -180,7 +180,7 @@ def create_goods_receipt(*, purchase_order_id, supplier_invoice_id, grn_number, 
     po_lines = {str(x.pk): x for x in order.lines.select_for_update().select_related("material")}
     totals = {}
     for key, po_line in po_lines.items():
-        totals[key] = sum((x.received_quantity for x in GoodsReceiptLine.objects.filter(
+        totals[key] = sum((x.accepted_quantity for x in GoodsReceiptLine.objects.filter(
             purchase_order_line=po_line, goods_receipt__status=GoodsReceiptNote.Status.POSTED)), Decimal("0"))
     for row in lines:
         key = str(row["purchase_order_line_id"])
@@ -242,7 +242,7 @@ def post_goods_receipt(*, receipt_id, actor):
     receipt.save(update_fields=["status", "posted_by", "posted_at"])
     fully_received, any_received = True, False
     for po_line in order.lines.all():
-        total = sum((x.received_quantity for x in GoodsReceiptLine.objects.filter(
+        total = sum((x.accepted_quantity for x in GoodsReceiptLine.objects.filter(
             purchase_order_line=po_line, goods_receipt__status=GoodsReceiptNote.Status.POSTED)), Decimal("0"))
         any_received = any_received or total > 0
         if total < po_line.quantity:
