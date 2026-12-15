@@ -19,6 +19,7 @@ from .delivery_views import DeliveryJobViewSet
 from .site_visit_views import SiteVisitViewSet
 from .finance_views import ExpenseRecordViewSet, CashbookView
 from .finance_report_views import FinanceReportsView
+from .finance_statement_views import CustomerAccountStatementView, SupplierAccountStatementView
 from .finance_account_views import FinanceAccountView
 from .job_costing_views import JobLabourRateView
 from .finance_reconciliation_views import FinanceReconciliationView, FinanceReconciliationLinesView, FinanceReconciliationMatchView, FinanceReconciliationCompleteView
@@ -75,6 +76,8 @@ urlpatterns = [
     path("finance/reconciliations/<uuid:reconciliation_id>/lines/<uuid:line_id>/match/", FinanceReconciliationMatchView.as_view(), name="finance-reconciliation-match"),
     path("finance/reconciliations/<uuid:reconciliation_id>/complete/", FinanceReconciliationCompleteView.as_view(), name="finance-reconciliation-complete"),
     path("finance/reports/", FinanceReportsView.as_view(), name="finance-reports"),
+    path("finance/customer-statements/", CustomerAccountStatementView.as_view(), name="finance-customer-statements"),
+    path("finance/supplier-statements/", SupplierAccountStatementView.as_view(), name="finance-supplier-statements"),
     path("finance/job-labour-rates/", JobLabourRateView.as_view(), name="finance-job-labour-rates"),
     path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
     path("health/", health, name="api-health"),
