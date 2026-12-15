@@ -269,7 +269,7 @@ class PurchasingWorkflowTests(TestCase):
         receipt.refresh_from_db()
         order.refresh_from_db()
         self.assertEqual(receipt.status, GoodsReceiptNote.Status.POSTED)
-        self.assertEqual(order.status, PurchaseOrder.Status.RECEIVED)
+        self.assertEqual(order.status, PurchaseOrder.Status.PARTIALLY_RECEIVED)
         movement = StockMovement.objects.get(material=self.material)
         self.assertEqual(movement.quantity, Decimal("1.500"))
         self.assertEqual(movement.unit_rate, Decimal("110.0000"))
