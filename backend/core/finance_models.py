@@ -199,3 +199,92 @@ class FinanceAccount(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Finance accounts cannot be deleted.")
+
+
+class FinanceStatementReconciliation(UUIDModel):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        RECONCILED = "reconciled", "Reconciled"
+
+    account = models.ForeignKey(FinanceAccount, on_delete=models.PROTECT, related_name="reconciliations")
+    period_start = models.DateField()
+    period_end = models.DateField()
+    statement_opening_balance = models.DecimalField(max_digits=16, decimal_places=2)
+    statement_closing_balance = models.DecimalField(max_digits=16, decimal_places=2)
+    book_closing_balance = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
+    variance = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN)
+    notes = models.TextField(blank=True)
+    created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="created_finance_reconciliations")
+    reconciled_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, null=True, blank=True, related_name="completed_finance_reconciliations")
+    reconciled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-period_end", "-created_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(period_end__gte=models.F("period_start")), name="ck_fin_recon_period"),
+            models.UniqueConstraint(fields=["account", "period_start", "period_end"], name="uq_fin_recon_account_period"),
+        ]
+
+    def clean(self):
+        if self.account_id and self.period_start and self.period_end and self.period_start < self.account.opening_date:
+            raise ValidationError({"period_start": "Reconciliation cannot start before the account opening date."})
+        if self.status == self.Status.RECONCILED:
+            if self.variance is None or self.variance != 0:
+                raise ValidationError({"status": "A reconciliation can be completed only when the variance is zero."})
+            if not self.reconciled_by_id or not self.reconciled_at:
+                raise ValidationError({"status": "Completed reconciliation requires actor and timestamp."})
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            previous = type(self).objects.get(pk=self.pk)
+            if previous.status == self.Status.RECONCILED:
+                raise ValidationError("Completed reconciliations are immutable.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class FinanceStatementLine(UUIDModel):
+    class Direction(models.TextChoices):
+        CREDIT = "credit", "Credit"
+        DEBIT = "debit", "Debit"
+
+    reconciliation = models.ForeignKey(FinanceStatementReconciliation, on_delete=models.PROTECT, related_name="lines")
+    transaction_date = models.DateField()
+    description = models.CharField(max_length=240)
+    reference = models.CharField(max_length=180, blank=True)
+    direction = models.CharField(max_length=8, choices=Direction.choices)
+    amount = models.DecimalField(max_digits=16, decimal_places=2)
+    source_type = models.CharField(max_length=24, blank=True)
+    source_id = models.UUIDField(null=True, blank=True)
+    matched_at = models.DateTimeField(null=True, blank=True)
+    matched_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, null=True, blank=True, related_name="matched_statement_lines")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["transaction_date", "created_at"]
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="ck_fin_statement_line_positive"),
+            models.UniqueConstraint(fields=["source_type", "source_id"], condition=Q(source_id__isnull=False), name="uq_fin_statement_source_match"),
+        ]
+
+    def clean(self):
+        if self.reconciliation_id:
+            recon = self.reconciliation
+            if not recon.period_start <= self.transaction_date <= recon.period_end:
+                raise ValidationError({"transaction_date": "Statement line must fall within the reconciliation period."})
+            if recon.status != FinanceStatementReconciliation.Status.OPEN:
+                raise ValidationError("Completed reconciliation lines are immutable.")
+        if bool(self.source_type) != bool(self.source_id):
+            raise ValidationError("A matched source requires both source type and source ID.")
+        if self.source_id and (not self.matched_by_id or not self.matched_at):
+            raise ValidationError("Matched statement lines require matcher and timestamp.")
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            previous = type(self).objects.get(pk=self.pk)
+            if previous.reconciliation.status != FinanceStatementReconciliation.Status.OPEN:
+                raise ValidationError("Completed reconciliation lines are immutable.")
+        self.full_clean()
+        super().save(*args, **kwargs)
