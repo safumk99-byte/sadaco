@@ -265,6 +265,68 @@ class FinanceCashbookTests(TestCase):
             post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
         self.assertEqual(StockMovement.objects.filter(goods_receipt_note=receipt).count(), 1)
 
+
+    def test_all_rejected_grn_posts_no_stock_and_does_not_increase_inventory(self):
+        self.division.manager_purchase_limit = Decimal("600.00")
+        self.division.save(update_fields=["manager_purchase_limit"])
+        supplier = Supplier.objects.create(division=self.division, supplier_code="SUP-REJ-001", name="Rejected Supplier")
+        material = InventoryMaterial.objects.create(division=self.division, material_code="REJ-ACR-001", name="Acrylic", category="Acrylic", unit="sheet")
+        request = create_purchase_request(division_id=self.division.pk, supplier_id=supplier.pk,
+            request_number="PR-REJ-001", required_by=None, notes="Rejected receipt",
+            lines=[{"material_id": material.pk, "quantity": "2", "estimated_unit_rate": "100"}], actor=self.staff)
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
+        line = request.lines.get()
+        order = convert_purchase_request_to_order(request_id=request.pk, purchase_order_number="PO-REJ-001",
+            order_date=timezone.localdate(), expected_date=None,
+            rates=[{"request_line_id": str(line.pk), "unit_rate": "110"}], notes="", actor=self.staff)
+        invoice = create_supplier_invoice(purchase_order_id=order.pk, invoice_number="INV-REJ-001",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff)
+        receipt = create_goods_receipt(purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+            grn_number="GRN-REJ-001", received_date=timezone.localdate(),
+            lines=[{"purchase_order_line_id": str(order.lines.get().pk), "received_quantity": "2",
+                "accepted_quantity": "0", "rejected_quantity": "2", "discrepancy_reason": "All sheets damaged"}],
+            notes="", actor=self.staff)
+        post_goods_receipt(receipt_id=receipt.pk, actor=self.staff)
+        self.assertEqual(stock_balance(material), Decimal("0"))
+        self.assertFalse(StockMovement.objects.filter(goods_receipt_note=receipt).exists())
+        order.refresh_from_db()
+        self.assertEqual(order.status, "issued")
+
+    def test_two_draft_grns_cannot_over_receive_same_purchase_order(self):
+        self.division.manager_purchase_limit = Decimal("600.00")
+        self.division.save(update_fields=["manager_purchase_limit"])
+        supplier = Supplier.objects.create(division=self.division, supplier_code="SUP-OVR-001", name="Overreceipt Supplier")
+        material = InventoryMaterial.objects.create(division=self.division, material_code="OVR-ACR-001", name="Acrylic", category="Acrylic", unit="sheet")
+        request = create_purchase_request(division_id=self.division.pk, supplier_id=supplier.pk,
+            request_number="PR-OVR-001", required_by=None, notes="Cumulative receipt",
+            lines=[{"material_id": material.pk, "quantity": "5", "estimated_unit_rate": "100"}], actor=self.staff)
+        submit_purchase_request(request_id=request.pk, actor=self.staff)
+        decide_purchase_request(request_id=request.pk, actor=self.staff, approve=True)
+        line = request.lines.get()
+        order = convert_purchase_request_to_order(request_id=request.pk, purchase_order_number="PO-OVR-001",
+            order_date=timezone.localdate(), expected_date=None,
+            rates=[{"request_line_id": str(line.pk), "unit_rate": "110"}], notes="", actor=self.staff)
+        invoice = create_supplier_invoice(purchase_order_id=order.pk, invoice_number="INV-OVR-001",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="550",
+            variance_reason="", reference="", notes="", actor=self.staff)
+        po_line_id = str(order.lines.get().pk)
+        def draft(number, qty):
+            return create_goods_receipt(purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+                grn_number=number, received_date=timezone.localdate(),
+                lines=[{"purchase_order_line_id": po_line_id, "received_quantity": qty,
+                    "accepted_quantity": qty, "rejected_quantity": "0"}], notes="", actor=self.staff)
+        first = draft("GRN-OVR-001", "3")
+        second = draft("GRN-OVR-002", "3")
+        post_goods_receipt(receipt_id=first.pk, actor=self.staff)
+        with self.assertRaises(ValidationError):
+            post_goods_receipt(receipt_id=second.pk, actor=self.staff)
+        self.assertEqual(stock_balance(material), Decimal("3"))
+        self.assertEqual(StockMovement.objects.filter(purchase_order_line_id=po_line_id).count(), 1)
+        second.refresh_from_db()
+        self.assertEqual(second.status, GoodsReceiptNote.Status.DRAFT)
+
     def test_cashbook_calculates_cash_balance_from_opening_balance_and_expenses(self):
         FinanceAccount.objects.create(
             division=self.division, account_type="cash", account_name="Main Cash",
