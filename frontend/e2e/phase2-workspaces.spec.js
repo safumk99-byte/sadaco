@@ -423,7 +423,7 @@ test("QC evidence and delivery-to-installation lifecycle can be completed from t
     "Sticking / bonding", "Polishing", "Finishing", "Colour consistency",
     "Electrical / LED", "Overall appearance", "Packing readiness"
   ]) {
-    await page.getByLabel(label, { exact: true }).selectOption(label === "Polishing" ? "failed" : "passed");
+    await page.locator(".qc-check-row").filter({ hasText: label }).locator("select").selectOption(label === "Polishing" ? "failed" : "passed");
   }
   await page.getByRole("button", { name: /Add defect/ }).click();
   await page.getByLabel("Checklist item").selectOption("polishing");
@@ -459,7 +459,7 @@ test("QC evidence and delivery-to-installation lifecycle can be completed from t
     "Sticking / bonding", "Polishing", "Finishing", "Colour consistency",
     "Electrical / LED", "Overall appearance", "Packing readiness"
   ]) {
-    await page.getByLabel(label, { exact: true }).selectOption("passed");
+    await page.locator(".qc-check-row").filter({ hasText: label }).locator("select").selectOption("passed");
   }
   await page.getByLabel("Inspection photo / evidence (required)").setInputFiles({
     name: "qc-reinspection-evidence.jpg", mimeType: "image/jpeg", buffer: Buffer.from("e2e-qc-reinspection-evidence")
