@@ -1,0 +1,77 @@
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand
+from django.utils import timezone
+
+from core.inventory_models import InventoryMaterial
+from core.models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+
+
+class Command(BaseCommand):
+    help = "Create deterministic identities and inventory fixtures for non-mocked live Playwright tests."
+
+    def handle(self, *args, **options):
+        division_a, _ = Division.objects.get_or_create(
+            code="LIVE-E2E-A", defaults={"name": "Live E2E Division A"}
+        )
+        division_b, _ = Division.objects.get_or_create(
+            code="LIVE-E2E-B", defaults={"name": "Live E2E Division B"}
+        )
+        manager_role, _ = Role.objects.get_or_create(
+            code="live-e2e-inventory-manager",
+            defaults={"name": "Live E2E Inventory Manager"},
+        )
+        for code in (
+            "inventory.material.view",
+            "inventory.stock.view",
+            "inventory.stock.post",
+        ):
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": code}
+            )
+            RolePermission.objects.get_or_create(role=manager_role, permission=permission)
+
+        User = get_user_model()
+        manager_user, _ = User.objects.get_or_create(username="live-e2e-manager")
+        manager_user.is_active = True
+        manager_user.set_password("Live-E2E-Manager-2026!")
+        manager_user.save()
+        manager, _ = StaffProfile.objects.get_or_create(
+            user=manager_user, defaults={"display_name": "Live E2E Manager"}
+        )
+        StaffDivision.objects.get_or_create(staff=manager, division=division_a)
+        StaffRole.objects.get_or_create(
+            staff=manager, role=manager_role, division=division_a,
+            defaults={"valid_from": timezone.now()},
+        )
+
+        denied_user, _ = User.objects.get_or_create(username="live-e2e-no-permission")
+        denied_user.is_active = True
+        denied_user.set_password("Live-E2E-Denied-2026!")
+        denied_user.save()
+        denied_staff, _ = StaffProfile.objects.get_or_create(
+            user=denied_user, defaults={"display_name": "Live E2E No Permission"}
+        )
+        StaffDivision.objects.get_or_create(staff=denied_staff, division=division_a)
+
+        material_a, _ = InventoryMaterial.objects.get_or_create(
+            division=division_a, material_code="LIVE-E2E-MAT-A",
+            defaults={
+                "name": "Live E2E Material A",
+                "category": "Test",
+                "unit": "sheet",
+                "minimum_stock": "1",
+            },
+        )
+        material_b, _ = InventoryMaterial.objects.get_or_create(
+            division=division_b, material_code="LIVE-E2E-MAT-B",
+            defaults={
+                "name": "Live E2E Material B",
+                "category": "Test",
+                "unit": "sheet",
+                "minimum_stock": "1",
+            },
+        )
+        self.stdout.write(self.style.SUCCESS(
+            f"Live E2E fixtures ready: division_a={division_a.pk}, "
+            f"division_b={division_b.pk}, material_a={material_a.pk}, material_b={material_b.pk}"
+        ))
