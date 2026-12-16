@@ -61,6 +61,16 @@ This is strong evidence for the tested workflows, not proof that every Phase 2 r
 6. Resolve net-profit treatment and department revenue allocation. The source requires net profit and department profitability but does not define tax basis or multi-department revenue allocation; do not fabricate results. Until a Founder decision/configuration is recorded, show these figures as pending.
 7. Re-run all CI jobs on the final exact PR head and review every Phase 2 row in this traceability audit before sign-off.
 
+## Founder accounting-basis decision — approved for implementation
+
+- **Management Profit & Loss / profitability reporting basis:** Accrual.
+- **Cashbook / cash movement reporting basis:** Cash.
+- **Job costing:** Actual captured cost basis; incomplete cost coverage remains explicitly pending.
+- **Receivables and payables:** Accrual balances, separately shown from cash receipts/payments.
+- The Finance Reports API now identifies its management profitability basis as `accrual`; the Cashbook API identifies its basis as `cash`. This is policy metadata and does not imply a complete accrual P&L is already available.
+- Net Profit remains `null` / Pending until expense classification, inventory/purchase recognition, overhead allocation, salary-versus-job-labour non-duplication and tax treatment are explicitly configured and tested. The current sales-order total and job-cost coverage are not sufficient to claim a fully compliant accrual P&L.
+- This policy selection does not authorize assumptions about tax-exclusive/inclusive amounts, overhead percentages, expense categories or stock valuation.
+
 ## Finance acceptance review — latest verified exact-head CI
 
 **Verified PR #2 head:** `69827c883eeff9fd30cd0d6d1a7de51c723235d1`  
