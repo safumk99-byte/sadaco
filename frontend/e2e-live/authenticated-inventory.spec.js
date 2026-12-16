@@ -82,22 +82,24 @@ test("authenticated live inventory workflow persists stock and enforces division
   const movements = Array.isArray(movementsPayload) ? movementsPayload : movementsPayload.results;
   expect(movements.some((item) => item.id === movement.id)).toBe(true);
 
-  const foreignMaterial = materialsPayload.results
-    ? null
-    : null;
   const foreignMaterialAttempt = await request.post("/api/inventory/stock-movements/", {
     headers: await csrfHeader(request),
     data: {
-      material: "00000000-0000-0000-0000-000000000000",
+      material: "22222222-2222-4222-8222-222222222222",
       movement_type: "opening",
       quantity: "1.000",
       reason: "Cross-division access must not mutate stock",
     },
   });
-  // The division-B material is deliberately absent from the scoped list; an unknown UUID
-  // must not be used as evidence of division isolation. The explicit denial is checked below
-  // using the fixture ID injected by the seed command's companion metadata endpoint.
-  expect(foreignMaterialAttempt.status()).toBe(400);
+  expect(foreignMaterialAttempt.status()).toBe(403);
+
+  const foreignLedger = await request.get(
+    "/api/inventory/stock-movements/?material=22222222-2222-4222-8222-222222222222"
+  );
+  expect(foreignLedger.status()).toBe(200);
+  const foreignLedgerPayload = await foreignLedger.json();
+  const foreignRows = Array.isArray(foreignLedgerPayload) ? foreignLedgerPayload : foreignLedgerPayload.results;
+  expect(foreignRows).toHaveLength(0);
 
   const logout = await request.post("/api/auth/logout/", {
     headers: await csrfHeader(request),
