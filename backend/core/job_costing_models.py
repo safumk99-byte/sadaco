@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
-from .models import Division, JobCard, StaffProfile, UUIDModel, staff_has_division_access
+from .models import Division, JobCard, StaffProfile, UUIDModel, TimeStampedModel, staff_has_division_access
 
 
 class JobLabourRateQuerySet(models.QuerySet):
