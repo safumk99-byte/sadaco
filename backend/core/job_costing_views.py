@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 
 from .job_costing_models import JobLabourRate
 from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
-from .models import AuditEvent, Division, StaffProfile
+from .models import AuditEvent, Division, StaffProfile, staff_has_division_access
 
 
 class JobLabourRateView(APIView):
@@ -37,6 +37,62 @@ class JobLabourRateView(APIView):
         profile = active_staff_profile(request.user)
         if not is_founder(profile):
             raise PermissionDenied("Only Founder may configure job labour rates.")
+        if request.data.get("action") == "seed_supplied":
+            try:
+                division = Division.objects.get(pk=request.data.get("division"), is_active=True)
+            except (Division.DoesNotExist, ValueError, TypeError):
+                raise ValidationError({"division": "Select a valid active division."})
+            try:
+                effective_from = date.fromisoformat(str(request.data.get("effective_from") or timezone.localdate().isoformat()))
+            except (TypeError, ValueError):
+                raise ValidationError({"effective_from": "Enter an effective date in YYYY-MM-DD format."})
+            supplied = (
+                ("Abdul Basith", Decimal("25000.00"), Decimal("116.55")),
+                ("Muhaimin Kadungapuram", Decimal("15000.00"), Decimal("69.93")),
+                ("Junaid Edayur", Decimal("11000.00"), Decimal("51.28")),
+                ("Ashiq Wandoor", Decimal("10000.00"), Decimal("46.62")),
+            )
+            created, existing, skipped = [], [], []
+            for display_name, monthly_salary, hourly_rate in supplied:
+                staff = StaffProfile.objects.filter(
+                    display_name__iexact=display_name, employment_status="active",
+                ).first()
+                if staff is None:
+                    skipped.append({"employee": display_name, "reason": "active staff profile not found"})
+                    continue
+                if not staff_has_division_access(staff.pk, division.pk):
+                    skipped.append({"employee": display_name, "reason": "employee is not assigned to this division"})
+                    continue
+                rate, was_created = JobLabourRate.objects.get_or_create(
+                    division=division, staff=staff, effective_from=effective_from,
+                    defaults={
+                        "hourly_rate": hourly_rate,
+                        "created_by": profile,
+                        "notes": (
+                            f"SADACO Final Requirements v2 supplied monthly salary ₹{monthly_salary}; "
+                            "hourly allocation uses 214.5 productive hours/month. "
+                            "Seeded value is rounded to the two decimal places specified in the document."
+                        ),
+                    },
+                )
+                if was_created:
+                    created.append({"employee": display_name, "monthly_salary": str(monthly_salary), "hourly_rate": str(rate.hourly_rate)})
+                    AuditEvent.objects.create(
+                        actor=profile, entity_type="JobLabourRate", entity_id=rate.pk,
+                        action="seeded_from_srs", after_data={
+                            "division_id": str(division.pk), "staff_id": str(staff.pk),
+                            "monthly_salary": str(monthly_salary), "productive_hours_month": "214.5",
+                            "hourly_rate": str(rate.hourly_rate), "effective_from": effective_from.isoformat(),
+                            "source": "SADACO Final Requirements v2",
+                        },
+                    )
+                else:
+                    existing.append(display_name)
+            return Response({
+                "division": str(division.pk), "effective_from": effective_from.isoformat(),
+                "productive_hours_month": "214.5", "created": created,
+                "existing": existing, "skipped": skipped,
+            }, status=status.HTTP_200_OK)
         try:
             division = Division.objects.get(pk=request.data.get("division"), is_active=True)
         except (Division.DoesNotExist, ValueError, TypeError):
