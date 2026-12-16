@@ -45,8 +45,22 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
   expect(materials.payload.map((row) => row.material_code)).toContain("E2E-MAT-A");
   expect(materials.payload.map((row) => row.material_code)).not.toContain("E2E-MAT-B");
 
-  const materialB = materials.payload.find((row) => row.material_code === "E2E-MAT-B");
-  expect(materialB).toBeUndefined();
+  const divisionB = "00000000-0000-4000-8000-00000000000b";
+  const deniedSupplier = await api(page, "/api/purchasing/suppliers/", "POST", {
+    division: divisionB,
+    supplier_code: "E2E-CROSS-DIVISION",
+    name: "Must Be Rejected",
+  });
+  expect(deniedSupplier.status).toBe(403);
+
+  const deniedMaterial = await api(page, "/api/inventory/materials/", "POST", {
+    division: divisionB,
+    material_code: "E2E-CROSS-MATERIAL",
+    name: "Must Be Rejected",
+    category: "E2E Test",
+    unit: "piece",
+  });
+  expect(deniedMaterial.status).toBe(403);
 
   const supplier = suppliers.payload.find((row) => row.supplier_code === "E2E-SUP-A");
   const material = materials.payload.find((row) => row.material_code === "E2E-MAT-A");
