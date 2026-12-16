@@ -54,7 +54,7 @@ class OperationalExportView(APIView):
         if len(rows) > 10000:
             raise ValidationError({"detail": "Export is limited to 10,000 rows. Apply a division filter and retry."})
 
-        output_format = str(request.query_params.get("format", "xlsx")).lower()
+        output_format = str(request.query_params.get("export_format", "xlsx")).lower()
         if output_format not in {"xlsx", "pdf", "csv"}:
             raise ValidationError({"format": "Choose xlsx, pdf or csv."})
         headers = rows[0].keys() if rows else self._headers(dataset)
