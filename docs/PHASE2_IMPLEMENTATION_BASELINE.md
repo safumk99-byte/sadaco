@@ -115,3 +115,21 @@ Until those rules are confirmed against the source specification or by the Found
 - Confirmed delivery/installation photos or evidence are required at completion. Full E2E and permission-denial acceptance remain outstanding.
 
 These findings are implementation evidence, not Phase 2 sign-off. The final gate still requires complete source-PDF traceability, UI workflows, authorization tests and exact-head CI.
+
+## Browser and integration acceptance — test-boundary audit (2026-12-16)
+
+### Current evidence classification
+- `.github/workflows/backend-ci.yml` runs Django system checks, migration consistency, the full Django test suite on SQLite and PostgreSQL, the React production build, and Playwright browser tests.
+- `frontend/e2e/phase2-workspaces.spec.js` installs a catch-all `page.route("**/api/**", ...)` handler and returns in-memory fixture data for the Phase 2 APIs. Its assertions are valid browser/UI workflow checks, but API calls do not reach Django, PostgreSQL, or the real authorization services.
+- Therefore, the current Playwright suite must be described as **mock-backed UI workflow coverage**, not full-stack E2E coverage. The green CI run does not close the full-stack browser acceptance gate.
+
+### Required full-stack browser acceptance before Phase 2 sign-off
+1. Add a separate Playwright integration profile that starts the real Django API and React app against a disposable PostgreSQL database; do not install a catch-all API route mock in this profile.
+2. Create test identities and business fixtures through Django test setup or supported API workflows, not fabricated browser-only responses.
+3. Exercise real request → approval → PO → invoice → GRN posting → stock ledger → supplier payment, and QC failure → rework → reinspection → delivery → installation transitions.
+4. Verify persisted results by querying the API after each workflow, including stock balances, invoice outstanding amounts, immutable history and delivery event sequence.
+5. Add negative browser/API cases for cross-division access and missing permissions for each operational action. Assert server-side 403/404 behavior and verify no state mutation occurred.
+6. Run this profile in CI as a distinct required job, with a unique test database and deterministic cleanup. Keep mock-backed UI tests as a fast, separate suite.
+7. Record test names, exact tested commit, database engine, and job URL in the acceptance evidence. Do not mark the full-stack gate complete until the non-mocked job is green on the exact PR head.
+
+This is a test-coverage gap and an explicit acceptance task; it is not evidence that the current backend workflow or existing mocked UI tests are failing.
