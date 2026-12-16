@@ -131,6 +131,34 @@ test("authenticated production, costing, QC and delivery workflow", async ({ pag
   });
   expect(issue.status).toBe(201);
 
+  const offcut = await api(page, "/api/inventory/offcuts/", "POST", {
+    material: material.id,
+    offcut_code: "LIVE-E2E-OFFCUT-001",
+    width_mm: "500",
+    height_mm: "500",
+    usable_area_sq_mm: "200000",
+    quantity: "0.25",
+    source_job_card: job.id,
+    source_issue: issue.payload.id,
+    storage_location: "E2E reusable offcut rack",
+    notes: "Reusable remnant returned from authenticated production workflow",
+  });
+  expect(offcut.status).toBe(201);
+  expect(offcut.payload.status).toBe("available");
+  expect(offcut.payload.source_job_card).toBe(job.id);
+
+  const offcutMovement = await api(
+    page, `/api/inventory/offcuts/${offcut.payload.id}/consume/`, "POST",
+    { job_card: job.id, reason: "Reuse offcut in authenticated E2E" },
+  );
+  expect(offcutMovement.status).toBe(201);
+  expect(offcutMovement.payload.movement_type).toBe("offcut_issue");
+  expect(offcutMovement.payload.offcut).toBe(offcut.payload.id);
+
+  const consumedOffcuts = await api(page, "/api/inventory/offcuts/?status=consumed");
+  expect(consumedOffcuts.status).toBe(200);
+  expect(consumedOffcuts.payload.some((row) => row.id === offcut.payload.id)).toBeTruthy();
+
   const line = await api(page, `/api/job-cards/${job.id}/materials/`, "POST", {
     line_number: 1, material_name: material.name, inventory_material: material.id,
     source_issue: issue.payload.id, unit: material.unit, planned_quantity: "2",
