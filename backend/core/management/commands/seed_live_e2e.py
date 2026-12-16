@@ -57,11 +57,21 @@ class Command(BaseCommand):
                 defaults={"name": f"Live E2E Manager {suffix.upper()}"},
             )
             StaffRole.objects.get_or_create(staff=profile, role=role, division=division)
+            # The database-level design approval guard deliberately accepts only
+            # the configured manager role (or global Founder/Super Admin) as an
+            # approval actor. Keep that production invariant intact in this fixture.
+            manager_role, _ = Role.objects.get_or_create(
+                code="manager", defaults={"name": "Manager"},
+            )
+            StaffRole.objects.get_or_create(
+                staff=profile, role=manager_role, division=division,
+            )
             for code in PERMISSIONS:
                 permission, _ = Permission.objects.get_or_create(
                     code=code, defaults={"description": code},
                 )
                 RolePermission.objects.get_or_create(role=role, permission=permission)
+                RolePermission.objects.get_or_create(role=manager_role, permission=permission)
             Supplier.objects.get_or_create(
                 division=division, supplier_code=f"E2E-SUP-{suffix.upper()}",
                 defaults={"name": f"Live E2E Supplier {suffix.upper()}"},
