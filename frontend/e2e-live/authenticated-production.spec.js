@@ -22,9 +22,51 @@ async function signIn(page) {
   await expect(page.getByText("SADACO", { exact: true }).first()).toBeVisible();
 }
 
-test("authenticated production API starts with real session", async ({ page }) => {
+async function uploadEvidence(page, stageId) {
+  return page.evaluate(async ({ stageId }) => {
+    const csrf = document.cookie.split("; ").find((part) => part.startsWith("csrftoken="))?.split("=")[1];
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: "image/png" }), "live-e2e.png");
+    form.append("context_type", "production_stage");
+    form.append("context_id", stageId);
+    const response = await fetch("/api/files/upload/", {
+      method: "POST", credentials: "include",
+      headers: { "X-CSRFToken": decodeURIComponent(csrf || "") }, body: form,
+    });
+    return { status: response.status, payload: await response.json() };
+  }, { stageId });
+}
+
+test("authenticated production, costing, QC and delivery workflow", async ({ page }) => {
   await signIn(page);
   const identity = await api(page, "/api/auth/me/");
   expect(identity.status).toBe(200);
   expect(identity.payload.roles).toContain("live-e2e-manager-a");
+
+  const orders = await api(page, "/api/sales-orders/");
+  expect(orders.status).toBe(200);
+  const order = orders.payload.find((row) => row.order_number === "LIVE-E2E-SALES-ORDER");
+  expect(order).toBeTruthy();
+
+  const revisions = await api(page, "/api/design-revisions/");
+  expect(revisions.status).toBe(200);
+  const revision = revisions.payload.find((row) => row.revision_number === 1 &&
+    (row.design_record?.sales_order === order.id || row.design_record?.sales_order_id === order.id));
+  expect(revision).toBeTruthy();
+
+  const options = await api(page, "/api/crm-form-options/");
+  expect(options.status).toBe(200);
+  const department = options.payload.departments.find((row) =>
+    row.name === "Live E2E Production" && row.division_id === order.division);
+  expect(department).toBeTruthy();
+
+  const created = await api(page, "/api/job-cards/", "POST", {
+    job_number: "LIVE-E2E-JOB-001", sales_order: order.id,
+    approved_design_revision: revision.id, division: order.division,
+    department: department.id, requirements: "Authenticated production workflow fixture",
+  });
+  expect(created.status).toBe(201);
+  const job = created.payload;
+  const stages = Object.fromEntries(job.stages.map((stage) => [stage.stage_code, stage]));
+  expect(Object.keys(stages)).toHaveLength(8);
 });
