@@ -1,13 +1,9 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.http import Http404
 from django.test import TestCase
 from django.urls import resolve, reverse
-from rest_framework.exceptions import NotFound
 from rest_framework.test import APIClient
-from rest_framework.views import APIView
-from unittest.mock import patch
 
 from .inventory_models import InventoryMaterial, MaterialRate
 from .models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
@@ -53,25 +49,12 @@ class OperationalExportTests(TestCase):
         self.export_url = reverse("operational-report-export", kwargs={"dataset": "material-rates"})
 
 
-    def test_000_trace_export_not_found_origin(self):
-        import traceback
-
-        original_handle_exception = APIView.handle_exception
-
-        def rethrow_not_found(view, exc):
-            if isinstance(exc, (Http404, NotFound)):
-                raise AssertionError(traceback.format_exc()) from exc
-            return original_handle_exception(view, exc)
-
-        with patch.object(APIView, "handle_exception", new=rethrow_not_found):
-            self.client.get(self.export_url, {"format": "csv"})
-
     def test_export_url_resolves_to_operational_export_view(self):
         match = resolve(self.export_url)
         self.assertIs(match.func.view_class, OperationalExportView)
 
     def test_material_rate_export_supports_csv_and_xlsx_with_division_isolation(self):
-        csv_response = self.client.get(self.export_url, {"format": "csv"})
+        csv_response = self.client.get(self.export_url, {"export_format": "csv"})
         self.assertIs(
             csv_response.wsgi_request.resolver_match.func.view_class,
             OperationalExportView,
@@ -82,14 +65,14 @@ class OperationalExportTests(TestCase):
         self.assertIn(b"EXP-ACR-3", csv_response.content)
         self.assertNotIn(b"OTHER-ACR-3", csv_response.content)
 
-        xlsx_response = self.client.get(self.export_url, {"format": "xlsx"})
+        xlsx_response = self.client.get(self.export_url, {"export_format": "xlsx"})
         self.assertEqual(xlsx_response.status_code, 200, xlsx_response.content[:1000])
         self.assertIn("spreadsheetml", xlsx_response["Content-Type"])
         self.assertTrue(xlsx_response.content.startswith(b"PK"))
 
     def test_export_rejects_out_of_scope_division_and_missing_permission(self):
         response = self.client.get(
-            self.export_url, {"format": "csv", "division": str(self.other_division.pk)}
+            self.export_url, {"export_format": "csv", "division": str(self.other_division.pk)}
         )
         self.assertIs(
             response.wsgi_request.resolver_match.func.view_class,
@@ -102,6 +85,6 @@ class OperationalExportTests(TestCase):
         no_access_staff = StaffProfile.objects.create(user=user, display_name="No Export Access")
         StaffDivision.objects.create(staff=no_access_staff, division=self.division)
         self.client.force_authenticate(user)
-        denied = self.client.get(self.export_url, {"format": "csv"})
+        denied = self.client.get(self.export_url, {"export_format": "csv"})
         self.assertEqual(denied.status_code, 403, denied.content[:1000])
 
