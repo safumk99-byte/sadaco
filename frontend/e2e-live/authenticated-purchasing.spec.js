@@ -153,6 +153,37 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
   expect(Number(refreshedInvoice.balance_due)).toBe(0);
   expect(refreshedInvoice.payment_status).toBe("paid");
 
+  // Expenses with no Founder-configured manager limit remain pending and stay out of cashbook totals.
+  const expense = await api(page, "/api/finance/expenses/", "POST", {
+    division: supplier.division,
+    expense_date: today,
+    category: "E2E Operating Expense",
+    description: "Isolated live E2E expense awaiting Founder approval",
+    amount: "12.50",
+    payment_method: "bank",
+    reference: "LIVE-E2E-EXP-001",
+    notes: "No expense approval threshold is configured in this disposable fixture",
+  });
+  expect(expense.status).toBe(201);
+  expect(expense.payload.approval_required).toBe(true);
+  expect(expense.payload.approval_status).toBe("pending");
+
+  const expenses = await api(page, "/api/finance/expenses/");
+  expect(expenses.status).toBe(200);
+  expect(expenses.payload.some((row) => row.id === expense.payload.id)).toBeTruthy();
+
+  const cashbook = await api(page, "/api/finance/cashbook/");
+  expect(cashbook.status).toBe(200);
+  expect(Number(cashbook.payload.expenses_total)).toBe(0);
+  expect(cashbook.payload.expense_count).toBe(0);
+  expect(cashbook.payload.entries.some((row) => row.id === expense.payload.id)).toBe(false);
+
+  const attemptedExpenseEdit = await api(
+    page, `/api/finance/expenses/${expense.payload.id}/`, "PATCH",
+    { description: "Attempted rewrite of immutable expense" },
+  );
+  expect(attemptedExpenseEdit.status).toBe(405);
+
   // Physical stocktake approval posts an auditable adjustment; reversal restores the ledger.
   const stockBeforeCount = Number(refreshedMaterial.current_stock);
   const stocktake = await api(page, "/api/inventory/stocktakes/", "POST", {
