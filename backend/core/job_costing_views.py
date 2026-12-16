@@ -81,7 +81,7 @@ class JobLabourRateView(APIView):
                         "created_by": profile,
                         "notes": (
                             f"SADACO Final Requirements v2 supplied monthly salary ₹{monthly_salary}; "
-                            hourly allocation uses " + str(productive_hours) + " productive hours/month. "
+                            f"hourly allocation uses {productive_hours} productive hours/month. "
                             "Seeded value is rounded to the two decimal places specified in the document."
                         ),
                     },
