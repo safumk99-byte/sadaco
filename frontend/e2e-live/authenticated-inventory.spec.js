@@ -119,3 +119,125 @@ test("authenticated live inventory workflow persists stock and enforces division
   });
   expect(denied.status()).toBe(403);
 });
+
+
+test("authenticated live purchasing workflow completes PR to payment and posts accepted stock", async ({ request }) => {
+  const identity = await login(request, "live-e2e-manager", "Live-E2E-Manager-2026!");
+  expect(identity.username).toBe("live-e2e-manager");
+  const me = await request.get("/api/auth/me/");
+  expect(me.status()).toBe(200);
+  const permissions = (await me.json()).permissions;
+  for (const code of ["purchasing.supplier.view", "purchasing.request.create", "purchasing.request.submit", "purchasing.request.approve", "purchasing.order.create", "purchasing.invoice.create", "purchasing.receipt.create", "purchasing.receipt.post", "purchasing.payment.record"]) {
+    expect(permissions).toContain(code);
+  }
+
+  const supplierResponse = await request.get("/api/purchasing/suppliers/");
+  expect(supplierResponse.status()).toBe(200);
+  const supplierPayload = await supplierResponse.json();
+  const suppliers = Array.isArray(supplierPayload) ? supplierPayload : supplierPayload.results;
+  const supplier = suppliers.find((item) => item.supplier_code === "LIVE-E2E-SUP");
+  expect(supplier).toBeTruthy();
+
+  const materialResponse = await request.get("/api/inventory/materials/");
+  expect(materialResponse.status()).toBe(200);
+  const materialPayload = await materialResponse.json();
+  const materials = Array.isArray(materialPayload) ? materialPayload : materialPayload.results;
+  const material = materials.find((item) => item.material_code === "LIVE-E2E-MAT-A");
+  expect(material).toBeTruthy();
+
+  const requestResponse = await request.post("/api/purchasing/requests/", {
+    headers: await csrfHeader(request),
+    data: {
+      division: material.division,
+      supplier: supplier.id,
+      request_number: "LIVE-E2E-PR-001",
+      notes: "Authenticated live purchasing workflow",
+      lines: [{ material: material.id, quantity: "2.000", estimated_unit_rate: "100.0000" }],
+    },
+  });
+  expect(requestResponse.status()).toBe(201, await requestResponse.text());
+  const purchaseRequest = await requestResponse.json();
+
+  const submitResponse = await request.post("/api/purchasing/requests/" + purchaseRequest.id + "/submit/", {
+    headers: await csrfHeader(request), data: {},
+  });
+  expect(submitResponse.status()).toBe(200, await submitResponse.text());
+  const approveResponse = await request.post("/api/purchasing/requests/" + purchaseRequest.id + "/approve/", {
+    headers: await csrfHeader(request), data: {},
+  });
+  expect(approveResponse.status()).toBe(200, await approveResponse.text());
+
+  const orderResponse = await request.post("/api/purchasing/requests/" + purchaseRequest.id + "/convert-to-order/", {
+    headers: await csrfHeader(request),
+    data: {
+      purchase_order_number: "LIVE-E2E-PO-001",
+      lines: [{ request_line_id: purchaseRequest.lines[0].id, unit_rate: "110.0000" }],
+    },
+  });
+  expect(orderResponse.status()).toBe(201, await orderResponse.text());
+  const purchaseOrder = await orderResponse.json();
+  expect(purchaseOrder.total_amount).toBe("220.0000");
+
+  const invoiceResponse = await request.post("/api/purchasing/invoices/", {
+    headers: await csrfHeader(request),
+    data: {
+      purchase_order: purchaseOrder.id,
+      invoice_number: "LIVE-E2E-INV-001",
+      invoice_date: "2026-12-16",
+      total_amount: "220.00",
+    },
+  });
+  expect(invoiceResponse.status()).toBe(201, await invoiceResponse.text());
+  const invoice = await invoiceResponse.json();
+
+  const receiptResponse = await request.post("/api/purchasing/goods-receipts/", {
+    headers: await csrfHeader(request),
+    data: {
+      purchase_order: purchaseOrder.id,
+      supplier_invoice: invoice.id,
+      grn_number: "LIVE-E2E-GRN-001",
+      received_date: "2026-12-16",
+      lines: [{
+        purchase_order_line: purchaseOrder.lines[0].id,
+        received_quantity: "2.000",
+        accepted_quantity: "1.500",
+        rejected_quantity: "0.500",
+        discrepancy_reason: "Rejected quantity in E2E fixture",
+      }],
+    },
+  });
+  expect(receiptResponse.status()).toBe(201, await receiptResponse.text());
+  const receipt = await receiptResponse.json();
+  const postResponse = await request.post("/api/purchasing/goods-receipts/" + receipt.id + "/post/", {
+    headers: await csrfHeader(request), data: {},
+  });
+  expect(postResponse.status()).toBe(200, await postResponse.text());
+
+  const movementsResponse = await request.get("/api/inventory/stock-movements/?material=" + material.id);
+  expect(movementsResponse.status()).toBe(200);
+  const movementPayload = await movementsResponse.json();
+  const movements = Array.isArray(movementPayload) ? movementPayload : movementPayload.results;
+  const receiptMovement = movements.find((item) => item.goods_receipt_note === receipt.id && item.movement_type === "purchase_receipt");
+  expect(receiptMovement).toBeTruthy();
+  expect(receiptMovement.quantity).toBe("1.500");
+
+  const paymentResponse = await request.post("/api/purchasing/payments/", {
+    headers: await csrfHeader(request),
+    data: {
+      supplier_invoice: invoice.id,
+      payment_date: "2026-12-16",
+      amount: "100.00",
+      method: "bank",
+      reference: "LIVE-E2E-PAY-001",
+    },
+  });
+  expect(paymentResponse.status()).toBe(201, await paymentResponse.text());
+  const invoicesResponse = await request.get("/api/purchasing/invoices/");
+  expect(invoicesResponse.status()).toBe(200);
+  const invoicePayload = await invoicesResponse.json();
+  const invoices = Array.isArray(invoicePayload) ? invoicePayload : invoicePayload.results;
+  const savedInvoice = invoices.find((item) => item.id === invoice.id);
+  expect(savedInvoice.amount_paid).toBe("100.00");
+  expect(savedInvoice.balance_due).toBe("120.00");
+  expect(savedInvoice.payment_status).toBe("partially_paid");
+});
