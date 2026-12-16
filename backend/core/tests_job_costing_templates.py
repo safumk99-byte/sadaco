@@ -201,3 +201,16 @@ class SuppliedLabourRateSeedTests(TestCase):
         )
         self.assertEqual(manager_rate.hourly_rate, Decimal("125.0000"))
         self.assertIn("200", manager_rate.notes)
+
+
+    def test_non_founder_cannot_seed_supplied_labour_rates(self):
+        user = get_user_model().objects.create_user(username="labour-seed-denied", password="test-password-123")
+        StaffProfile.objects.create(user=user, display_name="Labour Seed Denied")
+        self.client.force_authenticate(user)
+        response = self.client.post("/api/finance/job-labour-rates/", {
+            "action": "seed_supplied",
+            "division": str(self.division.pk),
+            "effective_from": "2026-12-16",
+        }, format="json")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(JobLabourRate.objects.filter(division=self.division).count(), 0)
