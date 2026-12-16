@@ -8,7 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.response import Response
 
-from .models import AuditEvent, DepartmentRevenueAllocation, JobCard, OrderAssignment, OrderItem, OrderStatusEvent, PaymentRecord, ProductionStage, Quotation, SalesOrder, StaffProfile
+from .models import AuditEvent, Department, DepartmentRevenueAllocation, JobCard, OrderAssignment, OrderItem, OrderStatusEvent, PaymentRecord, ProductionStage, Quotation, SalesOrder, StaffProfile
 from .permissions import (
     IsActiveStaff, active_staff_profile, has_permission, is_founder,
     permission_scope_division_ids,
