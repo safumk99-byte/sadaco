@@ -585,3 +585,105 @@ class SalesOrderAPITests(TestCase):
                                       action__in=["order_staff_assigned", "order_staff_unassigned"]).count(),
             2,
         )
+
+
+    def test_department_revenue_allocation_is_founder_only_and_requires_exact_order_total(self):
+        order_response = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-DEPT-ALLOC-001", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(order_response.status_code, 201, order_response.data)
+        order_id = order_response.data["id"]
+        first = Department.objects.create(division=self.division, name="Creatives")
+        second = Department.objects.create(division=self.division, name="CNC")
+
+        denied = self.client.post(
+            f"/api/sales-orders/{order_id}/department-revenue-allocation/",
+            {"allocations": [
+                {"department": str(first.pk), "amount": "600.00"},
+                {"department": str(second.pk), "amount": "400.00"},
+            ]}, format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        self.client.force_authenticate(self.founder_user)
+        invalid = self.client.post(
+            f"/api/sales-orders/{order_id}/department-revenue-allocation/",
+            {"allocations": [
+                {"department": str(first.pk), "amount": "600.00"},
+                {"department": str(second.pk), "amount": "399.99"},
+            ]}, format="json",
+        )
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(DepartmentRevenueAllocation.objects.filter(sales_order_id=order_id).count(), 0)
+
+        created = self.client.post(
+            f"/api/sales-orders/{order_id}/department-revenue-allocation/",
+            {"allocations": [
+                {"department": str(first.pk), "amount": "600.00"},
+                {"department": str(second.pk), "amount": "400.00"},
+            ], "reason": "Founder approved department revenue split."},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data["allocated_total"], "1000.00")
+        self.assertEqual(created.data["revision"], 1)
+        self.assertEqual(len(created.data["lines"]), 2)
+
+        revised = self.client.post(
+            f"/api/sales-orders/{order_id}/department-revenue-allocation/",
+            {"allocations": [
+                {"department": str(first.pk), "amount": "700.00"},
+                {"department": str(second.pk), "amount": "300.00"},
+            ], "reason": "Corrected allocation after Founder review."},
+            format="json",
+        )
+        self.assertEqual(revised.status_code, 201, revised.data)
+        self.assertEqual(revised.data["revision"], 2)
+        self.assertEqual(DepartmentRevenueAllocation.objects.filter(sales_order_id=order_id).count(), 4)
+        self.assertEqual(
+            AuditEvent.objects.filter(
+                entity_type="SalesOrder", entity_id=order_id,
+                action="department_revenue_allocated",
+            ).count(),
+            2,
+        )
+        current = self.client.get(
+            f"/api/sales-orders/{order_id}/department-revenue-allocation/"
+        )
+        self.assertEqual(current.status_code, 200)
+        self.assertEqual(current.data["revision"], 2)
+        self.assertEqual(
+            {line["department_name"]: line["amount"] for line in current.data["lines"]},
+            {"Creatives": "700.00", "CNC": "300.00"},
+        )
+
+    def test_department_revenue_allocation_rejects_foreign_division_and_duplicate_departments(self):
+        order_response = self.client.post(
+            "/api/sales-orders/",
+            {"order_number": "SO-DEPT-ALLOC-002", "quotation": str(self.quotation.pk)},
+            format="json",
+        )
+        self.assertEqual(order_response.status_code, 201, order_response.data)
+        order_id = order_response.data["id"]
+        foreign_division = Division.objects.create(code="other-division", name="Other Division")
+        foreign_department = Department.objects.create(division=foreign_division, name="Other Department")
+        local_department = Department.objects.create(division=self.division, name="Local Department")
+        self.client.force_authenticate(self.founder_user)
+
+        foreign = self.client.post(
+            f"/api/sales-orders/{order_id}/department-revenue-allocation/",
+            {"allocations": [{"department": str(foreign_department.pk), "amount": "1000.00"}]},
+            format="json",
+        )
+        self.assertEqual(foreign.status_code, 400)
+        duplicate = self.client.post(
+            f"/api/sales-orders/{order_id}/department-revenue-allocation/",
+            {"allocations": [
+                {"department": str(local_department.pk), "amount": "500.00"},
+                {"department": str(local_department.pk), "amount": "500.00"},
+            ]}, format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertEqual(DepartmentRevenueAllocation.objects.filter(sales_order_id=order_id).count(), 0)
