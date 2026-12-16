@@ -391,6 +391,7 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
     def department_revenue_allocation(self, request, pk=None):
         order = self.get_object()
         profile = active_staff_profile(request.user)
+        order = SalesOrder.objects.select_for_update().get(pk=order.pk)
         latest_revision = DepartmentRevenueAllocation.objects.filter(
             sales_order=order
         ).order_by("-revision").values_list("revision", flat=True).first()
