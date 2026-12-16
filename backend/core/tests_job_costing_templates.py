@@ -113,8 +113,8 @@ class JobPricingCalculatorTests(TestCase):
                 }, format="json")
                 self.assertEqual(response.status_code, 200, response.data)
                 self.assertEqual(response.data["pricing_mode"], mode)
-                self.assertEqual(response.data["total_revenue"], expected_revenue)
-                self.assertEqual(response.data["expected_profit"], expected_profit)
+                self.assertEqual(Decimal(response.data["total_revenue"]), Decimal(expected_revenue))
+                self.assertEqual(Decimal(response.data["expected_profit"]), Decimal(expected_profit))
                 self.assertFalse(response.data["persisted"])
 
 
