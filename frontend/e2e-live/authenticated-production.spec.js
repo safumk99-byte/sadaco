@@ -42,6 +42,7 @@ test("authenticated production, costing, QC and delivery workflow", async ({ pag
   const identity = await api(page, "/api/auth/me/");
   expect(identity.status).toBe(200);
   expect(identity.payload.roles).toContain("live-e2e-manager-a");
+  const staffId = identity.payload.id;
 
   const orders = await api(page, "/api/sales-orders/");
   expect(orders.status).toBe(200);
