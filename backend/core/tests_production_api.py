@@ -481,6 +481,24 @@ class ProductionAPITests(TestCase):
         self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("35.0000"))
         self.assertEqual(closed.data["material_reconciliation"][0]["status"], "balanced")
 
+    def test_job_costing_cannot_be_closed_more_than_once(self):
+        created = self.create_job_card("PRODUCTION-COST-DUPLICATE-CLOSE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        JobCostClosure.objects.create(
+            job_card=job, closed_by=self.manager, notes="Existing immutable closure"
+        )
+
+        response = self.client.post(
+            f"/api/job-cards/{job.pk}/costing/",
+            {"record_type": "close", "notes": "Duplicate close attempt"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn("already been closed", str(response.data["detail"]))
+        self.assertEqual(JobCostClosure.objects.filter(job_card=job).count(), 1)
+
     def test_job_costing_close_rejects_open_work_timers(self):
         created = self.create_job_card("PRODUCTION-COST-OPEN-TIMER-001")
         self.assertEqual(created.status_code, 201, created.data)
