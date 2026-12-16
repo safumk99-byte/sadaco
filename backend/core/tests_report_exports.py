@@ -124,3 +124,13 @@ class OperationalExportTests(TestCase):
         self.assertIn("1250.00", content)
         self.assertIn("department", content)
         self.assertIn("pending_job_costing", content)
+
+        xlsx = self.client.get(url, {"export_format": "xlsx"})
+        self.assertEqual(xlsx.status_code, 200, xlsx.content[:1000])
+        self.assertTrue(xlsx.content.startswith(b"PK"))
+        self.assertEqual(xlsx["X-Export-Rows"], "2")
+
+        pdf = self.client.get(url, {"export_format": "pdf"})
+        self.assertEqual(pdf.status_code, 200, pdf.content[:1000])
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertEqual(pdf["X-Export-Rows"], "2")
