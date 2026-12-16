@@ -1456,3 +1456,7 @@ from .finance_models import (  # noqa: E402,F401
 from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure  # noqa: E402,F401
 
 from .machine_schedule_models import MachineAsset, MachineSchedule, MachineMaintenanceRecord  # noqa: E402,F401
+
+
+# Founder-approved, revisioned department revenue allocation history.
+from .department_revenue_models import DepartmentRevenueAllocation  # noqa: E402,F401
