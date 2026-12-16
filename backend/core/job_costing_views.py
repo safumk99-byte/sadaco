@@ -77,3 +77,73 @@ class JobLabourRateView(APIView):
             "staff": str(staff.pk) if staff else None,
             "hourly_rate": str(rate.hourly_rate), "effective_from": rate.effective_from.isoformat(),
         }, status=201)
+
+
+class JobPricingCalculatorView(APIView):
+    """Transparent quote calculator; it never persists or invents a selling price."""
+
+    permission_classes = [IsActiveStaff]
+
+    def post(self, request):
+        from .permissions import has_permission
+        profile = active_staff_profile(request.user)
+        division_id = request.data.get("division")
+        if not (is_founder(profile) or has_permission(profile, "finance.cashbook.view", division_id=division_id)):
+            raise PermissionDenied("Pricing calculations are restricted to authorized finance users.")
+
+        def number(field, *, required=True, default=None):
+            raw = request.data.get(field, default)
+            if raw in (None, ""):
+                if required:
+                    raise ValidationError({field: "This value is required."})
+                return None
+            try:
+                value = Decimal(str(raw))
+            except (InvalidOperation, ValueError, TypeError):
+                raise ValidationError({field: "Enter a valid number."})
+            if not value.is_finite() or value < 0:
+                raise ValidationError({field: "Enter a finite, non-negative number."})
+            return value
+
+        total_cost = number("total_cost")
+        quantity = number("quantity", default="1")
+        if quantity <= 0:
+            raise ValidationError({"quantity": "Quantity must be greater than zero."})
+        unit_cost = total_cost / quantity
+        mode = str(request.data.get("pricing_mode", "")).strip()
+        discount = number("discount_percentage", required=False, default="0") or Decimal("0")
+        if discount > 100:
+            raise ValidationError({"discount_percentage": "Discount cannot exceed 100%."})
+
+        if mode == "fixed_profit":
+            fixed_profit = number("fixed_profit_per_unit")
+            base_price = unit_cost + fixed_profit
+        elif mode == "percentage_markup":
+            markup = number("markup_percentage")
+            base_price = unit_cost * (Decimal("1") + markup / Decimal("100"))
+        elif mode == "target_margin":
+            margin = number("target_margin_percentage")
+            if margin >= 100:
+                raise ValidationError({"target_margin_percentage": "Target margin must be below 100%."})
+            base_price = unit_cost / (Decimal("1") - margin / Decimal("100"))
+        elif mode in {"manual", "wholesale", "retail", "bulk"}:
+            base_price = number("entered_unit_price")
+        else:
+            raise ValidationError({"pricing_mode": "Choose fixed_profit, percentage_markup, target_margin, manual, wholesale, retail or bulk."})
+
+        final_unit_price = base_price * (Decimal("1") - discount / Decimal("100"))
+        revenue = final_unit_price * quantity
+        profit = revenue - total_cost
+        margin = (profit / revenue * Decimal("100")) if revenue > 0 else None
+        markup_value = (profit / total_cost * Decimal("100")) if total_cost > 0 else None
+        return Response({
+            "currency": "INR", "pricing_mode": mode, "quantity": str(quantity),
+            "total_cost": str(total_cost), "unit_cost": str(unit_cost),
+            "base_unit_price": str(base_price), "discount_percentage": str(discount),
+            "final_unit_price": str(final_unit_price), "total_revenue": str(revenue),
+            "expected_profit": str(profit),
+            "margin_percentage": str(margin) if margin is not None else None,
+            "markup_percentage": str(markup_value) if markup_value is not None else None,
+            "persisted": False,
+            "note": "Calculation only. Verify actual costs, applicable tax and customer-approved price before recording a quotation.",
+        })
