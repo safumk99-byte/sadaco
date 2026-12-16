@@ -10,7 +10,7 @@ from .site_visit_models import SiteVisit
 from .site_visit_services import complete_site_visit, decide_site_visit, submit_site_visit_for_approval
 
 from .models import (
-    AuditEvent, Customer, Department, DesignRecord, DesignRevision, Division, JobCard, OrderAssignment, OrderStatusEvent, Permission, ProductionStage, Quotation,
+    AuditEvent, Customer, Department, DepartmentRevenueAllocation, DesignRecord, DesignRevision, Division, JobCard, OrderAssignment, OrderStatusEvent, Permission, ProductionStage, Quotation,
     QuotationItem, Role, RolePermission, SalesOrder, StaffDivision,
     StaffProfile, StaffRole, PaymentRecord,
 )
