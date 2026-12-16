@@ -500,7 +500,7 @@ class ProductionAPITests(TestCase):
         self.assertEqual(JobCostClosure.objects.filter(job_card=job).count(), 1)
 
     def test_job_costing_close_rejects_missing_material_rate(self):
-        created = self.create_job_card("PRODUCTION-COST-MISSING-MATERIAL-RATE-001")
+        created = self.create_job_card("COST-MISSING-MAT-RATE-01")
         self.assertEqual(created.status_code, 201, created.data)
         job = JobCard.objects.get(pk=created.data["id"])
         material = InventoryMaterial.objects.create(
@@ -526,7 +526,7 @@ class ProductionAPITests(TestCase):
 
     def test_job_costing_close_rejects_missing_labour_rate(self):
         from datetime import timedelta
-        created = self.create_job_card("PRODUCTION-COST-MISSING-LABOUR-RATE-001")
+        created = self.create_job_card("COST-MISSING-LAB-RATE-01")
         self.assertEqual(created.status_code, 201, created.data)
         job = JobCard.objects.get(pk=created.data["id"])
         started = timezone.now() - timedelta(hours=1)
