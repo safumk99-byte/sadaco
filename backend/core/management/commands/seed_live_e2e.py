@@ -20,7 +20,7 @@ PERMISSIONS = (
     "design.manage", "production.jobcard.create", "production.jobcard.view",
     "production.stage.view", "production.stage.assign", "production.stage.manage",
     "production.qc.inspect", "production.delivery.manage",
-    "finance.cashbook.view", "finance.expense.record",
+    "finance.cashbook.view", "finance.expense.record", "sales_order.view",
 )
 
 class Command(BaseCommand):
