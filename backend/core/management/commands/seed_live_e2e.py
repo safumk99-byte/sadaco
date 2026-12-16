@@ -1,4 +1,5 @@
 from decimal import Decimal
+from uuid import UUID
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from core.inventory_models import InventoryMaterial
@@ -22,8 +23,12 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         User = get_user_model()
-        for suffix in ("a", "b"):
+        for suffix, division_id in (
+            ("a", UUID("00000000-0000-4000-8000-00000000000a")),
+            ("b", UUID("00000000-0000-4000-8000-00000000000b")),
+        ):
             division, _ = Division.objects.update_or_create(
+                id=division_id,
                 code=f"live-e2e-{suffix}",
                 defaults={
                     "name": f"Live E2E Division {suffix.upper()}",
