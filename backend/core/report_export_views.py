@@ -128,7 +128,7 @@ class OperationalExportView(APIView):
             "purchases": ["division", "purchase_order", "supplier", "order_date", "expected_date", "status", "material_code", "material", "quantity", "unit_rate", "line_total"],
             "stock": ["division", "date", "material_code", "material", "movement_type", "direction", "quantity", "unit_rate", "job_number", "reference", "reason"],
             "job-costing": ["division", "job_number", "order_number", "department", "material_cost", "wastage_cost", "machine_cost", "labour_cost", "adjustments", "actual_cost", "estimate_cost", "variance", "complete"],
-            "profitability": ["division", "sales_total", "receivables", "expenses", "supplier_payments", "job_cost_total", "gross_profit", "net_profit", "profit_status"],
+            "profitability": ["row_type", "division", "department", "sales_total", "receivables", "expenses", "supplier_payments", "job_cost_total", "gross_profit", "allocated_revenue", "department_job_cost", "department_gross_profit", "allocation_status", "unallocated_orders", "net_profit", "profit_status"],
         }[dataset]
 
     def _rows(self, dataset, request, allowed_ids, division):
@@ -228,8 +228,24 @@ class OperationalExportView(APIView):
         if response.status_code >= 400:
             raise ValidationError({"detail": "Finance report could not be generated for this export."})
         division_rows = response.data.get("division_summary", [])
-        return [{"division": r["division_name"], "sales_total": r["sales_total"],
-            "receivables": r["customer_receivables"], "expenses": r["expenses"],
-            "supplier_payments": r["supplier_payments"], "job_cost_total": r["job_cost_total"] or "",
-            "gross_profit": r["gross_profit"] or "", "net_profit": r["net_profit"] or "",
-            "profit_status": r["profit_status"]} for r in division_rows]
+        department_rows = response.data.get("department_profitability", [])
+        output = [{
+            "row_type": "division", "division": row["division_name"], "department": "",
+            "sales_total": row["sales_total"], "receivables": row["customer_receivables"],
+            "expenses": row["expenses"], "supplier_payments": row["supplier_payments"],
+            "job_cost_total": row["job_cost_total"] or "", "gross_profit": row["gross_profit"] or "",
+            "allocated_revenue": "", "department_job_cost": "", "department_gross_profit": "",
+            "allocation_status": "", "unallocated_orders": "",
+            "net_profit": row["net_profit"] or "", "profit_status": row["profit_status"],
+        } for row in division_rows]
+        output.extend({
+            "row_type": "department", "division": row["division_name"], "department": row["department_name"],
+            "sales_total": "", "receivables": "", "expenses": "", "supplier_payments": "",
+            "job_cost_total": "", "gross_profit": "", "allocated_revenue": row["allocated_revenue"],
+            "department_job_cost": row["job_cost_total"] or "",
+            "department_gross_profit": row["gross_profit"] or "",
+            "allocation_status": row["allocation_status"],
+            "unallocated_orders": row["unallocated_orders"],
+            "net_profit": "", "profit_status": row["job_cost_status"],
+        } for row in department_rows)
+        return output
