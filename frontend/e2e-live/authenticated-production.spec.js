@@ -132,4 +132,110 @@ test("authenticated production, costing, QC and delivery workflow", async ({ pag
   expect(closure.payload.closure.closed).toBe(true);
   expect(closure.payload.cost_status).toBe("complete");
   expect(closure.payload.revenue_allocation).toBe("not_allocated");
+  for (const stageCode of [
+    "design", "acrylic-laser-cutting", "assembly-sticking",
+    "polishing-painting", "electrical-led",
+  ]) {
+    const progress = await api(page,
+      `/api/production-stages/${stages[stageCode].id}/progress/`,
+      "POST", { status: "completed", note: "Completed in authenticated E2E" });
+    expect(progress.status).toBe(200);
+  }
+
+  const evidence = await uploadEvidence(page, stages["wood-cnc-cutting"].id);
+  expect(evidence.status).toBe(201);
+  const checklist = {
+    design: { result: "passed" },
+    measurements: { result: "passed" },
+    cutting: { result: "failed" },
+    assembly: { result: "passed" },
+    sticking: { result: "passed" },
+    polishing: { result: "passed" },
+    finishing: { result: "passed" },
+    colour: { result: "passed" },
+    electrical_led: { result: "passed" },
+    appearance: { result: "passed" },
+    packing: { result: "passed" },
+  };
+  const failedInspection = await api(page, "/api/production/qc-inspections/", "POST", {
+    job_card: job.id, checklist_results: checklist,
+    defects: [{
+      checklist_item: "cutting", defect_type: "dimension correction",
+      severity: "major", description: "Cutting dimension requires rework",
+      rework_stage: stages["wood-cnc-cutting"].id, assigned_to: staffId,
+    }],
+    evidence_file: evidence.payload.id,
+    remarks: "First inspection requires production rework",
+  });
+  expect(failedInspection.status).toBe(201);
+  expect(failedInspection.payload.status).toBe("rework_required");
+
+  const rework = await api(page,
+    `/api/production-stages/${stages["wood-cnc-cutting"].id}/progress/`,
+    "POST", { status: "completed", note: "QC rework completed" });
+  expect(rework.status).toBe(200);
+  expect(rework.payload.status).toBe("completed");
+
+  const passedChecklist = Object.fromEntries(Object.keys(checklist).map((key) =>
+    [key, { result: "passed" }]));
+  const passedInspection = await api(page, "/api/production/qc-inspections/", "POST", {
+    job_card: job.id, checklist_results: passedChecklist, defects: [],
+    reinspection_of: failedInspection.payload.id,
+    evidence_file: evidence.payload.id,
+    remarks: "Reinspection passed after completed rework",
+  });
+  expect(passedInspection.status).toBe(201);
+  expect(passedInspection.payload.status).toBe("passed");
+
+  const packing = await api(page,
+    `/api/production-stages/${stages["packing-installation"].id}/progress/`,
+    "POST", { status: "completed", note: "Packing completed after QC pass" });
+  expect(packing.status).toBe(200);
+
+  const delivery = await api(page, "/api/production/deliveries/", "POST", {
+    job_card: job.id, delivery_address: "Live E2E Test Address",
+    contact_name: "E2E Customer", contact_phone: "9000000000",
+    installation_required: true,
+  });
+  expect(delivery.status).toBe(201);
+  const deliveryId = delivery.payload.id;
+  const scheduledAt = new Date(Date.now() + 86400000).toISOString();
+
+  const scheduled = await api(page,
+    `/api/production/deliveries/${deliveryId}/transition/`,
+    "POST", { status: "scheduled", scheduled_at: scheduledAt, assigned_staff: staffId });
+  expect(scheduled.status).toBe(200);
+  expect(scheduled.payload.status).toBe("scheduled");
+
+  const dispatched = await api(page,
+    `/api/production/deliveries/${deliveryId}/transition/`,
+    "POST", { status: "out_for_delivery" });
+  expect(dispatched.status).toBe(200);
+  expect(dispatched.payload.status).toBe("out_for_delivery");
+
+  const delivered = await api(page,
+    `/api/production/deliveries/${deliveryId}/transition/`,
+    "POST", {
+      status: "delivered",
+      customer_confirmation: "Customer confirmed receipt in E2E",
+      evidence_file: evidence.payload.id,
+    });
+  expect(delivered.status).toBe(200);
+  expect(delivered.payload.status).toBe("delivered");
+
+  const installationPending = await api(page,
+    `/api/production/deliveries/${deliveryId}/transition/`,
+    "POST", { status: "installation_pending" });
+  expect(installationPending.status).toBe(200);
+
+  const installed = await api(page,
+    `/api/production/deliveries/${deliveryId}/transition/`,
+    "POST", {
+      status: "installation_completed",
+      customer_confirmation: "Customer accepted installation and handover",
+      evidence_file: evidence.payload.id,
+    });
+  expect(installed.status).toBe(200);
+  expect(installed.payload.status).toBe("installation_completed");
+
 });
