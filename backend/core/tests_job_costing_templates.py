@@ -58,3 +58,37 @@ class JobCostingTemplateAPITests(TestCase):
             "template_lines": [{"cost_type": "material", "description": "Material"}],
         }, format="json")
         self.assertEqual(response.status_code, 403)
+
+
+class JobPricingCalculatorTests(TestCase):
+    def setUp(self):
+        division = Division.objects.create(code="pricing-a", name="Pricing Division A")
+        user = get_user_model().objects.create_user(username="pricing-founder", password="test-password-123")
+        staff = StaffProfile.objects.create(user=user, display_name="Pricing Founder")
+        role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=staff, role=role)
+        self.division = division
+        self.client = APIClient()
+        self.client.force_authenticate(user)
+
+    def test_markup_discount_calculates_margin_and_markup_without_persisting(self):
+        response = self.client.post("/api/finance/pricing-calculator/", {
+            "division": str(self.division.pk), "total_cost": "100",
+            "quantity": "2", "pricing_mode": "percentage_markup",
+            "markup_percentage": "20", "discount_percentage": "10",
+        }, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["unit_cost"], "50")
+        self.assertEqual(response.data["base_unit_price"], "60.0")
+        self.assertEqual(response.data["final_unit_price"], "54.00")
+        self.assertEqual(response.data["total_revenue"], "108.00")
+        self.assertEqual(response.data["expected_profit"], "8.00")
+        self.assertFalse(response.data["persisted"])
+
+    def test_target_margin_must_be_below_one_hundred_percent(self):
+        response = self.client.post("/api/finance/pricing-calculator/", {
+            "division": str(self.division.pk), "total_cost": "100",
+            "quantity": "1", "pricing_mode": "target_margin",
+            "target_margin_percentage": "100",
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
