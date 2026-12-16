@@ -23,6 +23,7 @@ from .finance_statement_views import FinanceStatementOptionsView, CustomerAccoun
 from .finance_account_views import FinanceAccountView
 from .job_costing_views import JobLabourRateView
 from .finance_reconciliation_views import FinanceReconciliationView, FinanceReconciliationLinesView, FinanceReconciliationMatchView, FinanceReconciliationCompleteView
+from .report_export_views import OperationalExportView
 
 router = DefaultRouter()
 router.register("audit-events", FounderAuditEventViewSet, basename="audit-event")
@@ -76,6 +77,7 @@ urlpatterns = [
     path("finance/reconciliations/<uuid:reconciliation_id>/lines/<uuid:line_id>/match/", FinanceReconciliationMatchView.as_view(), name="finance-reconciliation-match"),
     path("finance/reconciliations/<uuid:reconciliation_id>/complete/", FinanceReconciliationCompleteView.as_view(), name="finance-reconciliation-complete"),
     path("finance/reports/", FinanceReportsView.as_view(), name="finance-reports"),
+    path("reports/exports/<str:dataset>/", OperationalExportView.as_view(), name="operational-report-export"),
     path("finance/account-statement-options/", FinanceStatementOptionsView.as_view(), name="finance-account-statement-options"),
     path("finance/customer-statements/", CustomerAccountStatementView.as_view(), name="finance-customer-statements"),
     path("finance/supplier-statements/", SupplierAccountStatementView.as_view(), name="finance-supplier-statements"),
