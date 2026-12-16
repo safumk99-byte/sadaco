@@ -176,7 +176,7 @@ class FinanceReportsView(APIView):
             dept_cost_complete = bool(dept_jobs) and all(result["complete"] for _, result in dept_jobs)
             dept_cost_total = sum((result["actual_cost"] for _, result in dept_jobs), Decimal("0.00")) if dept_cost_complete else None
             dept_revenue = allocated_revenue.get(department.pk, Decimal("0.00"))
-            allocation_complete = unallocated_order_count == 0
+            division_unallocated_orders = orders.filter(division=department.division).exclude(pk__in=allocated_order_ids).count()\n            allocation_complete = division_unallocated_orders == 0
             department_rows.append({
                 "department_id": str(department.pk),
                 "department_name": department.name,
@@ -186,7 +186,7 @@ class FinanceReportsView(APIView):
                 "job_cost_total": str(dept_cost_total) if dept_cost_total is not None else None,
                 "gross_profit": str(dept_revenue - dept_cost_total) if allocation_complete and dept_cost_total is not None else None,
                 "allocation_status": "complete" if allocation_complete else "pending_allocation",
-                "unallocated_orders": unallocated_order_count,
+                "unallocated_orders": division_unallocated_orders,
                 "job_cost_status": "complete" if dept_cost_total is not None else "pending_job_costing",
                 "job_cards": len(dept_jobs),
             })
