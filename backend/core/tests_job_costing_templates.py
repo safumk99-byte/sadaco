@@ -97,6 +97,27 @@ class JobPricingCalculatorTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
 
+    def test_fixed_profit_manual_wholesale_retail_and_bulk_modes(self):
+        cases = (
+            ("fixed_profit", {"fixed_profit_per_unit": "15"}, "130.00", "30.00"),
+            ("manual", {"entered_unit_price": "60"}, "120.00", "20.00"),
+            ("wholesale", {"entered_unit_price": "55"}, "110.00", "10.00"),
+            ("retail", {"entered_unit_price": "75"}, "150.00", "50.00"),
+            ("bulk", {"entered_unit_price": "52.50"}, "105.00", "5.00"),
+        )
+        for mode, extra, expected_revenue, expected_profit in cases:
+            with self.subTest(mode=mode):
+                response = self.client.post("/api/finance/pricing-calculator/", {
+                    "division": str(self.division.pk), "total_cost": "100",
+                    "quantity": "2", "pricing_mode": mode, **extra,
+                }, format="json")
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.data["pricing_mode"], mode)
+                self.assertEqual(response.data["total_revenue"], expected_revenue)
+                self.assertEqual(response.data["expected_profit"], expected_profit)
+                self.assertFalse(response.data["persisted"])
+
+
 class SuppliedLabourRateSeedTests(TestCase):
     def setUp(self):
         self.division = Division.objects.create(code="labour-seed-a", name="Labour Seed Division")
@@ -180,24 +201,3 @@ class SuppliedLabourRateSeedTests(TestCase):
         )
         self.assertEqual(manager_rate.hourly_rate, Decimal("125.0000"))
         self.assertIn("200", manager_rate.notes)
-
-
-    def test_fixed_profit_manual_wholesale_retail_and_bulk_modes(self):
-        cases = (
-            ("fixed_profit", {"fixed_profit_per_unit": "15"}, "130.00", "30.00"),
-            ("manual", {"entered_unit_price": "60"}, "120.00", "20.00"),
-            ("wholesale", {"entered_unit_price": "55"}, "110.00", "10.00"),
-            ("retail", {"entered_unit_price": "75"}, "150.00", "50.00"),
-            ("bulk", {"entered_unit_price": "52.50"}, "105.00", "5.00"),
-        )
-        for mode, extra, expected_revenue, expected_profit in cases:
-            with self.subTest(mode=mode):
-                response = self.client.post("/api/finance/pricing-calculator/", {
-                    "division": str(self.division.pk), "total_cost": "100",
-                    "quantity": "2", "pricing_mode": mode, **extra,
-                }, format="json")
-                self.assertEqual(response.status_code, 200, response.data)
-                self.assertEqual(response.data["pricing_mode"], mode)
-                self.assertEqual(response.data["total_revenue"], expected_revenue)
-                self.assertEqual(response.data["expected_profit"], expected_profit)
-                self.assertFalse(response.data["persisted"])
