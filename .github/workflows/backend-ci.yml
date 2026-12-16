@@ -137,7 +137,7 @@ jobs:
       - name: Apply PostgreSQL migrations for live API
         working-directory: backend
         run: python manage.py migrate --noinput
-      - name: Seed authenticated live E2E identities and inventory fixtures
+      - name: Seed authenticated live E2E identities, inventory and purchasing fixtures
         working-directory: backend
         run: python manage.py seed_live_e2e
       - uses: actions/setup-node@v4
