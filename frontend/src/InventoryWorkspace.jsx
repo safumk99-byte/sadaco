@@ -13,6 +13,10 @@ export default function InventoryWorkspace({ user, options, onError }) {
   const canStockPost = can("inventory.stock.post");
   const canStockReverse = can("inventory.stock.reverse");
   const canRateManage = can("inventory.rate.manage");
+  async function exportInventory(format, dataset) {
+    try { await api.download(`/reports/exports/${dataset}/?format=${format}`, `sadaco-${dataset}.${format}`); }
+    catch (error) { onError(error.message); }
+  }
   const canOffcutManage = can("inventory.offcut.manage");
   const [tab, setTab] = useState("materials");
   const [materials, setMaterials] = useState([]);
@@ -229,6 +233,8 @@ export default function InventoryWorkspace({ user, options, onError }) {
       {formAllowed && <button className="primary" onClick={() => showForm ? setShowForm(false) : openForm()}>{showForm ? "Close form" : tab === "materials" ? "＋ Add material" : tab === "movements" ? "＋ Post stock movement" : tab === "rates" ? "＋ Add rate" : tab === "offcuts" ? "＋ Register offcut" : "＋ Record physical count"}</button>}
       {user.is_founder && <><select aria-label="Catalogue division" value={seedDivision} onChange={e => setSeedDivision(e.target.value)}><option value="">Select division</option>{(options.divisions || []).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><button className="secondary" onClick={seedStandardCatalog} disabled={saving || !seedDivision}>Load SADACO catalogue</button></>}
       {tab === "materials" && <button className={lowStockOnly ? "tab active" : "secondary"} onClick={() => setLowStockOnly(value => !value)}>{lowStockOnly ? "Show all materials" : `Low stock only (${materials.filter(item => item.low_stock).length})`}</button>}
+      {tab === "materials" && can("inventory.rate.view") && <><button className="secondary" onClick={() => exportInventory("xlsx","material-rates")}>Export rates XLSX</button><button className="secondary" onClick={() => exportInventory("pdf","material-rates")}>Export rates PDF</button></>}
+      {tab === "movements" && can("inventory.stock.view") && <><button className="secondary" onClick={() => exportInventory("xlsx","stock")}>Export stock XLSX</button><button className="secondary" onClick={() => exportInventory("pdf","stock")}>Export stock PDF</button></>}
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
     {notice && <div className="panel"><p>{notice}</p></div>}
