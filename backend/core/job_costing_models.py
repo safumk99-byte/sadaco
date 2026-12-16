@@ -248,3 +248,61 @@ class JobCostClosure(UUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Job cost closures cannot be deleted.")
+
+
+class JobCostingTemplate(UUIDModel, TimeStampedModel):
+    """Reusable, division-scoped cost structure; deliberately stores no assumed prices."""
+
+    division = models.ForeignKey(Division, on_delete=models.PROTECT, related_name="job_costing_templates")
+    name = models.CharField(max_length=160)
+    product_type = models.CharField(max_length=100, blank=True)
+    description = models.TextField(blank=True)
+    # Each line stores a cost category and optional physical planning dimensions only.
+    # Rates and amounts are entered for the actual job and are never inferred here.
+    template_lines = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(StaffProfile, on_delete=models.PROTECT, related_name="created_job_costing_templates")
+
+    class Meta:
+        ordering = ["division__name", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["division", "name"], name="uq_job_cost_template_div_name"),
+        ]
+
+    def clean(self):
+        if not self._state.adding and self.division_id:
+            previous = type(self).objects.filter(pk=self.pk).first()
+            if previous and previous.division_id != self.division_id:
+                raise ValidationError({"division": "A costing template cannot be moved between divisions."})
+        if self.created_by_id and self.division_id and not staff_has_division_access(self.created_by_id, self.division_id):
+            from .permissions import is_founder
+            if not is_founder(self.created_by):
+                raise ValidationError({"created_by": "Template author must have access to the selected division."})
+        if not isinstance(self.template_lines, list):
+            raise ValidationError({"template_lines": "Template lines must be a list."})
+        allowed = set(JobCostEstimate.CostType.values)
+        for index, line in enumerate(self.template_lines):
+            if not isinstance(line, dict):
+                raise ValidationError({"template_lines": f"Line {index + 1} must be an object."})
+            if line.get("cost_type") not in allowed:
+                raise ValidationError({"template_lines": f"Line {index + 1} has an invalid cost category."})
+            if not str(line.get("description", "")).strip():
+                raise ValidationError({"template_lines": f"Line {index + 1} requires a description."})
+            for field in ("planned_quantity", "planned_minutes", "planned_area_sq_ft", "planned_hours", "planned_rate"):
+                value = line.get(field)
+                if value not in (None, ""):
+                    try:
+                        number = Decimal(str(value))
+                    except Exception:
+                        raise ValidationError({"template_lines": f"Line {index + 1} has an invalid {field}."})
+                    if not number.is_finite() or number < 0:
+                        raise ValidationError({"template_lines": f"Line {index + 1} {field} must be finite and non-negative."})
+            if "amount" in line or "rate" in line:
+                raise ValidationError({"template_lines": "Templates cannot store assumed prices or cost amounts; enter verified rates on the job."})
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Costing templates are retained for audit; deactivate them instead.")
