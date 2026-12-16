@@ -5,9 +5,9 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from core.inventory_models import InventoryMaterial
 from core.models import (Customer, Department, DesignRecord, DesignRevision, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole)
-from core.services import record_design_approval
 from core.purchasing_models import Supplier
 from core.machine_models import MachineRate
+from core.machine_schedule_models import MachineAsset
 
 PERMISSIONS = (
     "purchasing.supplier.view", "purchasing.supplier.manage",
@@ -132,13 +132,12 @@ class Command(BaseCommand):
                     design_record=design, revision_number=1,
                     defaults={"status": "submitted", "created_by": profile},
                 )
-                if revision.locked_at is None:
-                    record_design_approval(
-                        revision_id=revision.pk, reviewer_type="customer",
-                        decision="approved", actor=profile,
-                    )
-                    record_design_approval(
-                        revision_id=revision.pk, reviewer_type="manager",
-                        decision="approved", actor=profile,
-                    )
+                MachineAsset.objects.get_or_create(
+                    division=division, asset_code="E2E-CNC-001",
+                    defaults={
+                        "name": "Live E2E CNC Machine",
+                        "machine_type": MachineAsset.MachineType.CNC,
+                        "location": "E2E Test Cell",
+                    },
+                )
         self.stdout.write(self.style.SUCCESS("Created two division-scoped live E2E fixtures."))
