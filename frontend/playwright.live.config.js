@@ -18,7 +18,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "cd ../backend && python manage.py runserver 127.0.0.1:8000 --noreload",
+      command: "cd ../backend && python manage.py seed_live_e2e && python manage.py runserver 127.0.0.1:8000 --noreload",
       url: "http://127.0.0.1:8000/api/auth/csrf/",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
