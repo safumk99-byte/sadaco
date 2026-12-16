@@ -12,6 +12,9 @@ class DepartmentRevenueAllocationQuerySet(models.QuerySet):
     def bulk_update(self, objs, fields, batch_size=None):
         raise ValidationError("Revenue allocation history is immutable.")
 
+    def bulk_create(self, objs, **kwargs):
+        raise ValidationError("Revenue allocation history must be created through validated append-only records.")
+
     def delete(self):
         raise ValidationError("Revenue allocation history cannot be deleted.")
 
@@ -48,6 +51,8 @@ class DepartmentRevenueAllocation(models.Model):
         if self.sales_order_id and self.department_id:
             if self.sales_order.division_id != self.department.division_id:
                 raise ValidationError({"department": "Department must belong to the sales order division."})
+            if not self.department.is_active:
+                raise ValidationError({"department": "Only active departments can receive sales-order revenue."})
         self.full_clean()
         super().save(*args, **kwargs)
 
