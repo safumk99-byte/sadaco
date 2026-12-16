@@ -65,6 +65,7 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
 
   const supplier = suppliers.payload.find((row) => row.supplier_code === "E2E-SUP-A");
   const material = materials.payload.find((row) => row.material_code === "E2E-MAT-A");
+  const openingStock = Number(material.current_stock);
   const request = await api(page, "/api/purchasing/requests/", "POST", {
     division: supplier.division,
     supplier: supplier.id,
@@ -122,7 +123,7 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
 
   const refreshed = await api(page, "/api/inventory/materials/");
   const refreshedMaterial = refreshed.payload.find((row) => row.id === material.id);
-  expect(Number(refreshedMaterial.current_stock)).toBe(1.5);
+  expect(Number(refreshedMaterial.current_stock)).toBe(openingStock + 1.5);
 
   const movements = await api(page, "/api/inventory/stock-movements/");
   expect(movements.status).toBe(200);
