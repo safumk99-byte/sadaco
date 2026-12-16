@@ -140,11 +140,11 @@ class PurchasingWorkflowTests(TestCase):
             category="Acrylic", unit="sheet",
         )
 
-    def create_request(self, quantity="2", estimated_rate="100"):
+    def create_request(self, quantity="2", estimated_rate="100", request_number="PR-001"):
         return create_purchase_request(
             division_id=self.division.pk,
             supplier_id=self.supplier.pk,
-            request_number="PR-001",
+            request_number=request_number,
             required_by=None,
             notes="Material replenishment",
             lines=[{"material_id": self.material.pk, "quantity": quantity, "estimated_unit_rate": estimated_rate}],
@@ -604,7 +604,9 @@ class PurchasingWorkflowTests(TestCase):
             )
         self.assertFalse(PurchaseOrder.objects.filter(purchase_order_number="PO-DENIED").exists())
 
-        order = self.approve_and_order(self.create_request())
+        order = self.approve_and_order(
+            self.create_request(request_number="PR-PERMISSION-INVOICE")
+        )
         with self.assertRaisesMessage(ValidationError, "does not grant this purchasing action"):
             create_supplier_invoice(
                 purchase_order_id=order.pk, invoice_number="INV-DENIED",
