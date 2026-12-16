@@ -8,6 +8,10 @@ const qty = value => Number(value || 0).toLocaleString("en-IN", { maximumFractio
 
 export default function PurchasingWorkspace({ user, options, onError }) {
   const can = code => user.is_founder || (user.permissions || []).includes(code);
+  async function exportPurchases(format) {
+    try { await api.download(`/reports/exports/purchases/?format=${format}`, `sadaco-purchases.${format}`); }
+    catch (error) { onError(error.message); }
+  }
   const [tab, setTab] = useState("requests");
   const [suppliers, setSuppliers] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -131,6 +135,7 @@ export default function PurchasingWorkspace({ user, options, onError }) {
     <div className="toolbar">
       <span className="muted">{loading ? "Loading purchasing records…" : "Division-scoped purchasing workflow"}</span>
       <span className="spacer" />
+      {can("purchasing.order.view") && <><button className="secondary" onClick={() => exportPurchases("xlsx")}>Export XLSX</button><button className="secondary" onClick={() => exportPurchases("pdf")}>Export PDF</button></>}
       {canCreate && <button className="primary" onClick={() => showForm ? setShowForm(false) : openForm()}>{showForm ? "Close form" : tab === "suppliers" ? "＋ Add supplier" : tab === "requests" ? "＋ New request" : tab === "invoices" ? "＋ Record invoice" : tab === "receipts" ? "＋ Create GRN" : "＋ Record payment"}</button>}
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
