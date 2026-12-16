@@ -16,6 +16,9 @@ class Command(BaseCommand):
         division_a, _ = Division.objects.get_or_create(
             code="LIVE-E2E-A", defaults={"name": "Live E2E Division A"}
         )
+        # Deterministic CI-only limit for the live purchasing workflow fixture.
+        division_a.manager_purchase_limit = "500.00"
+        division_a.save(update_fields=["manager_purchase_limit"])
         division_b, _ = Division.objects.get_or_create(
             code="LIVE-E2E-B", defaults={"name": "Live E2E Division B"}
         )
