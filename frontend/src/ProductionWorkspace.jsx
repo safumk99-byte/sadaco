@@ -201,6 +201,17 @@ export default function ProductionWorkspace({user,options,onError}) {
   try{await api.post("/finance/job-labour-rates/",{...labourRateForm,staff:labourRateForm.staff||null});const data=await api.get("/finance/job-labour-rates/");setLabourRates(rows(data));setLabourRateForm(v=>({...v,staff:"",hourly_rate:"",notes:""}));}
   catch(e){onError(e.message);}
  }
+ async function seedSuppliedLabourRates(){
+  if(!labourRateForm.division){onError("Select a division before loading supplied salary rates.");return;}
+  try{
+   const result=await api.post("/finance/job-labour-rates/",{
+    action:"seed_supplied",division:labourRateForm.division,effective_from:labourRateForm.effective_from
+   });
+   const data=await api.get("/finance/job-labour-rates/");setLabourRates(rows(data));
+   const skipped=result.skipped||[];
+   window.alert(`Supplied labour rates: ${result.created.length} added, ${result.existing.length} already present, ${skipped.length} skipped. Review skipped staff assignments if any.`);
+  }catch(e){onError(e.message);}
+ }
  async function seedMachineRates(){
   if(!machineDivision)return;
   try{const result=await api.post("/production/machine-rates/seed-supplied/",{division:machineDivision});onError("");await loadMachineData();window.alert(`Machine rates loaded: ${result.created_rates} new, ${result.existing_rates} already present.`);}
@@ -295,7 +306,7 @@ export default function ProductionWorkspace({user,options,onError}) {
    {costingTemplates.find(t=>t.id===selectedTemplate)?.template_lines.map((line,index)=><div className="toolbar" key={index}><span>{line.description} · {line.cost_type.replaceAll("_"," ")}</span><button type="button" className="secondary" onClick={()=>loadTemplateLine(line)}>Use this estimate line</button></div>)}
   </div>}
   {canConfigureLabour&&<div className="panel create-form">
-   <div className="panel-head"><div><h3>Labour rate configuration</h3><p className="muted">Founder-managed effective-dated hourly cost rates. Employee-specific rates override the division default.</p></div></div>
+   <div className="panel-head"><div><h3>Labour rate configuration</h3><p className="muted">Founder-managed effective-dated hourly cost rates. Employee-specific rates override the division default.</p></div><button type="button" className="secondary" disabled={!labourRateForm.division} onClick={seedSuppliedLabourRates}>Load supplied salary rates</button></div>
    <form className="form-grid" onSubmit={saveLabourRate}>
     <label>Division<select required value={labourRateForm.division} onChange={e=>setLabourRateForm(v=>({...v,division:e.target.value,staff:""}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label>Employee (optional)<select value={labourRateForm.staff} onChange={e=>setLabourRateForm(v=>({...v,staff:e.target.value}))}><option value="">Division default</option>{staff(labourRateForm.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
