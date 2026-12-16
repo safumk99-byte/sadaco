@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .finance_models import ExpenseRecord
-from .models import Division, JobCard, PaymentRecord, SalesOrder
+from .models import Department, DepartmentRevenueAllocation, Division, JobCard, PaymentRecord, SalesOrder
 from .job_costing_services import calculate_job_cost
 from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
 from .purchasing_models import SupplierInvoice, SupplierPayment
@@ -143,6 +143,54 @@ class FinanceReportsView(APIView):
                 "profit_status": "gross_profit_ready_net_profit_pending" if scoped_job_cost_total is not None else "pending_job_costing_integration",
                 "net_profit": None,
             })
+
+        # Department revenue is recognized only from the latest Founder-approved
+        # allocation revision for each order. Missing allocations remain explicit.
+        allocated_revenue = {}
+        allocated_order_ids = set()
+        allocation_revisions = {}
+        for order in orders.select_related("division"):
+            latest = DepartmentRevenueAllocation.objects.filter(
+                sales_order=order
+            ).order_by("-revision").values_list("revision", flat=True).first()
+            if latest is None:
+                continue
+            allocation_revisions[order.pk] = latest
+            allocated_order_ids.add(order.pk)
+            for line in DepartmentRevenueAllocation.objects.filter(
+                sales_order=order, revision=latest
+            ).select_related("department"):
+                key = line.department_id
+                allocated_revenue[key] = allocated_revenue.get(key, Decimal("0.00")) + line.amount
+        unallocated_order_count = len(order_ids - allocated_order_ids)
+        relevant_divisions = Division.objects.filter(pk__in=ids) if ids is not None else Division.objects.all()
+        if division:
+            relevant_divisions = relevant_divisions.filter(pk=division)
+        department_rows = []
+        department_ids = set(allocated_revenue)
+        department_ids.update(job.department_id for job, _ in job_cost_rows if job.department_id)
+        for department in Department.objects.filter(
+            division__in=relevant_divisions, is_active=True
+        ).filter(pk__in=department_ids).select_related("division").order_by("division__name", "name"):
+            dept_jobs = [(job, result) for job, result in job_cost_rows if job.department_id == department.pk]
+            dept_cost_complete = bool(dept_jobs) and all(result["complete"] for _, result in dept_jobs)
+            dept_cost_total = sum((result["actual_cost"] for _, result in dept_jobs), Decimal("0.00")) if dept_cost_complete else None
+            dept_revenue = allocated_revenue.get(department.pk, Decimal("0.00"))
+            allocation_complete = unallocated_order_count == 0
+            department_rows.append({
+                "department_id": str(department.pk),
+                "department_name": department.name,
+                "division_id": str(department.division_id),
+                "division_name": department.division.name,
+                "allocated_revenue": str(dept_revenue),
+                "job_cost_total": str(dept_cost_total) if dept_cost_total is not None else None,
+                "gross_profit": str(dept_revenue - dept_cost_total) if allocation_complete and dept_cost_total is not None else None,
+                "allocation_status": "complete" if allocation_complete else "pending_allocation",
+                "unallocated_orders": unallocated_order_count,
+                "job_cost_status": "complete" if dept_cost_total is not None else "pending_job_costing",
+                "job_cards": len(dept_jobs),
+            })
+
         return Response({
             "sales_total":str(sales_total),
             "customer_receivables":str(receivables),
@@ -163,6 +211,9 @@ class FinanceReportsView(APIView):
             "profit_status":"gross_profit_ready_net_profit_pending" if gross_profit is not None else "pending_job_costing_integration",
             "profit_note":"Gross profit is reported only when every in-period order has job cards and every job has complete material, labour, machine and additional cost capture. Net profit remains pending until all overhead and operating-cost allocations are verified; salary is not double-counted.",
             "division_summary":division_rows,
+            "department_profitability":department_rows,
+            "department_profitability_status":"pending_allocation" if unallocated_order_count else "allocation_complete_pending_costs",
+            "unallocated_orders":unallocated_order_count,
             "daily_summary":daily_summary,
             "monthly_summary":monthly_summary,
         })
