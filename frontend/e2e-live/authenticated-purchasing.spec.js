@@ -152,4 +152,51 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
   expect(Number(refreshedInvoice.amount_paid)).toBe(20);
   expect(Number(refreshedInvoice.balance_due)).toBe(0);
   expect(refreshedInvoice.payment_status).toBe("paid");
+
+  // Physical stocktake approval posts an auditable adjustment; reversal restores the ledger.
+  const stockBeforeCount = Number(refreshedMaterial.current_stock);
+  const stocktake = await api(page, "/api/inventory/stocktakes/", "POST", {
+    material: material.id,
+    counted_on: today,
+    counted_quantity: (stockBeforeCount + 0.25).toFixed(3),
+    reason: "Authenticated live E2E physical count variance",
+  });
+  expect(stocktake.status).toBe(201);
+  expect(Number(stocktake.payload.book_quantity)).toBe(stockBeforeCount);
+  expect(Number(stocktake.payload.variance)).toBe(0.25);
+  expect(stocktake.payload.status).toBe("draft");
+
+  const approvedStocktake = await api(
+    page, `/api/inventory/stocktakes/${stocktake.payload.id}/approve/`, "POST", {},
+  );
+  expect(approvedStocktake.status).toBe(200);
+  expect(approvedStocktake.payload.status).toBe("approved");
+  expect(approvedStocktake.payload.adjustment_movement).toBeTruthy();
+
+  const afterStocktake = await api(page, "/api/inventory/materials/");
+  const countedMaterial = afterStocktake.payload.find((row) => row.id === material.id);
+  expect(Number(countedMaterial.current_stock)).toBe(stockBeforeCount + 0.25);
+
+  const reversedAdjustment = await api(
+    page,
+    `/api/inventory/stock-movements/${approvedStocktake.payload.adjustment_movement}/reverse/`,
+    "POST",
+    { reason: "Reverse the isolated E2E stocktake adjustment" },
+  );
+  expect(reversedAdjustment.status).toBe(201);
+  expect(reversedAdjustment.payload.movement_type).toBe("reversal");
+
+  const afterReversal = await api(page, "/api/inventory/materials/");
+  const restoredMaterial = afterReversal.payload.find((row) => row.id === material.id);
+  expect(Number(restoredMaterial.current_stock)).toBe(stockBeforeCount);
+
+  const ledgerAfterReversal = await api(page, "/api/inventory/stock-movements/");
+  const originalAdjustment = ledgerAfterReversal.payload.find(
+    (row) => row.id === approvedStocktake.payload.adjustment_movement,
+  );
+  expect(originalAdjustment).toBeTruthy();
+  expect(originalAdjustment.reversal_of).toBeNull();
+  expect(ledgerAfterReversal.payload.some((row) =>
+    row.reversal_of === approvedStocktake.payload.adjustment_movement
+  )).toBeTruthy();
 });
