@@ -163,3 +163,20 @@ class SuppliedLabourRateSeedTests(TestCase):
         skipped = {row["employee"]: row["reason"] for row in response.data["skipped"]}
         self.assertEqual(skipped["Abdul Basith"], "employee is not assigned to this division")
         self.assertFalse(JobLabourRate.objects.filter(division=self.division, staff=staff).exists())
+
+
+    def test_productive_hours_basis_is_founder_configurable(self):
+        response = self.client.post("/api/finance/job-labour-rates/", {
+            "action": "seed_supplied",
+            "division": str(self.division.pk),
+            "effective_from": "2026-12-17",
+            "productive_hours_month": "200",
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["productive_hours_month"], "200")
+        manager_rate = JobLabourRate.objects.get(
+            division=self.division, staff__display_name="Abdul Basith",
+            effective_from="2026-12-17",
+        )
+        self.assertEqual(manager_rate.hourly_rate, Decimal("125.0000"))
+        self.assertIn("200", manager_rate.notes)
