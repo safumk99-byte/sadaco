@@ -6,7 +6,7 @@ from django.urls import resolve, reverse
 from rest_framework.test import APIClient
 
 from .inventory_models import InventoryMaterial, MaterialRate
-from .models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+from .models import Customer, Department, DepartmentRevenueAllocation, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
 from .report_export_views import OperationalExportView
 
 
@@ -23,6 +23,10 @@ class OperationalExportTests(TestCase):
             code="inventory.rate.view", defaults={"description": "inventory.rate.view"}
         )
         RolePermission.objects.get_or_create(role=role, permission=permission)
+        finance_permission, _ = Permission.objects.get_or_create(
+            code="finance.cashbook.view", defaults={"description": "finance.cashbook.view"}
+        )
+        RolePermission.objects.get_or_create(role=role, permission=finance_permission)
         self.material = InventoryMaterial.objects.create(
             division=self.division, material_code="EXP-ACR-3", name="Export Acrylic",
             category="Acrylic", unit="sheet",
@@ -97,3 +101,26 @@ class OperationalExportTests(TestCase):
         denied = self.client.get(self.export_url, {"export_format": "csv"})
         self.assertEqual(denied.status_code, 403, denied.content[:1000])
 
+
+
+    def test_profitability_export_includes_department_allocation_rows_and_pending_status(self):
+        department = Department.objects.create(division=self.division, name="Export Department")
+        customer = Customer.objects.create(customer_code="EXP-CUST-PROFIT", display_name="Export Profit Customer")
+        order = SalesOrder.objects.create(
+            order_number="EXP-SO-PROFIT", customer=customer, division=self.division,
+            order_date="2026-12-16", grand_total=Decimal("1250.00"),
+            balance_due=Decimal("1250.00"), created_by=self.staff,
+        )
+        DepartmentRevenueAllocation.objects.create(
+            sales_order=order, department=department, revision=1,
+            amount=Decimal("1250.00"), allocated_by=self.staff,
+        )
+        url = reverse("operational-report-export", kwargs={"dataset": "profitability"})
+        response = self.client.get(url, {"export_format": "csv"})
+        self.assertEqual(response.status_code, 200, response.content[:1000])
+        content = response.content.decode("utf-8")
+        self.assertIn("department_gross_profit", content)
+        self.assertIn("Export Department", content)
+        self.assertIn("1250.00", content)
+        self.assertIn("department", content)
+        self.assertIn("pending_job_costing", content)
