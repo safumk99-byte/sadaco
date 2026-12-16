@@ -218,6 +218,8 @@ class CashbookView(APIView):
             })
         entries.sort(key=lambda row:row["date"],reverse=True)
         return Response({
+            "accounting_basis":"cash",
+            "report_type":"cashbook",
             "receipts_total":str(payment_total),"expenses_total":str(expense_total),
             "supplier_payments_total":str(supplier_payment_total),
             "outflows_total":str(expense_total+supplier_payment_total),
