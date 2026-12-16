@@ -61,6 +61,34 @@ This is strong evidence for the tested workflows, not proof that every Phase 2 r
 6. Resolve net-profit treatment and department revenue allocation. The source requires net profit and department profitability but does not define tax basis or multi-department revenue allocation; do not fabricate results. Until a Founder decision/configuration is recorded, show these figures as pending.
 7. Re-run all CI jobs on the final exact PR head and review every Phase 2 row in this traceability audit before sign-off.
 
+## Finance acceptance review — latest verified exact-head CI
+
+**Verified PR #2 head:** `69827c883eeff9fd30cd0d6d1a7de51c723235d1`  
+**GitHub Actions run:** [#49860829877](https://github.com/safumk99-byte/sadaco/actions/runs/49860829877) — all four jobs completed successfully.
+
+- SQLite Django suite: 328 tests, 1 skipped, no failures.
+- PostgreSQL Django suite: 328 tests, no failures.
+- React production build and Playwright browser suite: passed.
+- Non-mocked authenticated live API E2E: 7 passed, including Founder department revenue allocation, invalid-total rejection, revision correction and Finance report verification.
+- Django system checks, migration consistency and database migrations: passed.
+
+### Net profit / P&L — deliberately not calculated
+
+The current API returns `net_profit: null` and a pending status. The UI also labels Net Profit as pending. This is intentional: the source requirements do not fully define the accounting policy needed to derive a defensible net-profit figure from the available operational ledgers.
+
+The following Founder/accounting decisions remain required before enabling a numeric Net Profit:
+1. **Expense classification:** identify which expense categories are operating expenses, direct job costs, capital expenditure, financing costs or other non-operating items. A free-text `ExpenseRecord.category` cannot safely establish this classification.
+2. **Supplier purchasing treatment:** define whether supplier invoices, supplier payments, GRN/stock valuation and material consumption are recognized in the P&L, and how to avoid counting the same purchase both as stock/material job cost and cash outflow.
+3. **Overhead allocation:** define which overhead pools are included and the approved allocation basis across divisions, departments and jobs. No percentage or ratio is assumed.
+4. **Payroll and labour non-duplication:** salary/payroll must be recognized once as a business expense; job labour snapshots are cost attribution and must not be posted a second time as salary expense.
+5. **Tax and revenue basis:** define whether reports are tax-exclusive or tax-inclusive, the tax components to exclude/include, and whether the P&L is accrual-based or cash-based for revenue and expense recognition.
+
+Until these rules are approved and represented as explicit, auditable configuration/classification data, the system must continue returning `null` for Net Profit rather than presenting an inaccurate number. Cash movement, gross profit (when job-cost coverage is complete), and department gross-profit readiness remain separately reported metrics; none should be labelled Net Profit.
+
+### Phase 2 sign-off status
+
+Department revenue allocation and its live authenticated acceptance are now implemented and verified on the exact PR head. Net Profit accounting policy is the remaining known business-rule blocker in the finance area. The broader Phase 2 sign-off still depends on the other module-specific acceptance items listed in this audit; green CI is not, by itself, proof that every PDF requirement is closed.
+
 ## Non-negotiable controls
 
 - Do not invent rates, taxes, thresholds, overhead percentages, supplier data, revenue allocation or work-based pay rates.
