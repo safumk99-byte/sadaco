@@ -41,6 +41,8 @@ class OperationalExportView(APIView):
         profile = active_staff_profile(request.user)
         permission_code, title = EXPORTS[dataset]
         allowed_ids = permission_scope_division_ids(profile, permission_code)
+        if dataset == "profitability" and allowed_ids == []:
+            allowed_ids = permission_scope_division_ids(profile, "finance.expense.record")
         if allowed_ids == []:
             raise PermissionDenied("Your role has no permission to export this dataset.")
 
@@ -217,8 +219,8 @@ class OperationalExportView(APIView):
                     "order_number": job.sales_order.order_number, "department": job.department.name if job.department_id else "",
                     "material_cost": str(cost["material_cost"]), "wastage_cost": str(cost["wastage_cost"]),
                     "machine_cost": str(cost["machine_cost"]), "labour_cost": str(cost["labour_cost"]) if cost["labour_cost"] is not None else "",
-                    "adjustments": str(cost["adjustment_total"]), "actual_cost": str(cost["actual_cost"]) if cost["actual_cost"] is not None else "",
-                    "estimate_cost": str(cost["estimate_total"]), "variance": str(cost["variance"]) if cost["variance"] is not None else "",
+                    "adjustments": str(cost["additional_cost"]), "actual_cost": str(cost["actual_cost"]) if cost["actual_cost"] is not None else "",
+                    "estimate_cost": str(cost["estimated_cost"]) if cost["estimated_cost"] is not None else "", "variance": str(cost["cost_variance"]) if cost["cost_variance"] is not None else "",
                     "complete": "yes" if cost["complete"] else "no"})
             return output
 
