@@ -8,7 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError as APIValidationError
 from rest_framework.response import Response
 
-from .models import AuditEvent, JobCard, OrderAssignment, OrderItem, OrderStatusEvent, PaymentRecord, ProductionStage, Quotation, SalesOrder, StaffProfile
+from .models import AuditEvent, DepartmentRevenueAllocation, JobCard, OrderAssignment, OrderItem, OrderStatusEvent, PaymentRecord, ProductionStage, Quotation, SalesOrder, StaffProfile
 from .permissions import (
     IsActiveStaff, active_staff_profile, has_permission, is_founder,
     permission_scope_division_ids,
@@ -384,3 +384,113 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
             after_data={"status": target}, reason=reason,
         )
         return Response(SalesOrderSerializer(order).data)
+
+
+    @action(detail=True, methods=["get", "post"], url_path="department-revenue-allocation")
+    @transaction.atomic
+    def department_revenue_allocation(self, request, pk=None):
+        order = self.get_object()
+        profile = active_staff_profile(request.user)
+        latest_revision = DepartmentRevenueAllocation.objects.filter(
+            sales_order=order
+        ).order_by("-revision").values_list("revision", flat=True).first()
+
+        if request.method == "GET":
+            if latest_revision is None:
+                return Response({
+                    "status": "pending_allocation", "revision": None,
+                    "allocated_total": "0.00", "order_total": str(order.grand_total), "lines": [],
+                })
+            lines = DepartmentRevenueAllocation.objects.filter(
+                sales_order=order, revision=latest_revision
+            ).select_related("department", "allocated_by").order_by("department__name")
+            total = sum((line.amount for line in lines), Decimal("0.00"))
+            return Response({
+                "status": "allocated", "revision": latest_revision,
+                "allocated_total": str(total), "order_total": str(order.grand_total),
+                "lines": [{
+                    "id": str(line.pk), "department": str(line.department_id),
+                    "department_name": line.department.name, "amount": str(line.amount),
+                    "allocated_by": line.allocated_by.display_name,
+                    "allocated_at": line.allocated_at.isoformat(),
+                } for line in lines],
+            })
+
+        if not is_founder(profile):
+            raise PermissionDenied("Only the Founder may allocate or revise sales-order revenue.")
+        raw_lines = request.data.get("allocations")
+        if not isinstance(raw_lines, list) or not raw_lines:
+            raise APIValidationError({"allocations": "Provide at least one department allocation."})
+
+        parsed = []
+        seen = set()
+        total = Decimal("0.00")
+        for index, item in enumerate(raw_lines):
+            if not isinstance(item, dict):
+                raise APIValidationError({"allocations": f"Allocation row {index + 1} must be an object."})
+            department_id = item.get("department")
+            try:
+                amount = Decimal(str(item.get("amount", "")))
+            except Exception:
+                raise APIValidationError({"allocations": f"Allocation row {index + 1} has an invalid amount."})
+            if not amount.is_finite() or amount <= 0 or amount.quantize(Decimal("0.01")) != amount:
+                raise APIValidationError({"allocations": f"Allocation row {index + 1} must have a positive amount with at most two decimal places."})
+            if not department_id or str(department_id) in seen:
+                raise APIValidationError({"allocations": "Each department must appear exactly once."})
+            seen.add(str(department_id))
+            parsed.append((department_id, amount))
+            total += amount
+
+        if total != order.grand_total:
+            raise APIValidationError({
+                "allocations": f"Allocation total must equal the sales order total ({order.grand_total}).",
+                "allocated_total": str(total), "order_total": str(order.grand_total),
+            })
+        departments = {
+            str(item.pk): item for item in Department.objects.filter(
+                pk__in=[department_id for department_id, _ in parsed],
+                division_id=order.division_id, is_active=True,
+            )
+        }
+        if len(departments) != len(parsed):
+            raise APIValidationError({
+                "allocations": "Every selected department must be active and belong to this sales order's division."
+            })
+
+        revision = (latest_revision or 0) + 1
+        previous_total = None
+        if latest_revision:
+            previous_total = str(sum(
+                DepartmentRevenueAllocation.objects.filter(
+                    sales_order=order, revision=latest_revision
+                ).values_list("amount", flat=True), Decimal("0.00")
+            ))
+        created = []
+        for department_id, amount in parsed:
+            created.append(DepartmentRevenueAllocation.objects.create(
+                sales_order=order, department=departments[str(department_id)],
+                revision=revision, amount=amount, allocated_by=profile,
+            ))
+        AuditEvent.objects.create(
+            actor=profile, entity_type="SalesOrder", entity_id=order.pk,
+            action="department_revenue_allocated",
+            before_data={"revision": latest_revision, "allocated_total": previous_total},
+            after_data={
+                "revision": revision, "allocated_total": str(total),
+                "allocations": [
+                    {"department_id": str(line.department_id), "department_name": line.department.name,
+                     "amount": str(line.amount)} for line in created
+                ],
+            },
+            reason=str(request.data.get("reason", "")).strip(),
+        )
+        return Response({
+            "status": "allocated", "revision": revision,
+            "allocated_total": str(total), "order_total": str(order.grand_total),
+            "lines": [{
+                "id": str(line.pk), "department": str(line.department_id),
+                "department_name": line.department.name, "amount": str(line.amount),
+                "allocated_by": line.allocated_by.display_name,
+                "allocated_at": line.allocated_at.isoformat(),
+            } for line in created],
+        }, status=status.HTTP_201_CREATED)
