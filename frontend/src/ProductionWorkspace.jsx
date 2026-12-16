@@ -29,6 +29,10 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [scheduleForm,setScheduleForm]=useState({machine:"",job_card:"",production_stage:"",cutting_file:"",assigned_to:"",scheduled_start:"",scheduled_end:"",notes:""});
  const [scheduleCloseForms,setScheduleCloseForms]=useState({});
  const canRecordMachine=user.is_founder||(user.permissions||[]).includes("production.machine.record");
+ async function exportJobCosts(format) {
+  try { await api.download(`/reports/exports/job-costing/?format=${format}`, `sadaco-job-costing.${format}`); }
+  catch(e) { onError(e.message); }
+ }
  const canConfigureLabour=user.is_founder;
  const load=useCallback(async()=>{
   setLoading(true);onError("");
@@ -221,7 +225,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  }
  const activeTimer=timers.find(t=>!t.ended_at);
  return <div className="operations-workspace">
-  <div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder="Search job cards" value={search} onChange={e=>setSearch(e.target.value)}/></div>{(user.is_founder||(user.permissions||[]).includes("production.jobcard.create"))&&<button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Create job card</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+  <div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder="Search job cards" value={search} onChange={e=>setSearch(e.target.value)}/></div>{(user.is_founder||(user.permissions||[]).includes("finance.cashbook.view"))&&<><button className="secondary" onClick={()=>exportJobCosts("xlsx")}>Export costing XLSX</button><button className="secondary" onClick={()=>exportJobCosts("pdf")}>Export costing PDF</button></>}{(user.is_founder||(user.permissions||[]).includes("production.jobcard.create"))&&<button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Create job card</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
   {canConfigureLabour&&<div className="panel create-form">
    <div className="panel-head"><div><h3>Labour rate configuration</h3><p className="muted">Founder-managed effective-dated hourly cost rates. Employee-specific rates override the division default.</p></div></div>
    <form className="form-grid" onSubmit={saveLabourRate}>
