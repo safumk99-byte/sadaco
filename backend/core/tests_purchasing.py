@@ -566,3 +566,72 @@ class PurchasingWorkflowTests(TestCase):
                 goods_receipt_note=receipt, created_by=self.staff,
                 reason="Attempt to alter original purchase references.",
             )
+
+    def test_purchasing_actions_require_each_specific_division_permission(self):
+        denied_user = get_user_model().objects.create_user(
+            username="purchase-no-permission", password="test-password-123",
+        )
+        denied_staff = StaffProfile.objects.create(
+            user=denied_user, display_name="No Purchasing Permission",
+        )
+        StaffDivision.objects.create(staff=denied_staff, division=self.division)
+        denied_role = Role.objects.create(
+            code="purchase-no-permission-role", name="No Purchasing Permission",
+        )
+        StaffRole.objects.create(
+            staff=denied_staff, role=denied_role, division=self.division,
+        )
+
+        draft = self.create_request()
+        with self.assertRaisesMessage(ValidationError, "does not grant this purchasing action"):
+            submit_purchase_request(request_id=draft.pk, actor=denied_staff)
+        self.assertEqual(draft.status, PurchaseRequest.Status.DRAFT)
+
+        submit_purchase_request(request_id=draft.pk, actor=self.staff)
+        with self.assertRaisesMessage(ValidationError, "does not grant this purchasing action"):
+            decide_purchase_request(request_id=draft.pk, actor=denied_staff, approve=True)
+        self.assertEqual(draft.status, PurchaseRequest.Status.PENDING_APPROVAL)
+
+        decide_purchase_request(request_id=draft.pk, actor=self.staff, approve=True)
+        line = draft.lines.get()
+        with self.assertRaisesMessage(ValidationError, "does not grant this purchasing action"):
+            convert_purchase_request_to_order(
+                request_id=draft.pk, purchase_order_number="PO-DENIED",
+                order_date=timezone.localdate(), expected_date=None,
+                rates=[{"request_line_id": str(line.pk), "unit_rate": "110"}],
+                notes="", actor=denied_staff,
+            )
+        self.assertFalse(PurchaseOrder.objects.filter(purchase_order_number="PO-DENIED").exists())
+
+        order = self.approve_and_order(self.create_request())
+        with self.assertRaisesMessage(ValidationError, "does not grant this purchasing action"):
+            create_supplier_invoice(
+                purchase_order_id=order.pk, invoice_number="INV-DENIED",
+                invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+                variance_reason="", reference="", notes="", actor=denied_staff,
+            )
+        self.assertFalse(SupplierInvoice.objects.filter(invoice_number="INV-DENIED").exists())
+
+        invoice = create_supplier_invoice(
+            purchase_order_id=order.pk, invoice_number="INV-PERMISSION",
+            invoice_date=timezone.localdate(), due_date=None, total_amount="220",
+            variance_reason="", reference="", notes="", actor=self.staff,
+        )
+        po_line = order.lines.get()
+        with self.assertRaisesMessage(ValidationError, "does not grant this purchasing action"):
+            create_goods_receipt(
+                purchase_order_id=order.pk, supplier_invoice_id=invoice.pk,
+                grn_number="GRN-DENIED", received_date=None,
+                lines=[{"purchase_order_line_id": str(po_line.pk),
+                        "received_quantity": "1", "accepted_quantity": "1",
+                        "rejected_quantity": "0"}],
+                notes="", actor=denied_staff,
+            )
+        self.assertFalse(GoodsReceiptNote.objects.filter(grn_number="GRN-DENIED").exists())
+
+        with self.assertRaisesMessage(ValidationError, "does not grant this purchasing action"):
+            record_supplier_payment(
+                invoice_id=invoice.pk, payment_date=None, amount="10",
+                method="bank", reference="DENIED", notes="", actor=denied_staff,
+            )
+        self.assertEqual(SupplierPayment.objects.filter(supplier_invoice=invoice).count(), 0)
