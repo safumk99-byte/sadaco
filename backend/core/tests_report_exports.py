@@ -70,6 +70,15 @@ class OperationalExportTests(TestCase):
         self.assertIn("spreadsheetml", xlsx_response["Content-Type"])
         self.assertTrue(xlsx_response.content.startswith(b"PK"))
 
+        pdf_response = self.client.get(self.export_url, {"export_format": "pdf"})
+        self.assertEqual(pdf_response.status_code, 200, pdf_response.content[:1000])
+        self.assertEqual(pdf_response["Content-Type"], "application/pdf")
+        self.assertTrue(pdf_response.content.startswith(b"%PDF"))
+
+    def test_export_rejects_unsupported_format(self):
+        response = self.client.get(self.export_url, {"export_format": "doc"})
+        self.assertEqual(response.status_code, 400)
+
     def test_export_rejects_out_of_scope_division_and_missing_permission(self):
         response = self.client.get(
             self.export_url, {"export_format": "csv", "division": str(self.other_division.pk)}
