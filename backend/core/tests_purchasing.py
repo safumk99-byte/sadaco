@@ -194,7 +194,12 @@ class PurchasingWorkflowTests(TestCase):
         self.assertEqual(PurchaseOrder.objects.filter(purchase_request=request).count(), 0)
 
     def test_supplier_invoice_rejects_non_finite_total(self):
-        order = self.approve_and_order(self.create_request())
+        order = convert_purchase_request_to_order(
+            request_id=draft.pk, purchase_order_number="PO-PERMISSION",
+            order_date=timezone.localdate(), expected_date=None,
+            rates=[{"request_line_id": str(line.pk), "unit_rate": "110"}],
+            notes="", actor=self.staff,
+        )
         with self.assertRaises(ValidationError):
             create_supplier_invoice(
                 purchase_order_id=order.pk, invoice_number="INV-NONFINITE",
