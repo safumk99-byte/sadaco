@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import OrderAssignment, OrderItem, PaymentRecord, Quotation, SalesOrder
+from .models import DepartmentRevenueAllocation, OrderAssignment, OrderItem, PaymentRecord, Quotation, SalesOrder
 
 
 class OrderItemReadSerializer(serializers.ModelSerializer):
@@ -47,6 +47,15 @@ class SalesOrderSerializer(serializers.ModelSerializer):
     payment_records = PaymentRecordReadSerializer(many=True, read_only=True)
     assignments = OrderAssignmentReadSerializer(many=True, read_only=True)
     resume_status = serializers.SerializerMethodField()
+    department_revenue_allocations = serializers.SerializerMethodField()
+
+    def get_department_revenue_allocations(self, obj):
+        latest_revision = DepartmentRevenueAllocation.objects.filter(sales_order=obj).order_by("-revision").values_list("revision", flat=True).first()
+        if latest_revision is None:
+            return {"status": "pending_allocation", "revision": None, "allocated_total": "0.00", "lines": []}
+        lines = DepartmentRevenueAllocation.objects.filter(sales_order=obj, revision=latest_revision).select_related("department", "allocated_by").order_by("department__name")
+        total = sum((line.amount for line in lines), start=__import__("decimal").Decimal("0.00"))
+        return {"status": "allocated", "revision": latest_revision, "allocated_total": str(total), "lines": [{"id": str(line.pk), "department": str(line.department_id), "department_name": line.department.name, "amount": str(line.amount), "allocated_by": line.allocated_by.display_name, "allocated_at": line.allocated_at.isoformat()} for line in lines]}
 
     def get_resume_status(self, obj):
         if obj.status != SalesOrder.Status.ON_HOLD:
@@ -62,7 +71,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             "installation_address", "subtotal", "discount_amount", "tax_amount",
             "grand_total", "advance_required", "advance_received", "balance_due",
             "approved_credit", "confirmed_at", "closed_at", "created_by",
-            "items", "assignments", "payment_records", "resume_status", "created_at", "updated_at",
+            "items", "assignments", "payment_records", "resume_status", "department_revenue_allocations", "created_at", "updated_at",
         ]
         read_only_fields = fields
 
