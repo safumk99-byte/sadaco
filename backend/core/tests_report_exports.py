@@ -54,6 +54,11 @@ class OperationalExportTests(TestCase):
 
     def test_material_rate_export_supports_csv_and_xlsx_with_division_isolation(self):
         csv_response = self.client.get(self.export_url, {"format": "csv"})
+        self.assertIs(
+            csv_response.wsgi_request.resolver_match.func.view_class,
+            OperationalExportView,
+            f"Unexpected route: {csv_response.wsgi_request.resolver_match}",
+        )
         self.assertEqual(csv_response.status_code, 200, csv_response.content[:1000])
         self.assertTrue(csv_response["Content-Type"].startswith("text/csv"))
         self.assertIn(b"EXP-ACR-3", csv_response.content)
@@ -67,6 +72,11 @@ class OperationalExportTests(TestCase):
     def test_export_rejects_out_of_scope_division_and_missing_permission(self):
         response = self.client.get(
             self.export_url, {"format": "csv", "division": str(self.other_division.pk)}
+        )
+        self.assertIs(
+            response.wsgi_request.resolver_match.func.view_class,
+            OperationalExportView,
+            f"Unexpected route: {response.wsgi_request.resolver_match}",
         )
         self.assertEqual(response.status_code, 403, response.content[:1000])
 
