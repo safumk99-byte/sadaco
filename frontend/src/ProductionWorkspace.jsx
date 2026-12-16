@@ -23,6 +23,8 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [costingTemplates,setCostingTemplates]=useState([]);
  const [templateForm,setTemplateForm]=useState({division:"",name:"",product_type:"",description:"",template_lines:'[{"cost_type":"material","description":"Material usage","planned_unit":"sq_ft"},{"cost_type":"laser_cutting","description":"Laser cutting time","planned_unit":"minute"},{"cost_type":"labour","description":"Production labour","planned_unit":"hour"}]'});
  const [selectedTemplate,setSelectedTemplate]=useState("");
+ const [pricingForm,setPricingForm]=useState({division:"",total_cost:"",quantity:"1",pricing_mode:"percentage_markup",fixed_profit_per_unit:"",markup_percentage:"",target_margin_percentage:"",entered_unit_price:"",discount_percentage:"0"});
+ const [pricingResult,setPricingResult]=useState(null);
  const [labourRateForm,setLabourRateForm]=useState({division:"",staff:"",hourly_rate:"",effective_from:new Date().toISOString().slice(0,10),notes:""});
  const [machineOperations,setMachineOperations]=useState([]);
  const [machineForm,setMachineForm]=useState({job_card:"",operation_type:"laser_cutting",duration_minutes:"",area_sq_ft:"",material_name:"",thickness_specification:"",description:""});
@@ -32,6 +34,13 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [scheduleForm,setScheduleForm]=useState({machine:"",job_card:"",production_stage:"",cutting_file:"",assigned_to:"",scheduled_start:"",scheduled_end:"",notes:""});
  const [scheduleCloseForms,setScheduleCloseForms]=useState({});
  const canRecordMachine=user.is_founder||(user.permissions||[]).includes("production.machine.record");
+ async function calculatePricing(e) {
+  e.preventDefault();
+  try {
+   const result=await api.post("/finance/pricing-calculator/",pricingForm);
+   setPricingResult(result);
+  } catch(error) { onError(error.message); }
+ }
  async function saveCostingTemplate(e) {
   e.preventDefault();
   let template_lines;
@@ -255,6 +264,22 @@ export default function ProductionWorkspace({user,options,onError}) {
  const activeTimer=timers.find(t=>!t.ended_at);
  return <div className="operations-workspace">
   <div className="toolbar"><div className="search-wrap"><span>⌕</span><input placeholder="Search job cards" value={search} onChange={e=>setSearch(e.target.value)}/></div>{(user.is_founder||(user.permissions||[]).includes("finance.cashbook.view"))&&<><button className="secondary" onClick={()=>exportJobCosts("xlsx")}>Export costing XLSX</button><button className="secondary" onClick={()=>exportJobCosts("pdf")}>Export costing PDF</button></>}{(user.is_founder||(user.permissions||[]).includes("production.jobcard.create"))&&<button className="primary" onClick={()=>setShowCreate(v=>!v)}>＋ Create job card</button>}<button className="secondary" onClick={load}>↻ Refresh</button></div>
+  {(user.is_founder||(user.permissions||[]).includes("finance.cashbook.view"))&&<div className="panel create-form">
+   <div className="panel-head"><div><h3>Job pricing calculator</h3><p className="muted">Calculate fixed-profit, markup, target-margin or manually entered wholesale/retail/bulk prices. This calculator does not save quotations or assume tax.</p></div></div>
+   <form className="form-grid" onSubmit={calculatePricing}>
+    {user.is_founder&&<label>Division<select required value={pricingForm.division} onChange={e=>setPricingForm(v=>({...v,division:e.target.value}))}><option value="">Select division</option>{(options.divisions||[]).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
+    <label>Total job cost (INR)<input required type="number" min="0" step="0.01" value={pricingForm.total_cost} onChange={e=>setPricingForm(v=>({...v,total_cost:e.target.value}))}/></label>
+    <label>Quantity<input required type="number" min="0.0001" step="0.0001" value={pricingForm.quantity} onChange={e=>setPricingForm(v=>({...v,quantity:e.target.value}))}/></label>
+    <label>Pricing mode<select value={pricingForm.pricing_mode} onChange={e=>setPricingForm(v=>({...v,pricing_mode:e.target.value}))}><option value="fixed_profit">Fixed profit</option><option value="percentage_markup">Percentage markup</option><option value="target_margin">Target margin</option><option value="manual">Manual price</option><option value="wholesale">Wholesale</option><option value="retail">Retail</option><option value="bulk">Bulk</option></select></label>
+    {pricingForm.pricing_mode==="fixed_profit"&&<label>Fixed profit per unit (INR)<input required type="number" min="0" step="0.01" value={pricingForm.fixed_profit_per_unit} onChange={e=>setPricingForm(v=>({...v,fixed_profit_per_unit:e.target.value}))}/></label>}
+    {pricingForm.pricing_mode==="percentage_markup"&&<label>Markup (%)<input required type="number" min="0" step="0.01" value={pricingForm.markup_percentage} onChange={e=>setPricingForm(v=>({...v,markup_percentage:e.target.value}))}/></label>}
+    {pricingForm.pricing_mode==="target_margin"&&<label>Target margin (%)<input required type="number" min="0" max="99.99" step="0.01" value={pricingForm.target_margin_percentage} onChange={e=>setPricingForm(v=>({...v,target_margin_percentage:e.target.value}))}/></label>}
+    {["manual","wholesale","retail","bulk"].includes(pricingForm.pricing_mode)&&<label>Entered unit price (INR)<input required type="number" min="0" step="0.01" value={pricingForm.entered_unit_price} onChange={e=>setPricingForm(v=>({...v,entered_unit_price:e.target.value}))}/></label>}
+    <label>Discount (%)<input type="number" min="0" max="100" step="0.01" value={pricingForm.discount_percentage} onChange={e=>setPricingForm(v=>({...v,discount_percentage:e.target.value}))}/></label>
+    <button className="primary">Calculate price</button>
+   </form>
+   {pricingResult&&<div className="panel"><div className="metric-grid"><div><small>Unit cost</small><strong>₹{Number(pricingResult.unit_cost).toLocaleString("en-IN",{maximumFractionDigits:2})}</strong></div><div><small>Final unit price</small><strong>₹{Number(pricingResult.final_unit_price).toLocaleString("en-IN",{maximumFractionDigits:2})}</strong></div><div><small>Total revenue</small><strong>₹{Number(pricingResult.total_revenue).toLocaleString("en-IN",{maximumFractionDigits:2})}</strong></div><div><small>Expected profit</small><strong>₹{Number(pricingResult.expected_profit).toLocaleString("en-IN",{maximumFractionDigits:2})}</strong></div></div><p className="muted">Margin: {pricingResult.margin_percentage??"—"}% · Markup: {pricingResult.markup_percentage??"—"}%. {pricingResult.note}</p></div>}
+  </div>}
   {canConfigureLabour&&<div className="panel create-form">
    <div className="panel-head"><div><h3>Reusable costing templates</h3><p className="muted">Templates store cost categories and planning dimensions only. No material prices, labour rates or assumed amounts are stored.</p></div></div>
    <form className="form-grid" onSubmit={saveCostingTemplate}>
