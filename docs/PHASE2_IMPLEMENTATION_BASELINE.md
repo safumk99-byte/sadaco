@@ -81,3 +81,37 @@ This section records implementation evidence against the final requirements; it 
 3. Which tax/revenue basis is to be used for P&L reporting where order totals include tax.
 
 Until those rules are confirmed against the source specification or by the Founder, the application must display profit as pending rather than fabricate a value.
+
+## Module compliance audit — evidence reviewed
+
+### Inventory and material ledger — code/UI review
+- Material master includes division, category, brand, thickness/specification, variant/colour, unit, paired sheet dimensions, optional minimum stock and storage location. Stock quantity is ledger-derived.
+- Purchase and retail rates are separate effective-dated records; stock valuation reports value only when every active ledger cost layer has a known rate.
+- Stock movements are immutable and corrected through reasoned reversal entries. Physical stocktakes retain immutable count details and require an approved adjustment movement for non-zero variance.
+- Reusable offcuts retain dimensions, usable area, quantity, storage location, source job and source-issue rate snapshot. Database constraints prevent usable area exceeding the physical rectangle. Offcut reuse is a separate stock movement and lifecycle transition.
+- Inventory workspace exposes material, movement, rate, offcut and stocktake views. This is code/UI evidence only; full browser workflow and permission matrix still require acceptance evidence.
+
+### Purchasing — code review
+- Supplier, purchase request, approval, purchase order, supplier invoice, goods receipt and supplier payment entities/services exist.
+- GRN posting rechecks cumulative received quantities under a purchase-order row lock, rejects over-receipt, posts only accepted quantities to stock and updates PO partial/full receipt status.
+- Supplier payments are invoice-linked and cannot exceed the outstanding invoice balance.
+- Purchasing end-to-end browser acceptance and role/division denial coverage remain part of the final test audit.
+
+### CNC / machine costing — code review
+- Founder-only seeding is limited to the five rates supplied in the requirements: laser cutting 20/minute, laser engraving 25/minute, CNC Multy Wood 5mm and 6mm 50/sq ft, and 8mm 60/sq ft. No other rate is seeded.
+- Machine rates are division-scoped and effective-dated; machine operation records snapshot the effective rate and calculation basis. Laser operations require minutes; CNC requires processed square feet.
+- Machine operation and rate history are immutable. UI and full production-to-cost closure still require end-to-end acceptance.
+
+### Quality control — code/UI review
+- Checklist contains all eleven required categories: design, measurements, cutting, assembly, sticking, polishing, finishing, colour, electrical/LED, appearance and packing.
+- Inspection requires a result for every checklist item, reason for not-applicable items, photo/evidence, and a rework defect/stage for each failed item. Re-inspection references the latest failed/rework inspection and requires assigned rework stages to be completed.
+- Inspection records are immutable; passed latest QC and completed packing are prerequisites for delivery creation.
+- The UI represents an uninspected job by absence of an inspection record; persisted inspection statuses are Passed, Failed and Rework Required. Confirm whether the specification's "Pending" label is intended as a pre-inspection UI state or a persisted inspection status before treating this as a gap.
+
+### Delivery and installation — code/UI review
+- Delivery records capture address, contact, installation requirement, schedule, assigned staff, evidence and customer confirmation.
+- Service transitions enforce Ready → Scheduled → Out for Delivery → Delivered; installation-required jobs then proceed through Installation Pending → Installation Completed.
+- Scheduling requires date/time and a division-authorized assignee. Dispatch rechecks payment/approved credit; handover requires customer confirmation and evidence. Delivery creation requires latest QC pass and completed packing.
+- Confirmed delivery/installation photos or evidence are required at completion. Full E2E and permission-denial acceptance remain outstanding.
+
+These findings are implementation evidence, not Phase 2 sign-off. The final gate still requires complete source-PDF traceability, UI workflows, authorization tests and exact-head CI.
