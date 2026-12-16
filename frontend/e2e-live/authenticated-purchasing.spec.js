@@ -1,0 +1,120 @@
+import { test, expect } from "@playwright/test";
+
+async function api(page, path, method = "GET", body) {
+  return page.evaluate(async ({ path, method, body }) => {
+    const csrf = document.cookie.split("; ")
+      .find((part) => part.startsWith("csrftoken="))?.split("=")[1];
+    const headers = { Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+      headers["X-CSRFToken"] = decodeURIComponent(csrf || "");
+    }
+    const response = await fetch(path, {
+      method, headers, credentials: "include",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const type = response.headers.get("content-type") || "";
+    const payload = type.includes("application/json") ? await response.json() : await response.text();
+    return { status: response.status, payload };
+  }, { path, method, body });
+}
+
+async function signIn(page) {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await page.getByLabel("Username").fill("live-e2e-a");
+  await page.getByLabel("Password").fill("test-password-123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("SADACO", { exact: true }).first()).toBeVisible();
+  await expect.poll(async () => (await api(page, "/api/auth/me/")).status).toBe(200);
+}
+
+test("authenticated purchasing-to-inventory workflow enforces division boundaries", async ({ page }) => {
+  await signIn(page);
+
+  const identity = await api(page, "/api/auth/me/");
+  expect(identity.payload.roles).toContain("live-e2e-manager-a");
+
+  const suppliers = await api(page, "/api/purchasing/suppliers/");
+  expect(suppliers.status).toBe(200);
+  expect(suppliers.payload.map((row) => row.supplier_code)).toContain("E2E-SUP-A");
+  expect(suppliers.payload.map((row) => row.supplier_code)).not.toContain("E2E-SUP-B");
+
+  const materials = await api(page, "/api/inventory/materials/");
+  expect(materials.status).toBe(200);
+  expect(materials.payload.map((row) => row.material_code)).toContain("E2E-MAT-A");
+  expect(materials.payload.map((row) => row.material_code)).not.toContain("E2E-MAT-B");
+
+  const materialB = materials.payload.find((row) => row.material_code === "E2E-MAT-B");
+  expect(materialB).toBeUndefined();
+
+  const supplier = suppliers.payload.find((row) => row.supplier_code === "E2E-SUP-A");
+  const material = materials.payload.find((row) => row.material_code === "E2E-MAT-A");
+  const request = await api(page, "/api/purchasing/requests/", "POST", {
+    division: supplier.division,
+    supplier: supplier.id,
+    request_number: "LIVE-E2E-PR-001",
+    notes: "Authenticated live E2E purchasing flow",
+    lines: [{ material: material.id, quantity: "2", estimated_unit_rate: "10.0000" }],
+  });
+  expect(request.status).toBe(201);
+  const requestId = request.payload.id;
+  const requestLineId = request.payload.lines[0].id;
+
+  const submitted = await api(page, `/api/purchasing/requests/${requestId}/submit/`, "POST", {});
+  expect(submitted.status).toBe(200);
+  expect(submitted.payload.status).toBe("submitted");
+
+  const approved = await api(page, `/api/purchasing/requests/${requestId}/approve/`, "POST", {});
+  expect(approved.status).toBe(200);
+  expect(approved.payload.status).toBe("approved");
+
+  const order = await api(page, `/api/purchasing/requests/${requestId}/convert-to-order/`, "POST", {
+    purchase_order_number: "LIVE-E2E-PO-001",
+    lines: [{ request_line_id: requestLineId, unit_rate: "10.0000" }],
+    notes: "Live E2E purchase order",
+  });
+  expect(order.status).toBe(201);
+  const orderLineId = order.payload.lines[0].id;
+
+  const today = new Date().toISOString().slice(0, 10);
+  const invoice = await api(page, "/api/purchasing/invoices/", "POST", {
+    purchase_order: order.payload.id,
+    invoice_number: "LIVE-E2E-INV-001",
+    invoice_date: today,
+    total_amount: "20.00",
+    reference: "LIVE-E2E-INV-REF",
+  });
+  expect(invoice.status).toBe(201);
+
+  const receipt = await api(page, "/api/purchasing/goods-receipts/", "POST", {
+    purchase_order: order.payload.id,
+    supplier_invoice: invoice.payload.id,
+    grn_number: "LIVE-E2E-GRN-001",
+    received_date: today,
+    lines: [{
+      purchase_order_line: orderLineId,
+      received_quantity: "2",
+      accepted_quantity: "1.5",
+      rejected_quantity: "0.5",
+      discrepancy_reason: "One item damaged in transit",
+    }],
+  });
+  expect(receipt.status).toBe(201);
+  const posted = await api(page, `/api/purchasing/goods-receipts/${receipt.payload.id}/post/`, "POST", {});
+  expect(posted.status).toBe(200);
+  expect(posted.payload.status).toBe("posted");
+
+  const refreshed = await api(page, "/api/inventory/materials/");
+  const refreshedMaterial = refreshed.payload.find((row) => row.id === material.id);
+  expect(Number(refreshedMaterial.current_stock)).toBe(1.5);
+
+  const movements = await api(page, "/api/inventory/stock-movements/");
+  expect(movements.status).toBe(200);
+  expect(movements.payload.some((row) =>
+    row.material === material.id &&
+    row.movement_type === "purchase_receipt" &&
+    Number(row.quantity) === 1.5 &&
+    row.goods_receipt_note === receipt.payload.id
+  )).toBeTruthy();
+});
