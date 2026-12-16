@@ -499,6 +499,56 @@ class ProductionAPITests(TestCase):
         self.assertIn("already been closed", str(response.data["detail"]))
         self.assertEqual(JobCostClosure.objects.filter(job_card=job).count(), 1)
 
+    def test_job_costing_close_rejects_missing_material_rate(self):
+        created = self.create_job_card("PRODUCTION-COST-MISSING-MATERIAL-RATE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        material = InventoryMaterial.objects.create(
+            division=self.division, material_code="COST-NO-RATE-MATERIAL",
+            name="Unrated Sheet", category="Board", brand="Generic",
+            thickness_specification="18mm", variant_colour="White", unit="sheet",
+        )
+        issue = post_stock_movement(
+            material_id=material.pk,
+            movement_type=StockMovement.MovementType.JOB_ISSUE,
+            quantity=Decimal("1"), actor=self.manager, job_card_id=job.pk,
+        )
+
+        response = self.client.post(
+            f"/api/job-cards/{job.pk}/costing/",
+            {"record_type": "close", "notes": "Attempt without material rate"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(int(response.data["missing_material_rate_count"]), 1)
+        self.assertFalse(JobCostClosure.objects.filter(job_card=job).exists())
+
+    def test_job_costing_close_rejects_missing_labour_rate(self):
+        from datetime import timedelta
+        created = self.create_job_card("PRODUCTION-COST-MISSING-LABOUR-RATE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        started = timezone.now() - timedelta(hours=1)
+        entry = WorkTimeEntry.objects.create(
+            staff=self.staff, job_card=job, started_at=started,
+            work_description="Completed work without configured labour rate",
+        )
+        entry.ended_at = started + timedelta(hours=1)
+        entry.save()
+        entry.refresh_from_db()
+        self.assertIsNone(entry.labour_cost_snapshot)
+
+        response = self.client.post(
+            f"/api/job-cards/{job.pk}/costing/",
+            {"record_type": "close", "notes": "Attempt without labour rate"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(int(response.data["missing_labour_rate_count"]), 1)
+        self.assertFalse(JobCostClosure.objects.filter(job_card=job).exists())
+
     def test_job_costing_close_rejects_open_work_timers(self):
         created = self.create_job_card("PRODUCTION-COST-OPEN-TIMER-001")
         self.assertEqual(created.status_code, 201, created.data)
