@@ -6,6 +6,15 @@ const money=value=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR
 const today=()=>new Date().toISOString().slice(0,10);
 
 export default function FinanceWorkspace({options,can,onError}){
+  async function exportProfitability(format) {
+    try {
+      const params = new URLSearchParams({format});
+      if (filters.division) params.set("division", filters.division);
+      if (filters.date_from) params.set("date_from", filters.date_from);
+      if (filters.date_to) params.set("date_to", filters.date_to);
+      await api.download(`/reports/exports/profitability/?${params.toString()}`, `sadaco-profitability.${format}`);
+    } catch (error) { onError(error.message); }
+  }
   const [cashbook,setCashbook]=useState(null);
   const [report,setReport]=useState(null);
   const [expenses,setExpenses]=useState([]);
@@ -99,6 +108,7 @@ export default function FinanceWorkspace({options,can,onError}){
     <div className="toolbar">
       <span className="muted">{loading?"Loading finance records…":"Division-scoped cashbook and expense register"}</span>
       <span className="spacer"/>
+      {can("finance.cashbook.view") && <><button className="secondary" onClick={() => exportProfitability("xlsx")}>Export report XLSX</button><button className="secondary" onClick={() => exportProfitability("pdf")}>Export report PDF</button></>}
       {can("finance.expense.record")&&<button className="primary" onClick={()=>setShowForm(v=>!v)}>{showForm?"Close":"＋ Record expense"}</button>}
       <button className="secondary" onClick={load} disabled={loading}>↻ Refresh</button>
     </div>
