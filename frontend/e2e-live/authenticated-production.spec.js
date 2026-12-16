@@ -14,12 +14,12 @@ async function api(page, path, method = "GET", body) {
 
 async function signIn(page) {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByLabel("Username")).toBeVisible();
   await page.waitForFunction(() => document.cookie.split("; ").some((part) => part.startsWith("csrftoken=")));
   await page.getByLabel("Username").fill("live-e2e-a");
   await page.getByLabel("Password").fill("test-password-123");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("SADACO", { exact: true }).first()).toBeVisible();
+  await expect(page.locator("h1")).toHaveText("Overview");
 }
 
 async function uploadEvidence(page, stageId) {
