@@ -686,6 +686,7 @@ class FinanceCashbookTests(TestCase):
     def test_department_profitability_uses_latest_allocation_and_marks_unallocated_orders_pending(self):
         creatives = Department.objects.create(division=self.division, name="Finance Creatives")
         cnc = Department.objects.create(division=self.division, name="Finance CNC")
+        packing = Department.objects.create(division=self.division, name="Finance Packing")
         customer = Customer.objects.create(customer_code="FIN-DEPT-CUST", display_name="Finance Department Customer")
         allocated_order = SalesOrder.objects.create(
             order_number="FIN-DEPT-SO-001", customer=customer, division=self.division,
@@ -716,6 +717,8 @@ class FinanceCashbookTests(TestCase):
         rows = {row["department_name"]: row for row in response.data["department_profitability"]}
         self.assertEqual(rows["Finance Creatives"]["allocated_revenue"], "700.00")
         self.assertEqual(rows["Finance CNC"]["allocated_revenue"], "300.00")
+        self.assertEqual(rows["Finance Packing"]["allocated_revenue"], "0.00")
+        self.assertEqual(rows["Finance Packing"]["allocation_status"], "pending_allocation")
         self.assertEqual(rows["Finance Creatives"]["allocation_status"], "pending_allocation")
         self.assertEqual(rows["Finance CNC"]["allocation_status"], "pending_allocation")
         self.assertIsNone(rows["Finance Creatives"]["gross_profit"])
