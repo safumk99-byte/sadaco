@@ -481,6 +481,27 @@ class ProductionAPITests(TestCase):
         self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("35.0000"))
         self.assertEqual(closed.data["material_reconciliation"][0]["status"], "balanced")
 
+    def test_job_costing_close_rejects_open_work_timers(self):
+        created = self.create_job_card("PRODUCTION-COST-OPEN-TIMER-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        WorkTimeEntry.objects.create(
+            staff=self.staff,
+            job_card=job,
+            started_at=timezone.now(),
+            work_description="Unfinished production work",
+        )
+
+        response = self.client.post(
+            f"/api/job-cards/{job.pk}/costing/",
+            {"record_type": "close", "notes": "Attempt with open timer"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(response.data["open_timers"], 1)
+        self.assertFalse(JobCostClosure.objects.filter(job_card=job).exists())
+
     def test_job_costing_reports_category_and_total_over_estimate_variance(self):
         created = self.create_job_card("PRODUCTION-COST-VARIANCE-001")
         self.assertEqual(created.status_code, 201, created.data)
