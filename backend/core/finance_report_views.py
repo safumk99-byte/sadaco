@@ -198,6 +198,9 @@ class FinanceReportsView(APIView):
             })
 
         return Response({
+            "accounting_basis":"accrual",
+            "report_type":"management_profitability",
+            "profit_recognition_status":"partially_configured",
             "sales_total":str(sales_total),
             "customer_receivables":str(receivables),
             "supplier_payables":str(supplier_payables),
