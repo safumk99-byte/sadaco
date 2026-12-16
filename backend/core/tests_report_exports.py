@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 from rest_framework.test import APIClient
 
 from .inventory_models import InventoryMaterial, MaterialRate
@@ -46,13 +47,14 @@ class OperationalExportTests(TestCase):
         self.client.force_authenticate(self.staff.user)
 
     def test_material_rate_export_supports_csv_and_xlsx_with_division_isolation(self):
-        csv_response = self.client.get("/api/reports/exports/material-rates/?format=csv")
-        self.assertEqual(csv_response.status_code, 200)
+        export_url = reverse("operational-report-export", kwargs={"dataset": "material-rates"})
+        csv_response = self.client.get(export_url + "?format=csv")
+        self.assertEqual(csv_response.status_code, 200, csv_response.content[:1000])
         self.assertEqual(csv_response["Content-Type"], "text/csv; charset=utf-8")
         self.assertIn(b"EXP-ACR-3", csv_response.content)
         self.assertNotIn(b"OTHER-ACR-3", csv_response.content)
 
-        xlsx_response = self.client.get("/api/reports/exports/material-rates/?format=xlsx")
+        xlsx_response = self.client.get(export_url + "?format=xlsx")
         self.assertEqual(xlsx_response.status_code, 200)
         self.assertIn("spreadsheetml", xlsx_response["Content-Type"])
         self.assertTrue(xlsx_response.content.startswith(b"PK"))
@@ -61,11 +63,11 @@ class OperationalExportTests(TestCase):
         response = self.client.get(
             f"/api/reports/exports/material-rates/?format=csv&division={self.other_division.pk}"
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 403, response.content[:1000])
 
         user = get_user_model().objects.create_user(username="export-no-access", password="test-password-123")
         no_access_staff = StaffProfile.objects.create(user=user, display_name="No Export Access")
         StaffDivision.objects.create(staff=no_access_staff, division=self.division)
         self.client.force_authenticate(user)
-        denied = self.client.get("/api/reports/exports/material-rates/?format=csv")
+        denied = self.client.get(export_url + "?format=csv")
         self.assertEqual(denied.status_code, 403)
