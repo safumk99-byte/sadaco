@@ -14,7 +14,7 @@ export default function InventoryWorkspace({ user, options, onError }) {
   const canStockReverse = can("inventory.stock.reverse");
   const canRateManage = can("inventory.rate.manage");
   async function exportInventory(format, dataset) {
-    try { await api.download(`/reports/exports/${dataset}/?format=${format}`, `sadaco-${dataset}.${format}`); }
+    try { await api.download(`/reports/exports/${dataset}/?export_format=${format}`, `sadaco-${dataset}.${format}`); }
     catch (error) { onError(error.message); }
   }
   const canOffcutManage = can("inventory.offcut.manage");
