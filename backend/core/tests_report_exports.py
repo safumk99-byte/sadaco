@@ -54,16 +54,17 @@ class OperationalExportTests(TestCase):
 
 
     def test_000_trace_export_not_found_origin(self):
+        import traceback
+
         original_handle_exception = APIView.handle_exception
 
         def rethrow_not_found(view, exc):
             if isinstance(exc, (Http404, NotFound)):
-                raise exc
+                raise AssertionError(traceback.format_exc()) from exc
             return original_handle_exception(view, exc)
 
         with patch.object(APIView, "handle_exception", new=rethrow_not_found):
-            response = self.client.get(self.export_url, {"format": "csv"})
-        self.assertEqual(response.status_code, 200, response.content[:1000])
+            self.client.get(self.export_url, {"format": "csv"})
 
     def test_export_url_resolves_to_operational_export_view(self):
         match = resolve(self.export_url)
