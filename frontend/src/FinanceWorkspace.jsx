@@ -8,7 +8,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 export default function FinanceWorkspace({options,can,onError}){
   async function exportProfitability(format) {
     try {
-      const params = new URLSearchParams({export_format:format};
+      const params = new URLSearchParams({export_format:format});
       if (filters.division) params.set("division", filters.division);
       if (filters.date_from) params.set("date_from", filters.date_from);
       if (filters.date_to) params.set("date_to", filters.date_to);
