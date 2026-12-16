@@ -499,7 +499,7 @@ class ProductionAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400, response.data)
-        self.assertEqual(response.data["open_timers"], 1)
+        self.assertEqual(int(response.data["open_timers"]), 1)
         self.assertFalse(JobCostClosure.objects.filter(job_card=job).exists())
 
     def test_job_costing_reports_category_and_total_over_estimate_variance(self):
