@@ -37,6 +37,21 @@ async function uploadEvidence(page, stageId) {
   }, { stageId });
 }
 
+async function uploadDesignFile(page, revisionId) {
+  return page.evaluate(async ({ revisionId }) => {
+    const csrf = document.cookie.split("; ").find((part) => part.startsWith("csrftoken="))?.split("=")[1];
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], { type: "image/png" }), "live-e2e-cutting.png");
+    form.append("context_type", "design_revision");
+    form.append("context_id", revisionId);
+    const response = await fetch("/api/files/upload/", {
+      method: "POST", credentials: "include",
+      headers: { "X-CSRFToken": decodeURIComponent(csrf || "") }, body: form,
+    });
+    return { status: response.status, payload: await response.json() };
+  }, { revisionId });
+}
+
 test("authenticated production, costing, QC and delivery workflow", async ({ page }) => {
   await signIn(page);
   const identity = await api(page, "/api/auth/me/");
@@ -53,6 +68,26 @@ test("authenticated production, costing, QC and delivery workflow", async ({ pag
   expect(revisions.status).toBe(200);
   const revision = revisions.payload.find((row) => row.revision_number === 1);
   expect(revision).toBeTruthy();
+
+  const cuttingFile = await uploadDesignFile(page, revision.id);
+  expect(cuttingFile.status).toBe(201);
+  const customerApproval = await api(page,
+    `/api/design-revisions/${revision.id}/approval/`, "POST", {
+      reviewer_type: "customer", decision: "approved",
+      comments: "Customer approval captured for live CNC schedule test",
+    });
+  expect(customerApproval.status).toBe(201);
+  const managerApproval = await api(page,
+    `/api/design-revisions/${revision.id}/approval/`, "POST", {
+      reviewer_type: "manager", decision: "approved",
+      comments: "Manager confirmation captured for live CNC schedule test",
+    });
+  expect(managerApproval.status).toBe(201);
+  const lockedRevisions = await api(page, "/api/design-revisions/");
+  const lockedRevision = lockedRevisions.payload.find((row) => row.id === revision.id);
+  expect(lockedRevision.status).toBe("approved");
+  expect(lockedRevision.locked_at).toBeTruthy();
+  expect(lockedRevision.files.map((file) => file.id)).toContain(cuttingFile.payload.id);
 
   const options = await api(page, "/api/crm-form-options/");
   expect(options.status).toBe(200);
@@ -177,6 +212,61 @@ test("authenticated production, costing, QC and delivery workflow", async ({ pag
 
   const evidence = await uploadEvidence(page, stages["wood-cnc-cutting"].id);
   expect(evidence.status).toBe(201);
+
+  const machines = await api(page, "/api/production/machines/");
+  expect(machines.status).toBe(200);
+  const cncMachine = machines.payload.find((row) => row.asset_code === "E2E-CNC-001");
+  expect(cncMachine).toBeTruthy();
+  const scheduledStart = new Date(Date.now() + 86400000);
+  const scheduledEnd = new Date(scheduledStart.getTime() + 60 * 60 * 1000);
+  const machineSchedule = await api(page, "/api/production/machine-schedules/", "POST", {
+    machine: cncMachine.id,
+    job_card: job.id,
+    production_stage: stages["wood-cnc-cutting"].id,
+    cutting_file: cuttingFile.payload.id,
+    assigned_to: staffId,
+    scheduled_start: scheduledStart.toISOString(),
+    scheduled_end: scheduledEnd.toISOString(),
+    notes: "Live authenticated CNC schedule",
+  });
+  expect(machineSchedule.status).toBe(201);
+  expect(machineSchedule.payload.status).toBe("scheduled");
+
+  const machineStarted = await api(page,
+    `/api/production/machine-schedules/${machineSchedule.payload.id}/transition/`,
+    "POST", { action: "start" });
+  expect(machineStarted.status).toBe(200);
+  expect(machineStarted.payload.status).toBe("in_progress");
+
+  const machineHeld = await api(page,
+    `/api/production/machine-schedules/${machineSchedule.payload.id}/transition/`,
+    "POST", { action: "hold" });
+  expect(machineHeld.status).toBe(200);
+  expect(machineHeld.payload.status).toBe("on_hold");
+
+  const machineResumed = await api(page,
+    `/api/production/machine-schedules/${machineSchedule.payload.id}/transition/`,
+    "POST", { action: "resume" });
+  expect(machineResumed.status).toBe(200);
+  expect(machineResumed.payload.status).toBe("in_progress");
+
+  const machineCompleted = await api(page,
+    `/api/production/machine-schedules/${machineSchedule.payload.id}/transition/`,
+    "POST", {
+      action: "complete",
+      downtime_minutes: 10,
+      downtime_reason: "Live E2E scheduled maintenance pause",
+      waste_quantity: "0.25",
+      waste_unit: "sq_ft",
+      waste_reason: "Recorded CNC material waste",
+      completion_evidence: evidence.payload.id,
+      notes: "CNC job completed with actual downtime and waste",
+    });
+  expect(machineCompleted.status).toBe(200);
+  expect(machineCompleted.payload.status).toBe("completed");
+  expect(machineCompleted.payload.downtime_minutes).toBe(10);
+  expect(Number(machineCompleted.payload.waste_quantity)).toBe(0.25);
+  expect(machineCompleted.payload.completion_evidence).toBe(evidence.payload.id);
   const checklist = {
     design: { result: "passed" },
     measurements: { result: "passed" },
