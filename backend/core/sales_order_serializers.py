@@ -1,4 +1,5 @@
-from decimal import Decimal\n\nfrom rest_framework import serializers
+from decimal import Decimal
+\nfrom rest_framework import serializers
 
 from .models import DepartmentRevenueAllocation, OrderAssignment, OrderItem, PaymentRecord, Quotation, SalesOrder
 
