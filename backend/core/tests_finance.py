@@ -18,7 +18,7 @@ from .purchasing_services import (
     create_purchase_request, submit_purchase_request, decide_purchase_request,
     convert_purchase_request_to_order, create_supplier_invoice, record_supplier_payment,
 )
-from .models import AuditEvent, Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+from .models import AuditEvent, Customer, Department, DepartmentRevenueAllocation, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
 
 
 class FinanceCashbookTests(TestCase):
@@ -681,3 +681,43 @@ class FinanceCashbookTests(TestCase):
         self.assertEqual([row["id"] for row in response.data["customers"]], [str(customer.pk)])
         denied = self.client.get(f"/api/finance/account-statement-options/?division={self.other_division.pk}")
         self.assertEqual(denied.status_code, 403)
+
+
+    def test_department_profitability_uses_latest_allocation_and_marks_unallocated_orders_pending(self):
+        creatives = Department.objects.create(division=self.division, name="Finance Creatives")
+        cnc = Department.objects.create(division=self.division, name="Finance CNC")
+        customer = Customer.objects.create(customer_code="FIN-DEPT-CUST", display_name="Finance Department Customer")
+        allocated_order = SalesOrder.objects.create(
+            order_number="FIN-DEPT-SO-001", customer=customer, division=self.division,
+            order_date="2026-12-16", grand_total=Decimal("1000.00"),
+            balance_due=Decimal("1000.00"), created_by=self.staff,
+        )
+        SalesOrder.objects.create(
+            order_number="FIN-DEPT-SO-002", customer=customer, division=self.division,
+            order_date="2026-12-16", grand_total=Decimal("500.00"),
+            balance_due=Decimal("500.00"), created_by=self.staff,
+        )
+        DepartmentRevenueAllocation.objects.create(
+            sales_order=allocated_order, department=creatives, revision=1,
+            amount=Decimal("1000.00"), allocated_by=self.staff,
+        )
+        DepartmentRevenueAllocation.objects.create(
+            sales_order=allocated_order, department=creatives, revision=2,
+            amount=Decimal("700.00"), allocated_by=self.staff,
+        )
+        DepartmentRevenueAllocation.objects.create(
+            sales_order=allocated_order, department=cnc, revision=2,
+            amount=Decimal("300.00"), allocated_by=self.staff,
+        )
+
+        response = self.client.get("/api/finance/reports/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["unallocated_orders"], 1)
+        rows = {row["department_name"]: row for row in response.data["department_profitability"]}
+        self.assertEqual(rows["Finance Creatives"]["allocated_revenue"], "700.00")
+        self.assertEqual(rows["Finance CNC"]["allocated_revenue"], "300.00")
+        self.assertEqual(rows["Finance Creatives"]["allocation_status"], "pending_allocation")
+        self.assertEqual(rows["Finance CNC"]["allocation_status"], "pending_allocation")
+        self.assertIsNone(rows["Finance Creatives"]["gross_profit"])
+        self.assertEqual(rows["Finance Creatives"]["job_cost_status"], "pending_job_costing")
+        self.assertIsNone(response.data["net_profit"])
