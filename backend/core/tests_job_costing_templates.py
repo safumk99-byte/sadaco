@@ -2,7 +2,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import AuditEvent, Division, Role, StaffProfile, StaffRole
+from .job_costing_models import JobLabourRate
+from .models import AuditEvent, Division, Role, StaffDivision, StaffProfile, StaffRole
 
 
 class JobCostingTemplateAPITests(TestCase):
@@ -92,3 +93,71 @@ class JobPricingCalculatorTests(TestCase):
             "target_margin_percentage": "100",
         }, format="json")
         self.assertEqual(response.status_code, 400)
+
+
+class SuppliedLabourRateSeedTests(TestCase):
+    def setUp(self):
+        self.division = Division.objects.create(code="labour-seed-a", name="Labour Seed Division")
+        user = get_user_model().objects.create_user(username="labour-seed-founder", password="test-password-123")
+        self.founder = StaffProfile.objects.create(user=user, display_name="Labour Seed Founder")
+        role = Role.objects.create(code="founder", name="Founder")
+        StaffRole.objects.create(staff=self.founder, role=role)
+        self.client = APIClient()
+        self.client.force_authenticate(user)
+
+        for username, display_name in (
+            ("labour-manager", "Abdul Basith"),
+            ("labour-muhaimin", "Muhaimin Kadungapuram"),
+            ("labour-junaid", "Junaid Edayur"),
+            ("labour-ashiq", "Ashiq Wandoor"),
+        ):
+            employee_user = get_user_model().objects.create_user(username=username, password="test-password-123")
+            employee = StaffProfile.objects.create(user=employee_user, display_name=display_name)
+            StaffDivision.objects.create(staff=employee, division=self.division)
+
+    def test_supplied_salary_rates_are_seeded_once_with_source_audit(self):
+        response = self.client.post("/api/finance/job-labour-rates/", {
+            "action": "seed_supplied",
+            "division": str(self.division.pk),
+            "effective_from": "2026-12-16",
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["productive_hours_month"], "214.5")
+        self.assertEqual(len(response.data["created"]), 4)
+        rates = {
+            row.staff.display_name: row.hourly_rate
+            for row in JobLabourRate.objects.filter(division=self.division).select_related("staff")
+        }
+        self.assertEqual(rates, {
+            "Abdul Basith": Decimal("116.5500"),
+            "Muhaimin Kadungapuram": Decimal("69.9300"),
+            "Junaid Edayur": Decimal("51.2800"),
+            "Ashiq Wandoor": Decimal("46.6200"),
+        })
+        self.assertEqual(
+            AuditEvent.objects.filter(entity_type="JobLabourRate", action="seeded_from_srs").count(),
+            4,
+        )
+
+        repeated = self.client.post("/api/finance/job-labour-rates/", {
+            "action": "seed_supplied",
+            "division": str(self.division.pk),
+            "effective_from": "2026-12-16",
+        }, format="json")
+        self.assertEqual(repeated.status_code, 200, repeated.data)
+        self.assertEqual(repeated.data["created"], [])
+        self.assertEqual(len(repeated.data["existing"]), 4)
+        self.assertEqual(JobLabourRate.objects.filter(division=self.division).count(), 4)
+
+    def test_supplied_rates_skip_staff_not_assigned_to_selected_division(self):
+        staff = StaffProfile.objects.get(display_name="Abdul Basith")
+        StaffDivision.objects.filter(staff=staff, division=self.division).delete()
+        response = self.client.post("/api/finance/job-labour-rates/", {
+            "action": "seed_supplied",
+            "division": str(self.division.pk),
+            "effective_from": "2026-12-16",
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        skipped = {row["employee"]: row["reason"] for row in response.data["skipped"]}
+        self.assertEqual(skipped["Abdul Basith"], "employee is not assigned to this division")
+        self.assertFalse(JobLabourRate.objects.filter(division=self.division, staff=staff).exists())
