@@ -77,7 +77,7 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
 
   const submitted = await api(page, `/api/purchasing/requests/${requestId}/submit/`, "POST", {});
   expect(submitted.status).toBe(200);
-  expect(submitted.payload.status).toBe("submitted");
+  expect(submitted.payload.status).toBe("pending_approval");
 
   const approved = await api(page, `/api/purchasing/requests/${requestId}/approve/`, "POST", {});
   expect(approved.status).toBe(200);
