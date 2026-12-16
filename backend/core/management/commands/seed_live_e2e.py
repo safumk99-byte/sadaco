@@ -3,7 +3,8 @@ from uuid import UUID
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from core.inventory_models import InventoryMaterial
-from core.models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+from core.models import (Customer, Department, DesignRecord, DesignRevision, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole, StoredFile)
+from core.services import record_design_approval
 from core.purchasing_models import Supplier
 
 PERMISSIONS = (
@@ -15,7 +16,11 @@ PERMISSIONS = (
     "purchasing.receipt.create", "purchasing.receipt.post",
     "purchasing.payment.record", "purchasing.finance.view",
     "inventory.material.view", "inventory.material.manage",
-    "inventory.stock.view", "inventory.stock.post",
+    "inventory.stock.view", "inventory.stock.post", "inventory.rate.manage",
+    "design.manage", "production.jobcard.create", "production.jobcard.view",
+    "production.stage.view", "production.stage.assign", "production.stage.manage",
+    "production.qc.inspect", "production.delivery.manage",
+    "finance.cashbook.view", "finance.expense.record",
 )
 
 class Command(BaseCommand):
@@ -68,4 +73,44 @@ class Command(BaseCommand):
                     "category": "E2E Test", "unit": "piece",
                 },
             )
+            if suffix == "a":
+                department, _ = Department.objects.get_or_create(
+                    division=division, name="Live E2E Production",
+                )
+                customer, _ = Customer.objects.get_or_create(
+                    customer_code="LIVE-E2E-CUSTOMER",
+                    defaults={"display_name": "Live E2E Customer"},
+                )
+                order, _ = SalesOrder.objects.get_or_create(
+                    order_number="LIVE-E2E-SALES-ORDER",
+                    defaults={
+                        "customer": customer, "division": division, "created_by": profile,
+                        "subtotal": Decimal("100.00"), "grand_total": Decimal("100.00"),
+                        "balance_due": Decimal("0.00"),
+                    },
+                )
+                design, _ = DesignRecord.objects.get_or_create(
+                    sales_order=order, title="Live E2E Approved Design",
+                )
+                revision, _ = DesignRevision.objects.get_or_create(
+                    design_record=design, revision_number=1,
+                    defaults={"status": "submitted", "created_by": profile},
+                )
+                if revision.locked_at is None:
+                    record_design_approval(
+                        revision_id=revision.pk, reviewer_type="customer",
+                        decision="approved", actor=profile,
+                    )
+                    record_design_approval(
+                        revision_id=revision.pk, reviewer_type="manager",
+                        decision="approved", actor=profile,
+                    )
+                StoredFile.objects.get_or_create(
+                    storage_key="live-e2e/qc-evidence-placeholder.jpg",
+                    defaults={
+                        "original_name": "live-e2e-evidence.jpg",
+                        "mime_type": "image/jpeg", "byte_size": 1,
+                        "uploaded_by": profile, "is_private": True,
+                    },
+                )
         self.stdout.write(self.style.SUCCESS("Created two division-scoped live E2E fixtures."))
