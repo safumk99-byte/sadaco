@@ -162,10 +162,21 @@ test("authenticated live purchasing workflow completes PR to payment and posts a
     headers: await csrfHeader(request), data: {},
   });
   expect(submitResponse.status()).toBe(200, await submitResponse.text());
+  const managerLogout = await request.post("/api/auth/logout/", {
+    headers: await csrfHeader(request), data: {},
+  });
+  expect(managerLogout.status()).toBe(200);
+  const founderIdentity = await login(request, "live-e2e-founder", "Live-E2E-Founder-2026!");
+  expect(founderIdentity.username).toBe("live-e2e-founder");
   const approveResponse = await request.post("/api/purchasing/requests/" + purchaseRequest.id + "/approve/", {
     headers: await csrfHeader(request), data: {},
   });
   expect(approveResponse.status()).toBe(200, await approveResponse.text());
+  const founderLogout = await request.post("/api/auth/logout/", {
+    headers: await csrfHeader(request), data: {},
+  });
+  expect(founderLogout.status()).toBe(200);
+  await login(request, "live-e2e-manager", "Live-E2E-Manager-2026!");
 
   const orderResponse = await request.post("/api/purchasing/requests/" + purchaseRequest.id + "/convert-to-order/", {
     headers: await csrfHeader(request),
