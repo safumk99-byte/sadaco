@@ -1,9 +1,13 @@
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.http import Http404
 from django.test import TestCase
 from django.urls import resolve, reverse
+from rest_framework.exceptions import NotFound
 from rest_framework.test import APIClient
+from rest_framework.views import APIView
+from unittest.mock import patch
 
 from .inventory_models import InventoryMaterial, MaterialRate
 from .models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
@@ -48,6 +52,19 @@ class OperationalExportTests(TestCase):
         self.client.force_authenticate(self.staff.user)
         self.export_url = reverse("operational-report-export", kwargs={"dataset": "material-rates"})
 
+
+    def test_000_trace_export_not_found_origin(self):
+        original_handle_exception = APIView.handle_exception
+
+        def rethrow_not_found(view, exc):
+            if isinstance(exc, (Http404, NotFound)):
+                raise exc
+            return original_handle_exception(view, exc)
+
+        with patch.object(APIView, "handle_exception", new=rethrow_not_found):
+            response = self.client.get(self.export_url, {"format": "csv"})
+        self.assertEqual(response.status_code, 200, response.content[:1000])
+
     def test_export_url_resolves_to_operational_export_view(self):
         match = resolve(self.export_url)
         self.assertIs(match.func.view_class, OperationalExportView)
@@ -86,3 +103,4 @@ class OperationalExportTests(TestCase):
         self.client.force_authenticate(user)
         denied = self.client.get(self.export_url, {"format": "csv"})
         self.assertEqual(denied.status_code, 403, denied.content[:1000])
+
