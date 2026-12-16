@@ -188,7 +188,7 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 if closure_blockers:
                     raise APIValidationError({
                         **closure_blockers,
-                        "detail": "Resolve all material reconciliation, missing cost-rate and open work-timer issues before closing job costing.",
+                        "detail": "Every job material line must be linked to a stock issue and fully reconciled before closing job costing; resolve missing material/labour rates and open work timers as well.",
                     })
                 closure = JobCostClosure.objects.create(job_card=job, closed_by=profile, notes=notes)
                 entry = closure
