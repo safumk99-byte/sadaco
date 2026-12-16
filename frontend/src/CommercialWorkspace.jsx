@@ -33,7 +33,10 @@ export default function CommercialWorkspace({ page, options, can, onError }) {
   const [busy, setBusy] = useState(false);
   const [actionRow, setActionRow] = useState(null);
   const [specialApprovalRow, setSpecialApprovalRow] = useState(null);
-  const [assignmentOrder, setAssignmentOrder] = useState(null);\n  const [allocationOrder, setAllocationOrder] = useState(null);\n  const [allocationLines, setAllocationLines] = useState([]);\n  const [allocationReason, setAllocationReason] = useState("");
+  const [assignmentOrder, setAssignmentOrder] = useState(null);
+  const [allocationOrder, setAllocationOrder] = useState(null);
+  const [allocationLines, setAllocationLines] = useState([]);
+  const [allocationReason, setAllocationReason] = useState("");
   const [assignmentForm, setAssignmentForm] = useState({ staff: "", assignment_type: "" });
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("");
