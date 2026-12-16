@@ -166,7 +166,7 @@ test("authenticated production, costing, QC and delivery workflow", async ({ pag
   expect(line.status).toBe(201);
 
   const actual = await api(page, `/api/job-cards/${job.id}/materials/${line.payload.id}/`,
-    "PATCH", { actual_quantity: "1.5", notes: "Actual consumption recorded" });
+    "PATCH", { actual_quantity: "1.25", notes: "Actual consumption excluding the returned reusable offcut" });
   expect(actual.status).toBe(200);
 
   const wastage = await api(page, "/api/inventory/stock-movements/", "POST", {
