@@ -113,6 +113,38 @@ test("authenticated production, costing, QC and delivery workflow", async ({ pag
   });
   expect(wastage.status).toBe(201);
 
+  const laserOperation = await api(page, "/api/production/machine-operations/", "POST", {
+    job_card: job.id,
+    operation_type: "laser_cutting",
+    duration_minutes: "12.5",
+    description: "Live E2E laser cutting operation",
+    notes: "Actual machine time recorded",
+  });
+  expect(laserOperation.status).toBe(201);
+  expect(laserOperation.payload.rate_code).toBe("LASER-CUTTING-MIN");
+  expect(Number(laserOperation.payload.rate_snapshot)).toBe(20);
+  expect(Number(laserOperation.payload.total_cost)).toBe(250);
+
+  const cncOperation = await api(page, "/api/production/machine-operations/", "POST", {
+    job_card: job.id,
+    operation_type: "cnc",
+    area_sq_ft: "2",
+    material_name: "Multy Wood",
+    thickness_specification: "5 mm",
+    description: "Live E2E CNC operation",
+    notes: "Actual processed area recorded",
+  });
+  expect(cncOperation.status).toBe(201);
+  expect(cncOperation.payload.rate_code).toBe("CNC-MULTY-WOOD-5MM");
+  expect(Number(cncOperation.payload.rate_snapshot)).toBe(50);
+  expect(Number(cncOperation.payload.total_cost)).toBe(100);
+
+  const machineOperations = await api(page, "/api/production/machine-operations/");
+  expect(machineOperations.status).toBe(200);
+  expect(machineOperations.payload.map((row) => row.id)).toEqual(
+    expect.arrayContaining([laserOperation.payload.id, cncOperation.payload.id]),
+  );
+
   const costBeforeClose = await api(page, `/api/job-cards/${job.id}/costing/`);
   expect(costBeforeClose.status).toBe(200);
   expect(costBeforeClose.payload.material_reconciliation[0].unallocated_quantity).toBe("0.000");
