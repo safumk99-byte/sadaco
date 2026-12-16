@@ -50,14 +50,21 @@ class JobLabourRateView(APIView):
                 effective_from = date.fromisoformat(str(request.data.get("effective_from") or timezone.localdate().isoformat()))
             except (TypeError, ValueError):
                 raise ValidationError({"effective_from": "Enter an effective date in YYYY-MM-DD format."})
+            try:
+                productive_hours = Decimal(str(request.data.get("productive_hours_month", "214.5")))
+            except (InvalidOperation, ValueError, TypeError):
+                raise ValidationError({"productive_hours_month": "Enter a valid monthly productive-hours value."})
+            if not productive_hours.is_finite() or productive_hours <= 0:
+                raise ValidationError({"productive_hours_month": "Monthly productive hours must be greater than zero."})
             supplied = (
-                ("Abdul Basith", Decimal("25000.00"), Decimal("116.55")),
-                ("Muhaimin Kadungapuram", Decimal("15000.00"), Decimal("69.93")),
-                ("Junaid Edayur", Decimal("11000.00"), Decimal("51.28")),
-                ("Ashiq Wandoor", Decimal("10000.00"), Decimal("46.62")),
+                ("Abdul Basith", Decimal("25000.00")),
+                ("Muhaimin Kadungapuram", Decimal("15000.00")),
+                ("Junaid Edayur", Decimal("11000.00")),
+                ("Ashiq Wandoor", Decimal("10000.00")),
             )
             created, existing, skipped = [], [], []
-            for display_name, monthly_salary, hourly_rate in supplied:
+            for display_name, monthly_salary in supplied:
+                hourly_rate = (monthly_salary / productive_hours).quantize(Decimal("0.01"))
                 staff = StaffProfile.objects.filter(
                     display_name__iexact=display_name, employment_status="active",
                 ).first()
@@ -74,7 +81,7 @@ class JobLabourRateView(APIView):
                         "created_by": profile,
                         "notes": (
                             f"SADACO Final Requirements v2 supplied monthly salary ₹{monthly_salary}; "
-                            "hourly allocation uses 214.5 productive hours/month. "
+                            hourly allocation uses " + str(productive_hours) + " productive hours/month. "
                             "Seeded value is rounded to the two decimal places specified in the document."
                         ),
                     },
@@ -85,7 +92,7 @@ class JobLabourRateView(APIView):
                         actor=profile, entity_type="JobLabourRate", entity_id=rate.pk,
                         action="seeded_from_srs", after_data={
                             "division_id": str(division.pk), "staff_id": str(staff.pk),
-                            "monthly_salary": str(monthly_salary), "productive_hours_month": "214.5",
+                            "monthly_salary": str(monthly_salary), "productive_hours_month": str(productive_hours),
                             "hourly_rate": str(rate.hourly_rate), "effective_from": effective_from.isoformat(),
                             "source": "SADACO Final Requirements v2",
                         },
@@ -94,7 +101,7 @@ class JobLabourRateView(APIView):
                     existing.append(display_name)
             return Response({
                 "division": str(division.pk), "effective_from": effective_from.isoformat(),
-                "productive_hours_month": "214.5", "created": created,
+                "productive_hours_month": str(productive_hours), "created": created,
                 "existing": existing, "skipped": skipped,
             }, status=status.HTTP_200_OK)
         try:
