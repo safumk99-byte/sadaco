@@ -176,10 +176,19 @@ class JobCardViewSet(viewsets.ModelViewSet):
             if record_type == "close":
                 notes = str(request.data.get("notes", "")).strip()
                 current_cost = calculate_job_cost(job)
+                closure_blockers = {}
                 if current_cost["incomplete_material_reconciliation"]:
+                    closure_blockers["material_reconciliation"] = current_cost["incomplete_material_reconciliation"]
+                if current_cost["missing_material_rate_count"]:
+                    closure_blockers["missing_material_rate_count"] = current_cost["missing_material_rate_count"]
+                if current_cost["missing_labour_rate_count"]:
+                    closure_blockers["missing_labour_rate_count"] = current_cost["missing_labour_rate_count"]
+                if current_cost["open_timers"]:
+                    closure_blockers["open_timers"] = current_cost["open_timers"]
+                if closure_blockers:
                     raise APIValidationError({
-                        "material_reconciliation": current_cost["incomplete_material_reconciliation"],
-                        "detail": "Every job material line must be linked to a stock issue and fully reconciled before closing job costing.",
+                        **closure_blockers,
+                        "detail": "Resolve all material reconciliation, missing cost-rate and open work-timer issues before closing job costing.",
                     })
                 closure = JobCostClosure.objects.create(job_card=job, closed_by=profile, notes=notes)
                 entry = closure
