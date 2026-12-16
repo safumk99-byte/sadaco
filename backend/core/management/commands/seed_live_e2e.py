@@ -18,7 +18,7 @@ PERMISSIONS = (
     "purchasing.receipt.create", "purchasing.receipt.post",
     "purchasing.payment.record", "purchasing.finance.view",
     "inventory.material.view", "inventory.material.manage",
-    "inventory.stock.view", "inventory.stock.post", "inventory.rate.manage",
+    "inventory.stock.view", "inventory.stock.post", "inventory.stock.reverse", "inventory.rate.manage",
     "inventory.offcut.manage",
     "design.manage", "production.jobcard.create", "production.jobcard.view",
     "production.stage.view", "production.stage.assign", "production.stage.manage",
