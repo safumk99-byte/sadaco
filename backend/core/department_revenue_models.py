@@ -5,6 +5,21 @@ from django.db import models
 from django.db.models import Q
 
 
+class DepartmentRevenueAllocationQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Revenue allocation history is immutable.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("Revenue allocation history is immutable.")
+
+    def delete(self):
+        raise ValidationError("Revenue allocation history cannot be deleted.")
+
+
+class DepartmentRevenueAllocationManager(models.Manager.from_queryset(DepartmentRevenueAllocationQuerySet)):
+    pass
+
+
 class DepartmentRevenueAllocation(models.Model):
     """Immutable, revisioned Founder-approved revenue split for a sales order."""
 
