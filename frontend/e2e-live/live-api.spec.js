@@ -16,9 +16,6 @@ test("live Django API rejects login with invalid credentials", async ({ request 
   const csrf = await request.get("/api/auth/csrf/");
   expect(csrf.status()).toBe(200);
 
-  const cookieHeader = request.storageState
-    ? null
-    : null;
   // APIRequestContext retains the CSRF cookie from the preceding request.
   const cookies = await request.storageState();
   const csrfCookie = cookies.cookies.find((cookie) => cookie.name === "csrftoken");
