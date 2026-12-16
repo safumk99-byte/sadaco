@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from rest_framework import status
@@ -55,8 +56,11 @@ class JobCostingTemplateView(APIView):
             template_lines=request.data.get("template_lines", []),
             is_active=request.data.get("is_active", True), created_by=profile,
         )
-        row.full_clean()
-        row.save()
+        try:
+            row.full_clean()
+            row.save()
+        except DjangoValidationError as exc:
+            raise ValidationError(getattr(exc, "message_dict", exc.messages))
         AuditEvent.objects.create(
             actor=profile, entity_type="JobCostingTemplate", entity_id=row.pk,
             action="template_created", after_data=_template_data(row),
@@ -73,8 +77,11 @@ class JobCostingTemplateView(APIView):
         for field in ("name", "product_type", "description", "template_lines", "is_active"):
             if field in request.data:
                 setattr(row, field, request.data[field])
-        row.full_clean()
-        row.save()
+        try:
+            row.full_clean()
+            row.save()
+        except DjangoValidationError as exc:
+            raise ValidationError(getattr(exc, "message_dict", exc.messages))
         AuditEvent.objects.create(
             actor=profile, entity_type="JobCostingTemplate", entity_id=row.pk,
             action="template_updated", before_data=before, after_data=_template_data(row),
