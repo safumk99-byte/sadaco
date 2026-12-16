@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from core.inventory_models import InventoryMaterial
 from core.models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+from core.purchasing_models import Supplier
 
 
 class Command(BaseCommand):
@@ -26,6 +27,19 @@ class Command(BaseCommand):
             "inventory.material.view",
             "inventory.stock.view",
             "inventory.stock.post",
+            "purchasing.supplier.view",
+            "purchasing.request.view",
+            "purchasing.order.view",
+            "purchasing.receipt.view",
+            "purchasing.request.create",
+            "purchasing.request.submit",
+            "purchasing.request.approve",
+            "purchasing.order.create",
+            "purchasing.invoice.create",
+            "purchasing.receipt.create",
+            "purchasing.receipt.post",
+            "purchasing.payment.record",
+            "purchasing.finance.view",
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": code}
@@ -75,7 +89,13 @@ class Command(BaseCommand):
                 "minimum_stock": "1",
             },
         )
+        supplier, _ = Supplier.objects.get_or_create(
+            division=division_a,
+            supplier_code="LIVE-E2E-SUP",
+            defaults={"name": "Live E2E Supplier"},
+        )
         self.stdout.write(self.style.SUCCESS(
             f"Live E2E fixtures ready: division_a={division_a.pk}, "
-            f"division_b={division_b.pk}, material_a={material_a.pk}, material_b={material_b.pk}"
+            f"division_b={division_b.pk}, material_a={material_a.pk}, material_b={material_b.pk}, "
+            f"supplier={supplier.pk}"
         ))
