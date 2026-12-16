@@ -508,6 +508,12 @@ class ProductionAPITests(TestCase):
             name="Unrated Sheet", category="Board", brand="Generic",
             thickness_specification="18mm", variant_colour="White", unit="sheet",
         )
+        post_stock_movement(
+            material_id=material.pk,
+            movement_type=StockMovement.MovementType.OPENING,
+            quantity=Decimal("1"), actor=self.manager,
+            reason="Opening quantity for missing-rate costing regression test",
+        )
         issue = post_stock_movement(
             material_id=material.pk,
             movement_type=StockMovement.MovementType.JOB_ISSUE,
