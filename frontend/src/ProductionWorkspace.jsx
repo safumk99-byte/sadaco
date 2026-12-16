@@ -25,7 +25,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [selectedTemplate,setSelectedTemplate]=useState("");
  const [pricingForm,setPricingForm]=useState({division:"",total_cost:"",quantity:"1",pricing_mode:"percentage_markup",fixed_profit_per_unit:"",markup_percentage:"",target_margin_percentage:"",entered_unit_price:"",discount_percentage:"0"});
  const [pricingResult,setPricingResult]=useState(null);
- const [labourRateForm,setLabourRateForm]=useState({division:"",staff:"",hourly_rate:"",effective_from:new Date().toISOString().slice(0,10),notes:""});
+ const [labourRateForm,setLabourRateForm]=useState({division:"",staff:"",hourly_rate:"",effective_from:new Date().toISOString().slice(0,10),productive_hours_month:"214.5",notes:""});
  const [machineOperations,setMachineOperations]=useState([]);
  const [machineForm,setMachineForm]=useState({job_card:"",operation_type:"laser_cutting",duration_minutes:"",area_sq_ft:"",material_name:"",thickness_specification:"",description:""});
  const [machineDivision,setMachineDivision]=useState("");
@@ -205,7 +205,7 @@ export default function ProductionWorkspace({user,options,onError}) {
   if(!labourRateForm.division){onError("Select a division before loading supplied salary rates.");return;}
   try{
    const result=await api.post("/finance/job-labour-rates/",{
-    action:"seed_supplied",division:labourRateForm.division,effective_from:labourRateForm.effective_from
+    action:"seed_supplied",division:labourRateForm.division,effective_from:labourRateForm.effective_from,productive_hours_month:labourRateForm.productive_hours_month
    });
    const data=await api.get("/finance/job-labour-rates/");setLabourRates(rows(data));
    const skipped=result.skipped||[];
@@ -312,6 +312,7 @@ export default function ProductionWorkspace({user,options,onError}) {
     <label>Employee (optional)<select value={labourRateForm.staff} onChange={e=>setLabourRateForm(v=>({...v,staff:e.target.value}))}><option value="">Division default</option>{staff(labourRateForm.division).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
     <label>Hourly rate (INR)<input required type="number" min="0" step="0.0001" value={labourRateForm.hourly_rate} onChange={e=>setLabourRateForm(v=>({...v,hourly_rate:e.target.value}))}/></label>
     <label>Effective from<input required type="date" value={labourRateForm.effective_from} onChange={e=>setLabourRateForm(v=>({...v,effective_from:e.target.value}))}/></label>
+    <label>Monthly productive hours (SRS default: 214.5)<input type="number" min="0.01" step="0.01" value={labourRateForm.productive_hours_month} onChange={e=>setLabourRateForm(v=>({...v,productive_hours_month:e.target.value}))}/></label>
     <label>Notes<input value={labourRateForm.notes} onChange={e=>setLabourRateForm(v=>({...v,notes:e.target.value}))}/></label>
     <button className="primary">Add labour rate</button>
    </form>
