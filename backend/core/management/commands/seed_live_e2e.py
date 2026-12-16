@@ -3,7 +3,7 @@ from uuid import UUID
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from core.inventory_models import InventoryMaterial
-from core.models import (Customer, Department, DesignRecord, DesignRevision, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole, StoredFile)
+from core.models import (Customer, Department, DesignRecord, DesignRevision, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole)
 from core.services import record_design_approval
 from core.purchasing_models import Supplier
 
@@ -105,12 +105,4 @@ class Command(BaseCommand):
                         revision_id=revision.pk, reviewer_type="manager",
                         decision="approved", actor=profile,
                     )
-                StoredFile.objects.get_or_create(
-                    storage_key="live-e2e/qc-evidence-placeholder.jpg",
-                    defaults={
-                        "original_name": "live-e2e-evidence.jpg",
-                        "mime_type": "image/jpeg", "byte_size": 1,
-                        "uploaded_by": profile, "is_private": True,
-                    },
-                )
         self.stdout.write(self.style.SUCCESS("Created two division-scoped live E2E fixtures."))
