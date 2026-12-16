@@ -102,6 +102,7 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
     reference: "LIVE-E2E-INV-REF",
   });
   expect(invoice.status).toBe(201);
+  expect(Number(invoice.payload.balance_due)).toBe(20);
 
   const receipt = await api(page, "/api/purchasing/goods-receipts/", "POST", {
     purchase_order: order.payload.id,
@@ -133,4 +134,22 @@ test("authenticated purchasing-to-inventory workflow enforces division boundarie
     Number(row.quantity) === 1.5 &&
     row.goods_receipt_note === receipt.payload.id
   )).toBeTruthy();
+
+  const payment = await api(page, "/api/purchasing/payments/", "POST", {
+    supplier_invoice: invoice.payload.id,
+    payment_date: today,
+    amount: "20.00",
+    method: "bank",
+    reference: "LIVE-E2E-PAY-001",
+    notes: "Authenticated supplier payment workflow",
+  });
+  expect(payment.status).toBe(201);
+  expect(Number(payment.payload.amount)).toBe(20);
+
+  const paidInvoice = await api(page, "/api/purchasing/invoices/");
+  expect(paidInvoice.status).toBe(200);
+  const refreshedInvoice = paidInvoice.payload.find((row) => row.id === invoice.payload.id);
+  expect(Number(refreshedInvoice.amount_paid)).toBe(20);
+  expect(Number(refreshedInvoice.balance_due)).toBe(0);
+  expect(refreshedInvoice.payment_status).toBe("paid");
 });
