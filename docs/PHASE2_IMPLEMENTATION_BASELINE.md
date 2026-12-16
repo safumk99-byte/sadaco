@@ -70,13 +70,13 @@ This section records implementation evidence against the final requirements; it 
 ### Remaining finance acceptance gaps
 
 - **Net profit is not calculated.** The report deliberately returns net_profit as null; operating-expense allocation and the treatment of costs already included in job costing need a verified, non-duplicating rule.
-- **Department profitability is not implemented.** Current reporting is division-level. Job cards have departments, but sales orders do not carry a department allocation; multi-department order revenue cannot be assigned without an approved allocation rule.
+- **Department revenue allocation policy is confirmed and implemented in the Phase 2 branch.** The Founder manually allocates each Sales Order total across active departments in the same division. The API enforces an exact sum equal to the order total, stores immutable revisions and audit events, and the Finance report exposes department allocated order revenue and gross-profit readiness. Authenticated UI/report acceptance and exact-head CI remain required before sign-off.
 - **Profit and loss acceptance remains partial.** Sales, gross-profit status, expenses, receivables and payables are exposed, but a complete P&L including a verified net-profit figure is not yet available.
 - The cashbook is an operational cash-movement report, not a complete double-entry general ledger. This is an implementation boundary; the final requirements must be checked before treating a general ledger as an additional acceptance requirement.
 
 ### Decisions that must not be guessed
 
-1. How order revenue is allocated when one order has job cards in multiple departments.
+1. Department revenue allocation is decided: Founder manually allocates the full order total per Sales Order. Do not infer equal splits or job-cost-ratio splits.
 2. Which expense categories/entries are operating overhead versus direct job costs, and how to prevent duplicate inclusion.
 3. Which tax/revenue basis is to be used for P&L reporting where order totals include tax.
 
