@@ -133,3 +133,8 @@ These findings are implementation evidence, not Phase 2 sign-off. The final gate
 7. Record test names, exact tested commit, database engine, and job URL in the acceptance evidence. Do not mark the full-stack gate complete until the non-mocked job is green on the exact PR head.
 
 This is a test-coverage gap and an explicit acceptance task; it is not evidence that the current backend workflow or existing mocked UI tests are failing.
+
+### Live API integration smoke profile — initial implementation
+- A separate Playwright profile now starts the real Django development server against a disposable PostgreSQL database in CI; it does not install API route mocks.
+- Initial live checks cover the real CSRF endpoint, anonymous session identity rejection, and invalid-credential login rejection.
+- This is an initial live HTTP/API integration smoke gate only. It does **not** yet exercise authenticated Inventory/Purchasing/QC/Delivery workflows or replace the required full-stack business-flow and cross-division authorization browser tests above.
