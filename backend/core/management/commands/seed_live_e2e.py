@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.utils import timezone
+from uuid import UUID
 
 from core.inventory_models import InventoryMaterial
 from core.models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
@@ -55,8 +56,8 @@ class Command(BaseCommand):
 
         material_a, _ = InventoryMaterial.objects.get_or_create(
             division=division_a, material_code="LIVE-E2E-MAT-A",
-            defaults={
-                "name": "Live E2E Material A",
+            defaults={"id": UUID("11111111-1111-4111-8111-111111111111"),
+            "name": "Live E2E Material A",
                 "category": "Test",
                 "unit": "sheet",
                 "minimum_stock": "1",
@@ -64,8 +65,8 @@ class Command(BaseCommand):
         )
         material_b, _ = InventoryMaterial.objects.get_or_create(
             division=division_b, material_code="LIVE-E2E-MAT-B",
-            defaults={
-                "name": "Live E2E Material B",
+            defaults={"id": UUID("22222222-2222-4222-8222-222222222222"),
+            "name": "Live E2E Material B",
                 "category": "Test",
                 "unit": "sheet",
                 "minimum_stock": "1",
