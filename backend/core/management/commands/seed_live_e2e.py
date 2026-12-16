@@ -60,6 +60,14 @@ class Command(BaseCommand):
             defaults={"valid_from": timezone.now()},
         )
 
+        founder_role, _ = Role.objects.get_or_create(code="founder", defaults={"name": "Founder"})
+        founder_user, _ = User.objects.get_or_create(username="live-e2e-founder")
+        founder_user.is_active = True
+        founder_user.set_password("Live-E2E-Founder-2026!")
+        founder_user.save()
+        founder, _ = StaffProfile.objects.get_or_create(user=founder_user, defaults={"display_name": "Live E2E Founder"})
+        StaffRole.objects.get_or_create(staff=founder, role=founder_role, division=None, department=None)
+
         denied_user, _ = User.objects.get_or_create(username="live-e2e-no-permission")
         denied_user.is_active = True
         denied_user.set_password("Live-E2E-Denied-2026!")
