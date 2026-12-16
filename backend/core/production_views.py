@@ -174,6 +174,10 @@ class JobCardViewSet(viewsets.ModelViewSet):
                 raise PermissionDenied("You do not have permission to record job cost entries.")
             record_type = str(request.data.get("record_type", "actual")).strip()
             if record_type == "close":
+                # Serialize concurrent close attempts and keep one immutable closure per job.
+                job = JobCard.objects.select_for_update().get(pk=job.pk)
+                if JobCostClosure.objects.filter(job_card=job).exists():
+                    raise APIValidationError({"detail": "Job costing has already been closed; closure records are immutable."})
                 notes = str(request.data.get("notes", "")).strip()
                 current_cost = calculate_job_cost(job)
                 closure_blockers = {}
