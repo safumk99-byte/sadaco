@@ -5,7 +5,7 @@ from uuid import UUID
 from django.utils import timezone
 
 from core.inventory_models import InventoryMaterial
-from core.models import Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
+from core.models import Customer, Department, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
 from core.purchasing_models import Supplier
 
 
@@ -100,6 +100,28 @@ class Command(BaseCommand):
                 "minimum_stock": "1",
             },
         )
+        creatives, _ = Department.objects.get_or_create(
+            division=division_a, name="Live E2E Creatives"
+        )
+        cnc, _ = Department.objects.get_or_create(
+            division=division_a, name="Live E2E CNC"
+        )
+        customer, _ = Customer.objects.get_or_create(
+            customer_code="LIVE-E2E-DEPT-CUSTOMER",
+            defaults={"display_name": "Live E2E Department Allocation Customer"},
+        )
+        sales_order, _ = SalesOrder.objects.get_or_create(
+            order_number="LIVE-E2E-DEPT-ALLOC",
+            defaults={
+                "customer": customer,
+                "division": division_a,
+                "order_date": timezone.localdate(),
+                "grand_total": "1000.00",
+                "balance_due": "1000.00",
+                "created_by": founder,
+            },
+        )
+
         supplier, _ = Supplier.objects.get_or_create(
             division=division_a,
             supplier_code="LIVE-E2E-SUP",
@@ -108,5 +130,5 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             f"Live E2E fixtures ready: division_a={division_a.pk}, "
             f"division_b={division_b.pk}, material_a={material_a.pk}, material_b={material_b.pk}, "
-            f"supplier={supplier.pk}"
+            f"supplier={supplier.pk}, sales_order={sales_order.pk}, " f"departments={creatives.pk}/{cnc.pk}"
         ))
