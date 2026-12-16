@@ -2,10 +2,12 @@ from decimal import Decimal
 from uuid import UUID
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 from core.inventory_models import InventoryMaterial
 from core.models import (Customer, Department, DesignRecord, DesignRevision, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole)
 from core.services import record_design_approval
 from core.purchasing_models import Supplier
+from core.machine_models import MachineRate
 
 PERMISSIONS = (
     "purchasing.supplier.view", "purchasing.supplier.manage",
@@ -19,7 +21,7 @@ PERMISSIONS = (
     "inventory.stock.view", "inventory.stock.post", "inventory.rate.manage",
     "design.manage", "production.jobcard.create", "production.jobcard.view",
     "production.stage.view", "production.stage.assign", "production.stage.manage",
-    "production.qc.inspect", "production.delivery.manage",
+    "production.qc.inspect", "production.delivery.manage", "production.machine.record",
     "finance.cashbook.view", "finance.expense.record", "sales_order.view",
 )
 
@@ -84,6 +86,30 @@ class Command(BaseCommand):
                 },
             )
             if suffix == "a":
+                # These are the exact machine rates supplied in SADACO's final
+                # requirements; the fixtures do not introduce assumed pricing.
+                MachineRate.objects.get_or_create(
+                    division=division, rate_code="LASER-CUTTING-MIN",
+                    effective_from=timezone.localdate(),
+                    defaults={
+                        "machine_type": MachineRate.MachineType.LASER_CUTTING,
+                        "unit": "minute", "rate": Decimal("20.0000"),
+                        "source_reference": "SADACO Final Requirements v2",
+                        "created_by": profile,
+                    },
+                )
+                MachineRate.objects.get_or_create(
+                    division=division, rate_code="CNC-MULTY-WOOD-5MM",
+                    effective_from=timezone.localdate(),
+                    defaults={
+                        "machine_type": MachineRate.MachineType.CNC,
+                        "material_name": "Multy Wood",
+                        "thickness_specification": "5 mm",
+                        "unit": "sq_ft", "rate": Decimal("50.0000"),
+                        "source_reference": "SADACO Final Requirements v2",
+                        "created_by": profile,
+                    },
+                )
                 department, _ = Department.objects.get_or_create(
                     division=division, name="Live E2E Production",
                 )
