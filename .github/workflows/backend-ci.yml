@@ -148,6 +148,6 @@ jobs:
       - name: Install Chromium for Playwright
         working-directory: frontend
         run: npx playwright install --with-deps chromium
-      - name: Run non-mocked live Django API browser tests
+      - name: Run non-mocked live Django API Playwright tests
         working-directory: frontend
         run: npx playwright test --config=playwright.live.config.js
