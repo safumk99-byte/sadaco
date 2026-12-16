@@ -12,6 +12,9 @@ const djangoEnv = {
 export default defineConfig({
   testDir: "./e2e-live",
   fullyParallel: false,
+  // These live workflows share the same seeded material rows; run files serially
+  // to avoid cross-workflow PostgreSQL row-lock deadlocks.
+  workers: 1,
   reporter: "list",
   use: {
     baseURL: "http://127.0.0.1:5173",
