@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from django.db import transaction
 from django.utils import timezone
 
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -35,6 +36,7 @@ class JobLabourRateView(APIView):
             "created_by": row.created_by.display_name, "notes": row.notes,
         } for row in rows.order_by("division__name", "staff__display_name", "-effective_from")])
 
+    @transaction.atomic
     def post(self, request):
         profile = active_staff_profile(request.user)
         if not is_founder(profile):
