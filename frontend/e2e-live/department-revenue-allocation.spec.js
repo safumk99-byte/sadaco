@@ -36,7 +36,7 @@ test("Founder allocates sales-order revenue by department and finance report use
   expect(before.status()).toBe(200);
   expect(await before.json()).toMatchObject({ status: "pending_allocation", allocated_total: "0.00" });
 
-  const departmentsResponse = await request.get("/api/crm/form-options/");
+  const departmentsResponse = await request.get("/api/crm-form-options/");
   expect(departmentsResponse.status()).toBe(200);
   const options = await departmentsResponse.json();
   const creatives = options.departments.find((item) => item.name === "Live E2E Creatives");
