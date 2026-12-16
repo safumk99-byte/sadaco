@@ -31,6 +31,8 @@ class DepartmentRevenueAllocation(models.Model):
     allocated_by = models.ForeignKey("core.StaffProfile", on_delete=models.PROTECT, related_name="department_revenue_allocations_made")
     allocated_at = models.DateTimeField(auto_now_add=True)
 
+    objects = DepartmentRevenueAllocationManager()
+
     class Meta:
         ordering = ["department__name", "id"]
         constraints = [
