@@ -6,6 +6,7 @@ const djangoEnv = {
   DJANGO_ALLOWED_HOSTS: "127.0.0.1,localhost,testserver",
   DJANGO_SESSION_COOKIE_SECURE: "false",
   DJANGO_CSRF_COOKIE_SECURE: "false",
+  CSRF_TRUSTED_ORIGINS: "http://127.0.0.1:5173",
 };
 
 export default defineConfig({
