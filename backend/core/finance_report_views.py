@@ -169,6 +169,11 @@ class FinanceReportsView(APIView):
         department_rows = []
         department_ids = set(allocated_revenue)
         department_ids.update(job.department_id for job, _ in job_cost_rows if job.department_id)
+        department_ids.update(
+            Department.objects.filter(
+                division__in=relevant_divisions, is_active=True
+            ).values_list("pk", flat=True)
+        )
         for department in Department.objects.filter(
             division__in=relevant_divisions, is_active=True
         ).filter(pk__in=department_ids).select_related("division").order_by("division__name", "name"):
