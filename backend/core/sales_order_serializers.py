@@ -1,4 +1,4 @@
-from rest_framework import serializers
+from decimal import Decimal\n\nfrom rest_framework import serializers
 
 from .models import DepartmentRevenueAllocation, OrderAssignment, OrderItem, PaymentRecord, Quotation, SalesOrder
 
@@ -54,7 +54,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
         if latest_revision is None:
             return {"status": "pending_allocation", "revision": None, "allocated_total": "0.00", "lines": []}
         lines = DepartmentRevenueAllocation.objects.filter(sales_order=obj, revision=latest_revision).select_related("department", "allocated_by").order_by("department__name")
-        total = sum((line.amount for line in lines), start=__import__("decimal").Decimal("0.00"))
+        total = sum((line.amount for line in lines), start=Decimal("0.00"))
         return {"status": "allocated", "revision": latest_revision, "allocated_total": str(total), "lines": [{"id": str(line.pk), "department": str(line.department_id), "department_name": line.department.name, "amount": str(line.amount), "allocated_by": line.allocated_by.display_name, "allocated_at": line.allocated_at.isoformat()} for line in lines]}
 
     def get_resume_status(self, obj):
