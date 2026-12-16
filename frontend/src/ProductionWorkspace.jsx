@@ -68,7 +68,7 @@ export default function ProductionWorkspace({user,options,onError}) {
   } catch(error) { onError(error.message); }
  }
  async function exportJobCosts(format) {
-  try { await api.download(`/reports/exports/job-costing/?format=${format}`, `sadaco-job-costing.${format}`); }
+  try { await api.download(`/reports/exports/job-costing/?export_format=${format}`, `sadaco-job-costing.${format}`); }
   catch(e) { onError(e.message); }
  }
  const canConfigureLabour=user.is_founder;
