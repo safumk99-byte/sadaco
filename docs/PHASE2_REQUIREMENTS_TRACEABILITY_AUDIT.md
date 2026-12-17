@@ -95,6 +95,18 @@ The following Founder/accounting decisions remain required before enabling a num
 
 Until these rules are approved and represented as explicit, auditable configuration/classification data, the system must continue returning `null` for Net Profit rather than presenting an inaccurate number. Cash movement, gross profit (when job-cost coverage is complete), and department gross-profit readiness remain separately reported metrics; none should be labelled Net Profit.
 
+### Accrual P&L source-requirement implementation review
+
+The final requirements specify total production cost as material + machine + labour + consumables + wastage + packing + delivery/installation + allocated overhead; overhead allocation is Founder-configurable and no fixed percentage may be assumed (Appendix A/C; Part B §§27, 38–41).
+
+Code review confirms:
+- Job-level actual cost adjustments already support an explicit `overhead` cost type and are included in job costing when an authorized user records an actual amount.
+- That mechanism is a manual job-level cost entry. It is **not** a Founder-configured overhead allocation policy: there is no evidenced allocation pool, effective-dated allocation basis, division/department distribution rule or auditable automatic calculation.
+- Finance expense categories are free text today; they do not yet carry a controlled P&L classification. Therefore operating expenses cannot safely be mapped into a complete accrual P&L without additional classification configuration.
+- Supplier invoice/payments and stock movements are separate operational records. A consistent accrual P&L must use stock/material consumption and recognized supplier liabilities without counting supplier cash payments again as expenses.
+
+**Acceptance boundary:** existing manually entered job overhead remains a valid job cost. Automated overhead allocation, expense classification and consolidated accrual P&L remain open. Do not infer allocation percentages, expense-account mappings, tax treatment or inventory valuation methods.
+
 ### Phase 2 sign-off status
 
 Department revenue allocation and its live authenticated acceptance are now implemented and verified on the exact PR head. Net Profit accounting policy is the remaining known business-rule blocker in the finance area. The broader Phase 2 sign-off still depends on the other module-specific acceptance items listed in this audit; green CI is not, by itself, proof that every PDF requirement is closed.
