@@ -1,6 +1,6 @@
 # SADACO Phase 2 — Requirements Traceability Audit
 
-**Audit date:** 2026-12-16  
+**Audit date:** 2026-12-17  
 **Source of truth:** `SADACO_ERP_Final_Requirements_v2.pdf` (Final Requirements & Functional Specification)  
 **Implementation branch reviewed:** `phase-2/factory-finance`  
 **Related live browser test branch:** `phase-2/live-authenticated-e2e`  
@@ -24,9 +24,9 @@
 | Job costing — actuals | Job cost calculation aggregates material, wastage, machine, labour and additional cost adjustments; estimates retain physical planning dimensions and revisions; closure checks rate completeness, open timers and material reconciliation. | Partial. The live production flow covers material/machine/reconciliation and closure, but complete estimate-vs-actual category coverage and all labour/consumable/overhead cases are not yet evidenced by authenticated E2E. |
 | QC and rework | Checklist, immutable inspection history, failed/rework/pass transitions and delivery prerequisites are implemented. PR #3 production E2E exercises fail → rework → reinspection pass. | Main live path exists. Confirm station-level checks, every checklist category, evidence requirements and permission-denial cases. |
 | Delivery and installation | Schedule, dispatch, delivered, installation pending/completed, assigned staff, evidence and customer confirmation are implemented. PR #3 exercises the full delivery/handover path. | Main live path exists. Confirm payment/approved-credit denial and all role/division restrictions in live acceptance. |
-| Finance expenses, approval, cashbook and supplier/customer accounts | Append-only expenses, Founder approval, supplier payments, cashbook, opening account balances, statements and reconciliation are implemented. PR #3 adds live pending-expense exclusion and immutability checks. | Partial. Live E2E does not yet exercise Founder approve/reject and resulting cashbook inclusion, or the complete reconciliation/statement workflow. |
+| Finance expenses, approval, cashbook and supplier/customer accounts | Append-only expenses, Founder approval, supplier payments, cashbook, opening account balances, statements and reconciliation are implemented. PR #2 exact-head live E2E run #1115 exercises pending-expense exclusion, Manager approval denial, Founder approval inclusion and Founder rejection exclusion from cashbook; 8 live E2E tests passed. | Partial. Live E2E does not yet exercise Founder approve/reject and resulting cashbook inclusion, or the complete reconciliation/statement workflow. |
 | Gross profit / net profit / P&L | Finance report calculates gross profit only when job-cost coverage is complete. The API explicitly returns `net_profit: null` and a pending status. | **Open requirement gap.** Final specification calls for gross/net profit and P&L. Do not calculate net profit until verified rules prevent double-counting job labour and define treatment of operating expenses, overhead allocation and tax-inclusive order revenue. |
-| Department profitability | Founder-approved, revisioned allocation API and Sales Orders UI allocate each order total across active departments in its division. Every allocation revision is append-only, exact-total validated, Founder-only, and audit logged. Finance report shows department allocated order revenue and gross profit only when allocation and department job-cost coverage are complete. | Allocation policy is now confirmed as manual per order by Founder. Remaining acceptance: authenticated browser workflow, report tests, division/department authorization matrix and exact-head CI. Net profit/tax treatment remains separate and pending. |
+| Department profitability | Founder-approved, revisioned allocation API and Sales Orders UI allocate each order total across active departments in its division. Every allocation revision is append-only, exact-total validated, Founder-only, and audit logged. Finance report shows department allocated order revenue and gross profit only when allocation and department job-cost coverage are complete. | Allocation policy is now confirmed as manual per order by Founder. Authenticated Founder allocation workflow and report verification were exercised in prior exact-head live CI; current PR #2 run #1115 also passes all four CI jobs. Remaining acceptance: expand division/department authorization matrix and retain exact-head evidence. Net profit/tax treatment remains separate and pending. |
 | Costing templates and pricing modes | `JobCostingTemplate` model/API and Production workspace support reusable, Founder-managed templates; pricing calculator supports fixed profit, percentage markup, target margin, manual, wholesale, retail and bulk, with discount and separate margin/markup outputs. | Implementation evidence exists. Remaining acceptance: validate template application to a job, rate-missing handling, pricing mode edge cases and authenticated UI workflow on the exact PR head. |
 | PDF / Excel exports | `OperationalExportView` implements material-rates, purchases, stock, job-costing and profitability datasets in CSV/XLSX/PDF with division/permission scoping; Inventory, Purchasing, Production and Finance workspaces expose downloads. Frontend query parameters now use `export_format` to avoid DRF's reserved `format` negotiation parameter. | Implementation and CSV/XLSX/PDF tests exist; exact-head CI must confirm PDF output, division scoping, and all UI download actions. |
 | Salary / labour allocation | Founder can seed the four supplied monthly salary-derived hourly rates (Manager ₹25,000; Muhaimin ₹15,000; Junaid ₹11,000; Ashiq ₹10,000) using the source-specified default of 214.5 productive hours/month. Founder may configure the monthly productive-hours basis; seeding is division-membership scoped, effective-dated, idempotent and audited. Work-time entries snapshot the applicable rate. Shibili/Sakeer work-based rates remain unset. | Implementation, idempotency, division-scope and configurable-basis tests added. Exact-head CI must pass; Founder must load rates only for divisions where the named employees are assigned. Salary/payroll administration itself remains Phase 3. |
@@ -41,6 +41,13 @@
 - Net profit remains pending until expense classification, overhead allocation, duplicate job-labour treatment and tax/revenue basis are explicitly settled.
 
 ## Exact-head CI evidence
+
+PR #2 workflow **#1115** completed successfully on head `9e8de699ac7392f25d2ca95c9f515f02f403ba40`:
+
+- Django checks and SQLite tests — PASS
+- React production build and Playwright browser tests — PASS
+- PostgreSQL migrations and tests — PASS
+- Authenticated live API/browser E2E — PASS (8 tests; includes expense approval/rejection cashbook inclusion/exclusion)
 
 PR #3 workflow **#1028** completed successfully on commit `1f91bc63f79f1c51b30e8942c049906f1e807446`:
 
@@ -73,8 +80,8 @@ This is strong evidence for the tested workflows, not proof that every Phase 2 r
 
 ## Finance acceptance review — latest verified exact-head CI
 
-**Verified PR #2 head:** `69827c883eeff9fd30cd0d6d1a7de51c723235d1`  
-**GitHub Actions run:** [#49860829877](https://github.com/safumk99-byte/sadaco/actions/runs/49860829877) — all four jobs completed successfully.
+**Verified PR #2 head:** `9e8de699ac7392f25d2ca95c9f515f02f403ba40`  
+**GitHub Actions run:** [#49945107444](https://github.com/safumk99-byte/sadaco/actions/runs/49945107444) — all four jobs completed successfully on 2026-12-17.
 
 - SQLite Django suite: 328 tests, 1 skipped, no failures.
 - PostgreSQL Django suite: 328 tests, no failures.
