@@ -258,12 +258,15 @@ test("authenticated live expense approval and rejection controls cashbook inclus
   const manager = await login(request, "live-e2e-manager", "Live-E2E-Manager-2026!");
   expect(manager.username).toBe("live-e2e-manager");
 
-  const before = await request.get("/api/finance/cashbook/");
-  expect(before.status()).toBe(200);
-  const beforePayload = await before.json();
+  const materialsResponse = await request.get("/api/inventory/materials/");
+  expect(materialsResponse.status()).toBe(200);
+  const materialPayload = await materialsResponse.json();
+  const materials = Array.isArray(materialPayload) ? materialPayload : materialPayload.results;
+  const material = materials.find((item) => item.material_code === "LIVE-E2E-MAT-A");
+  expect(material).toBeTruthy();
 
   const expensePayload = {
-    division: beforePayload.account_balances[0]?.division,
+    division: material.division,
     expense_date: new Date().toISOString().slice(0, 10),
     category: "Live E2E",
     description: "Pending approval cashbook verification",
