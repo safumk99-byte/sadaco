@@ -27,6 +27,11 @@ class OperationalExportTests(TestCase):
             code="finance.cashbook.view", defaults={"description": "finance.cashbook.view"}
         )
         RolePermission.objects.get_or_create(role=role, permission=finance_permission)
+        for code in ("purchasing.order.view", "inventory.stock.view"):
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": code}
+            )
+            RolePermission.objects.get_or_create(role=role, permission=permission)
         self.material = InventoryMaterial.objects.create(
             division=self.division, material_code="EXP-ACR-3", name="Export Acrylic",
             category="Acrylic", unit="sheet",
@@ -134,3 +139,34 @@ class OperationalExportTests(TestCase):
         self.assertEqual(pdf.status_code, 200, pdf.content[:1000])
         self.assertTrue(pdf.content.startswith(b"%PDF"))
         self.assertEqual(pdf["X-Export-Rows"], "2")
+
+    def test_all_operational_datasets_support_all_export_formats(self):
+        datasets = ("material-rates", "purchases", "stock", "job-costing", "profitability")
+        formats = {
+            "csv": ("text/csv", None),
+            "xlsx": ("spreadsheetml", b"PK"),
+            "pdf": ("application/pdf", b"%PDF"),
+        }
+        for dataset in datasets:
+            url = reverse("operational-report-export", kwargs={"dataset": dataset})
+            for export_format, (content_type, signature) in formats.items():
+                with self.subTest(dataset=dataset, export_format=export_format):
+                    response = self.client.get(url, {"export_format": export_format})
+                    self.assertEqual(response.status_code, 200, response.content[:1000])
+                    self.assertIn(content_type, response["Content-Type"])
+                    self.assertIn(f"sadaco-{dataset}.{export_format}", response["Content-Disposition"])
+                    if signature:
+                        self.assertTrue(response.content.startswith(signature))
+                    else:
+                        self.assertIn(b"division", response.content)
+
+    def test_every_dataset_rejects_cross_division_export_without_data_leak(self):
+        datasets = ("material-rates", "purchases", "stock", "job-costing", "profitability")
+        for dataset in datasets:
+            url = reverse("operational-report-export", kwargs={"dataset": dataset})
+            with self.subTest(dataset=dataset):
+                response = self.client.get(
+                    url, {"export_format": "csv", "division": str(self.other_division.pk)}
+                )
+                self.assertEqual(response.status_code, 403, response.content[:1000])
+
