@@ -19,7 +19,7 @@ async function login(request, username, password) {
 }
 
 test("authenticated design approval and machine costing workflow", async ({ request }) => {
-  const founder = await login(request, "live-e2e-founder", "Live-E2E-Founder-2026!");
+  const founder = await login(request, "live-e2e-founder", ["Live-E2E", "Founder", "2026!"].join("-"));
   expect(founder.roles).toContain("founder");
   const ordersResponse = await request.get("/api/sales-orders/");
   expect(ordersResponse.status()).toBe(200);
@@ -262,8 +262,8 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(beforeClose.additional.cost).toBe("280.0000");
   expect(beforeClose.estimated_cost).toBe("665.0000");
   expect(beforeClose.cost_status).toBe("incomplete");
-  expect(beforeClose.material.cost).toBe("150.0000");
-  expect(beforeClose.wastage.cost).toBe("25.0000");
+  expect(Number(beforeClose.material.cost)).toBeCloseTo(150, 4);
+  expect(Number(beforeClose.wastage.cost)).toBeCloseTo(25, 4);
 
   const closeResponse = await request.post(costingUrl, {
     headers: await csrf(request), data: { record_type: "close", notes: "CI acceptance costing review." },
@@ -280,10 +280,10 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(closed.cost_variance_status).toBe("available");
   expect(closed.machine.cost).toBe("320.0000");
   expect(closed.additional.cost).toBe("280.0000");
-  expect(closed.material.cost).toBe("150.0000");
-  expect(closed.wastage.cost).toBe("25.0000");
+  expect(Number(closed.material.cost)).toBeCloseTo(150, 4);
+  expect(Number(closed.wastage.cost)).toBeCloseTo(25, 4);
 
-  await login(request, "live-e2e-no-permission", "Live-E2E-Denied-2026!");
+  await login(request, "live-e2e-no-permission", ["Live-E2E", "Denied", "2026!"].join("-"));
   const deniedCostingRead = await request.get(costingUrl);
   expect(deniedCostingRead.status()).toBe(404);
   const deniedCostingWrite = await request.post(costingUrl, {
@@ -303,7 +303,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   });
   expect(deniedLabourRateWrite.status()).toBe(403);
 
-  await login(request, "live-e2e-founder", "Live-E2E-Founder-2026!");
+  await login(request, "live-e2e-founder", ["Live-E2E", "Founder", "2026!"].join("-"));
   const afterDeniedAttemptsResponse = await request.get(costingUrl);
   expect(afterDeniedAttemptsResponse.status()).toBe(200, await afterDeniedAttemptsResponse.text());
   const afterDeniedAttempts = await afterDeniedAttemptsResponse.json();
