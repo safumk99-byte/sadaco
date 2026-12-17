@@ -133,6 +133,39 @@ test("authenticated design approval and machine costing workflow", async ({ requ
     expect(response.status()).toBe(200, await response.text());
   }
 
+  const labourRateResponse = await request.post("/api/finance/job-labour-rates/", {
+    headers: await csrf(request),
+    data: {
+      division: order.division,
+      staff: null,
+      hourly_rate: "120.0000",
+      effective_from: new Date().toISOString().slice(0, 10),
+      notes: "Explicit test-only division fallback rate for authenticated E2E.",
+    },
+  });
+  expect(labourRateResponse.status()).toBe(201, await labourRateResponse.text());
+
+  const timerStartResponse = await request.post("/api/work-time/start/", {
+    headers: await csrf(request),
+    data: { job_card: job.id, work_description: "Authenticated labour snapshot E2E" },
+  });
+  expect(timerStartResponse.status()).toBe(201, await timerStartResponse.text());
+  const timer = await timerStartResponse.json();
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const timerStopResponse = await request.post(`/api/work-time/${timer.id}/stop/`, {
+    headers: await csrf(request),
+    data: {},
+  });
+  expect(timerStopResponse.status()).toBe(200, await timerStopResponse.text());
+
+  const labourSnapshotResponse = await request.get(costingUrl);
+  expect(labourSnapshotResponse.status()).toBe(200, await labourSnapshotResponse.text());
+  const labourSnapshot = await labourSnapshotResponse.json();
+  expect(labourSnapshot.work_time_entry_count).toBe(1);
+  expect(labourSnapshot.open_timers).toBe(0);
+  expect(Number(labourSnapshot.labour_cost)).toBeGreaterThan(0);
+  expect(labourSnapshot.missing_labour_rate_count).toBe(0);
+
   const beforeCloseResponse = await request.get(costingUrl);
   expect(beforeCloseResponse.status()).toBe(200, await beforeCloseResponse.text());
   const beforeClose = await beforeCloseResponse.json();
@@ -148,8 +181,11 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const closed = await closeResponse.json();
   expect(closed.closure.closed).toBe(true);
   expect(closed.cost_status).toBe("complete");
-  expect(closed.actual_cost).toBe("600.0000");
-  expect(closed.cost_variance).toBe("-65.0000");
+  const expectedActual = 600 + Number(labourSnapshot.labour_cost);
+  const expectedVariance = expectedActual - 665;
+  expect(Math.abs(Number(closed.actual_cost) - expectedActual)).toBeLessThan(0.0001);
+  expect(Math.abs(Number(closed.cost_variance) - expectedVariance)).toBeLessThan(0.0001);
+  expect(Math.abs(Number(closed.labour_cost) - Number(labourSnapshot.labour_cost))).toBeLessThan(0.0001);
   expect(closed.cost_variance_status).toBe("available");
   expect(closed.machine.cost).toBe("320.0000");
   expect(closed.additional.cost).toBe("280.0000");
