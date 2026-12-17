@@ -96,7 +96,7 @@ jobs:
       - name: Build React application
         run: npm run build
       - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
       - name: Run frontend browser tests
         run: npm run test:e2e
 
@@ -150,7 +150,7 @@ jobs:
         run: npm install
       - name: Install Chromium for Playwright
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
       - name: Run non-mocked live Django API Playwright tests
         working-directory: frontend
         run: npx playwright test --config=playwright.live.config.js
