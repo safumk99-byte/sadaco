@@ -189,4 +189,33 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(closed.cost_variance_status).toBe("available");
   expect(closed.machine.cost).toBe("320.0000");
   expect(closed.additional.cost).toBe("280.0000");
+
+  await login(request, "live-e2e-no-permission", "Live-E2E-Denied-2026!");
+  const deniedCostingRead = await request.get(costingUrl);
+  expect(deniedCostingRead.status()).toBe(404);
+  const deniedCostingWrite = await request.post(costingUrl, {
+    headers: await csrf(request),
+    data: { record_type: "actual", cost_type: "other", description: "Unauthorized mutation attempt", amount: "999.00" },
+  });
+  expect(deniedCostingWrite.status()).toBe(404);
+  const deniedLabourRateRead = await request.get("/api/finance/job-labour-rates/");
+  expect(deniedLabourRateRead.status()).toBe(403);
+  const deniedLabourRateWrite = await request.post("/api/finance/job-labour-rates/", {
+    headers: await csrf(request),
+    data: {
+      division: order.division, staff: null, hourly_rate: "999.0000",
+      effective_from: new Date().toISOString().slice(0, 10),
+      notes: "Unauthorized test mutation must be rejected.",
+    },
+  });
+  expect(deniedLabourRateWrite.status()).toBe(403);
+
+  await login(request, "live-e2e-founder", "Live-E2E-Founder-2026!");
+  const afterDeniedAttemptsResponse = await request.get(costingUrl);
+  expect(afterDeniedAttemptsResponse.status()).toBe(200, await afterDeniedAttemptsResponse.text());
+  const afterDeniedAttempts = await afterDeniedAttemptsResponse.json();
+  expect(afterDeniedAttempts.closure.closed).toBe(true);
+  expect(afterDeniedAttempts.actual_cost).toBe(closed.actual_cost);
+  expect(afterDeniedAttempts.cost_variance).toBe(closed.cost_variance);
+  expect(afterDeniedAttempts.labour_cost).toBe(closed.labour_cost);
 });
