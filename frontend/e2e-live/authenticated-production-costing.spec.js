@@ -74,6 +74,98 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const job = await jobResponse.json();
   expect(job.stages).toHaveLength(8);
 
+  // Exercise the live stock-to-job-cost chain, including physical reconciliation.
+  const materialsResponse = await request.get("/api/inventory/materials/");
+  expect(materialsResponse.status()).toBe(200);
+  const materialPayload = await materialsResponse.json();
+  const materials = Array.isArray(materialPayload) ? materialPayload : materialPayload.results;
+  const material = materials.find((row) => row.material_code === "LIVE-E2E-MAT-A");
+  expect(material).toBeTruthy();
+
+  const materialRateResponse = await request.post("/api/inventory/rates/", {
+    headers: await csrf(request),
+    data: {
+      material: material.id, rate_type: "purchase", rate: "100.0000",
+      effective_from: new Date().toISOString().slice(0, 10),
+      source_reference: "CI live costing fixture",
+    },
+  });
+  expect(materialRateResponse.status()).toBe(201, await materialRateResponse.text());
+
+  const openingResponse = await request.post("/api/inventory/stock-movements/", {
+    headers: await csrf(request),
+    data: {
+      material: material.id, movement_type: "opening", quantity: "5.000",
+      unit_rate: "100.0000", reference: "LIVE-COST-OPENING",
+    },
+  });
+  expect(openingResponse.status()).toBe(201, await openingResponse.text());
+
+  const issueResponse = await request.post("/api/inventory/stock-movements/", {
+    headers: await csrf(request),
+    data: {
+      material: material.id, movement_type: "job_issue", quantity: "2.000",
+      job_card: job.id, reference: "LIVE-COST-JOB-ISSUE",
+    },
+  });
+  expect(issueResponse.status()).toBe(201, await issueResponse.text());
+  const issue = await issueResponse.json();
+
+  const materialLineResponse = await request.post(`/api/job-cards/${job.id}/materials/`, {
+    headers: await csrf(request),
+    data: {
+      line_number: 1, material_name: material.name, brand: material.brand || "",
+      specification: material.thickness_specification || "",
+      inventory_material: material.id, source_issue: issue.id,
+      unit: material.unit, planned_quantity: "2.000",
+      estimated_area_sq_ft: "64.0000", layout_notes: "Live E2E material reconciliation",
+    },
+  });
+  expect(materialLineResponse.status()).toBe(201, await materialLineResponse.text());
+  const materialLine = await materialLineResponse.json();
+
+  const actualUsageResponse = await request.patch(
+    `/api/job-cards/${job.id}/materials/${materialLine.id}/`,
+    { headers: await csrf(request), data: { actual_quantity: "1.500" } },
+  );
+  expect(actualUsageResponse.status()).toBe(200, await actualUsageResponse.text());
+
+  const wastageResponse = await request.post("/api/inventory/stock-movements/", {
+    headers: await csrf(request),
+    data: {
+      material: material.id, movement_type: "wastage", quantity: "0.250",
+      job_card: job.id, source_issue: issue.id, reason: "Recorded unusable waste",
+    },
+  });
+  expect(wastageResponse.status()).toBe(201, await wastageResponse.text());
+
+  const offcutResponse = await request.post("/api/inventory/offcuts/", {
+    headers: await csrf(request),
+    data: {
+      material: material.id, offcut_code: `LIVE-COST-OFFCUT-${Date.now()}`,
+      width_mm: "300.000", height_mm: "200.000", usable_area_sq_mm: "50000.000",
+      quantity: "0.250", source_job_card: job.id, source_issue: issue.id,
+      storage_location: "Live E2E reusable rack",
+    },
+  });
+  expect(offcutResponse.status()).toBe(201, await offcutResponse.text());
+
+  const reconciledLinesResponse = await request.get(`/api/job-cards/${job.id}/materials/`);
+  expect(reconciledLinesResponse.status()).toBe(200, await reconciledLinesResponse.text());
+  const reconciledLines = await reconciledLinesResponse.json();
+  expect(reconciledLines[0]).toMatchObject({
+    actual_quantity: "1.500", issued_quantity: "2.000",
+    recorded_wastage_quantity: "0.250", reusable_offcut_quantity: "0.250",
+    issue_reconciliation_status: "balanced",
+    actual_consumption_cost: "150.0000", recorded_wastage_cost: "25.0000",
+    reusable_offcut_credit: "25.0000", unallocated_issue_value: "0.0000",
+  });
+  const overAllocatedUsage = await request.patch(
+    `/api/job-cards/${job.id}/materials/${materialLine.id}/`,
+    { headers: await csrf(request), data: { actual_quantity: "1.600" } },
+  );
+  expect(overAllocatedUsage.status()).toBe(400);
+
   const seededResponse = await request.post("/api/production/machine-rates/seed-supplied/", {
     headers: await csrf(request), data: { division: order.division },
   });
@@ -170,6 +262,8 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(beforeClose.additional.cost).toBe("280.0000");
   expect(beforeClose.estimated_cost).toBe("665.0000");
   expect(beforeClose.cost_status).toBe("incomplete");
+  expect(beforeClose.material.cost).toBe("150.0000");
+  expect(beforeClose.wastage.cost).toBe("25.0000");
 
   const closeResponse = await request.post(costingUrl, {
     headers: await csrf(request), data: { record_type: "close", notes: "CI acceptance costing review." },
@@ -178,7 +272,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const closed = await closeResponse.json();
   expect(closed.closure.closed).toBe(true);
   expect(closed.cost_status).toBe("complete");
-  const expectedActual = 600 + Number(labourSnapshot.labour.cost);
+  const expectedActual = 775 + Number(labourSnapshot.labour.cost);
   const expectedVariance = expectedActual - 665;
   expect(Math.abs(Number(closed.actual_cost) - expectedActual)).toBeLessThan(0.0001);
   expect(Math.abs(Number(closed.cost_variance) - expectedVariance)).toBeLessThan(0.0001);
@@ -186,6 +280,8 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(closed.cost_variance_status).toBe("available");
   expect(closed.machine.cost).toBe("320.0000");
   expect(closed.additional.cost).toBe("280.0000");
+  expect(closed.material.cost).toBe("150.0000");
+  expect(closed.wastage.cost).toBe("25.0000");
 
   await login(request, "live-e2e-no-permission", "Live-E2E-Denied-2026!");
   const deniedCostingRead = await request.get(costingUrl);
