@@ -314,12 +314,28 @@ test("authenticated live expense approval and rejection controls cashbook inclus
   const approvedEntries = (await approvedCashbook.json()).entries;
   expect(approvedEntries.some((entry) => entry.reference === expensePayload.reference)).toBe(true);
 
-  const founderExpenseResponse = await request.post("/api/finance/expenses/", {
+  await request.post("/api/auth/logout/", { headers: await csrfHeader(request), data: {} });
+  await login(request, "live-e2e-manager", "Live-E2E-Manager-2026!");
+  const rejectedPendingResponse = await request.post("/api/finance/expenses/", {
     headers: await csrfHeader(request),
     data: { ...expensePayload, description: "Rejected expense cashbook verification", reference: "LIVE-E2E-EXP-REJECT-001" },
   });
-  expect(founderExpenseResponse.status()).toBe(201, await founderExpenseResponse.text());
-  const founderExpense = await founderExpenseResponse.json();
-  expect(founderExpense.approval_required).toBe(false);
-  expect(founderExpense.approval_status).toBe("approved");
+  expect(rejectedPendingResponse.status()).toBe(201, await rejectedPendingResponse.text());
+  const rejectedPending = await rejectedPendingResponse.json();
+  expect(rejectedPending.approval_status).toBe("pending");
+
+  await request.post("/api/auth/logout/", { headers: await csrfHeader(request), data: {} });
+  await login(request, "live-e2e-founder", "Live-E2E-Founder-2026!");
+  const rejectedResponse = await request.post(
+    `/api/finance/expenses/${rejectedPending.id}/approval/`,
+    { headers: await csrfHeader(request), data: { decision: "rejected", reason: "Founder rejected E2E expense" } },
+  );
+  expect(rejectedResponse.status()).toBe(200, await rejectedResponse.text());
+  expect((await rejectedResponse.json()).approval_status).toBe("rejected");
+
+  const finalCashbook = await request.get("/api/finance/cashbook/");
+  expect(finalCashbook.status()).toBe(200);
+  expect((await finalCashbook.json()).entries.some(
+    (entry) => entry.reference === "LIVE-E2E-EXP-REJECT-001"
+  )).toBe(false);
 });
