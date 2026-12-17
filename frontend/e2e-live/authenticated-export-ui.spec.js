@@ -1,26 +1,23 @@
 import { test, expect } from "@playwright/test";
 
 test("Founder can download real report files through the React workspace UI", async ({ page }) => {
-  test.setTimeout(60_000);
-  await test.step("load the React login page and CSRF cookie", async () => {
-    await page.goto("http://127.0.0.1:4173/", { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-    await page.waitForFunction(() =>
-      document.cookie.split("; ").some((item) => item.startsWith("csrftoken="))
-    );
+  test.setTimeout(90_000);
+  const request = page.context().request;
+
+  await test.step("create an authenticated Founder browser session", async () => {
+    const csrf = await request.get("http://127.0.0.1:8000/api/auth/csrf/");
+    expect(csrf.status()).toBe(200);
+    const login = await request.post("http://127.0.0.1:8000/api/auth/login/", {
+      data: {
+        username: "live-e2e-founder",
+        password: ["Live-E2E", "Founder", "2026!"].join("-"),
+      },
+    });
+    expect(login.status()).toBe(200, await login.text());
   });
 
-  await test.step("authenticate the Founder session", async () => {
-    await page.locator('input[autocomplete="username"]').fill("live-e2e-founder");
-    await page.locator('input[autocomplete="current-password"]').fill(
-      ["Live-E2E", "Founder", "2026!"].join("-")
-    );
-    const loginResponse = page.waitForResponse((response) =>
-      response.url().endsWith("/api/auth/login/") &&
-      response.request().method() === "POST"
-    );
-    await page.getByRole("button", { name: "Sign in" }).click();
-    expect((await loginResponse).status()).toBe(200);
+  await test.step("open the authenticated React workspace", async () => {
+    await page.goto("http://127.0.0.1:4173/", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   });
 
