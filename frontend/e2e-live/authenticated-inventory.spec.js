@@ -252,3 +252,71 @@ test("authenticated live purchasing workflow completes PR to payment and posts a
   expect(savedInvoice.balance_due).toBe("120.00");
   expect(savedInvoice.payment_status).toBe("partially_paid");
 });
+
+
+test("authenticated live expense approval and rejection controls cashbook inclusion", async ({ request }) => {
+  const manager = await login(request, "live-e2e-manager", "Live-E2E-Manager-2026!");
+  expect(manager.username).toBe("live-e2e-manager");
+
+  const before = await request.get("/api/finance/cashbook/");
+  expect(before.status()).toBe(200);
+  const beforePayload = await before.json();
+
+  const expensePayload = {
+    division: beforePayload.account_balances[0]?.division,
+    expense_date: new Date().toISOString().slice(0, 10),
+    category: "Live E2E",
+    description: "Pending approval cashbook verification",
+    amount: "45.00",
+    payment_method: "cash",
+    reference: "LIVE-E2E-EXP-APPROVE-001",
+    notes: "Authenticated approval acceptance test",
+  };
+  expect(expensePayload.division).toBeTruthy();
+
+  const pendingResponse = await request.post("/api/finance/expenses/", {
+    headers: await csrfHeader(request),
+    data: expensePayload,
+  });
+  expect(pendingResponse.status()).toBe(201, await pendingResponse.text());
+  const pendingExpense = await pendingResponse.json();
+  expect(pendingExpense.approval_status).toBe("pending");
+  expect(pendingExpense.approval_required).toBe(true);
+
+  const pendingCashbook = await request.get("/api/finance/cashbook/");
+  expect(pendingCashbook.status()).toBe(200);
+  const pendingEntries = (await pendingCashbook.json()).entries;
+  expect(pendingEntries.some((entry) => entry.reference === expensePayload.reference)).toBe(false);
+
+  const managerApproval = await request.post(
+    `/api/finance/expenses/${pendingExpense.id}/approval/`,
+    { headers: await csrfHeader(request), data: { decision: "approved", reason: "Manager must not approve" } },
+  );
+  expect(managerApproval.status()).toBe(400);
+
+  await request.post("/api/auth/logout/", {
+    headers: await csrfHeader(request), data: {},
+  });
+  await login(request, "live-e2e-founder", "Live-E2E-Founder-2026!");
+
+  const approvedResponse = await request.post(
+    `/api/finance/expenses/${pendingExpense.id}/approval/`,
+    { headers: await csrfHeader(request), data: { decision: "approved", reason: "Founder approved verified expense" } },
+  );
+  expect(approvedResponse.status()).toBe(200, await approvedResponse.text());
+  expect((await approvedResponse.json()).approval_status).toBe("approved");
+
+  const approvedCashbook = await request.get("/api/finance/cashbook/");
+  expect(approvedCashbook.status()).toBe(200);
+  const approvedEntries = (await approvedCashbook.json()).entries;
+  expect(approvedEntries.some((entry) => entry.reference === expensePayload.reference)).toBe(true);
+
+  const founderExpenseResponse = await request.post("/api/finance/expenses/", {
+    headers: await csrfHeader(request),
+    data: { ...expensePayload, description: "Rejected expense cashbook verification", reference: "LIVE-E2E-EXP-REJECT-001" },
+  });
+  expect(founderExpenseResponse.status()).toBe(201, await founderExpenseResponse.text());
+  const founderExpense = await founderExpenseResponse.json();
+  expect(founderExpense.approval_required).toBe(false);
+  expect(founderExpense.approval_status).toBe("approved");
+});
