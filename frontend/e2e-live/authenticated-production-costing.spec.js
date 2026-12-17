@@ -161,10 +161,10 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const labourSnapshotResponse = await request.get(costingUrl);
   expect(labourSnapshotResponse.status()).toBe(200, await labourSnapshotResponse.text());
   const labourSnapshot = await labourSnapshotResponse.json();
-  expect(labourSnapshot.work_time_entry_count).toBe(1);
-  expect(labourSnapshot.open_timers).toBe(0);
-  expect(Number(labourSnapshot.labour_cost)).toBeGreaterThan(0);
-  expect(labourSnapshot.missing_labour_rate_count).toBe(0);
+  expect(labourSnapshot.labour.entry_count).toBe(1);
+  expect(labourSnapshot.labour.open_timers).toBe(0);
+  expect(Number(labourSnapshot.labour.cost)).toBeGreaterThan(0);
+  expect(labourSnapshot.labour.missing_rate_count).toBe(0);
 
   const beforeCloseResponse = await request.get(costingUrl);
   expect(beforeCloseResponse.status()).toBe(200, await beforeCloseResponse.text());
@@ -181,11 +181,11 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const closed = await closeResponse.json();
   expect(closed.closure.closed).toBe(true);
   expect(closed.cost_status).toBe("complete");
-  const expectedActual = 600 + Number(labourSnapshot.labour_cost);
+  const expectedActual = 600 + Number(labourSnapshot.labour.cost);
   const expectedVariance = expectedActual - 665;
   expect(Math.abs(Number(closed.actual_cost) - expectedActual)).toBeLessThan(0.0001);
   expect(Math.abs(Number(closed.cost_variance) - expectedVariance)).toBeLessThan(0.0001);
-  expect(Math.abs(Number(closed.labour_cost) - Number(labourSnapshot.labour_cost))).toBeLessThan(0.0001);
+  expect(Math.abs(Number(closed.labour.cost) - Number(labourSnapshot.labour_cost))).toBeLessThan(0.0001);
   expect(closed.cost_variance_status).toBe("available");
   expect(closed.machine.cost).toBe("320.0000");
   expect(closed.additional.cost).toBe("280.0000");
@@ -217,5 +217,5 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(afterDeniedAttempts.closure.closed).toBe(true);
   expect(afterDeniedAttempts.actual_cost).toBe(closed.actual_cost);
   expect(afterDeniedAttempts.cost_variance).toBe(closed.cost_variance);
-  expect(afterDeniedAttempts.labour_cost).toBe(closed.labour_cost);
+  expect(afterDeniedAttempts.labour.cost).toBe(closed.labour.cost);
 });
