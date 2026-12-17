@@ -136,9 +136,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const labourRateResponse = await request.post("/api/finance/job-labour-rates/", {
     headers: await csrf(request),
     data: {
-      division: order.division,
-      staff: null,
-      hourly_rate: "120.0000",
+      division: order.division, staff: null, hourly_rate: "120.0000",
       effective_from: new Date().toISOString().slice(0, 10),
       notes: "Explicit test-only division fallback rate for authenticated E2E.",
     },
@@ -153,8 +151,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const timer = await timerStartResponse.json();
   await new Promise((resolve) => setTimeout(resolve, 1200));
   const timerStopResponse = await request.post(`/api/work-time/${timer.id}/stop/`, {
-    headers: await csrf(request),
-    data: {},
+    headers: await csrf(request), data: {},
   });
   expect(timerStopResponse.status()).toBe(200, await timerStopResponse.text());
 
@@ -185,7 +182,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const expectedVariance = expectedActual - 665;
   expect(Math.abs(Number(closed.actual_cost) - expectedActual)).toBeLessThan(0.0001);
   expect(Math.abs(Number(closed.cost_variance) - expectedVariance)).toBeLessThan(0.0001);
-  expect(Math.abs(Number(closed.labour.cost) - Number(labourSnapshot.labour_cost))).toBeLessThan(0.0001);
+  expect(Math.abs(Number(closed.labour.cost) - Number(labourSnapshot.labour.cost))).toBeLessThan(0.0001);
   expect(closed.cost_variance_status).toBe("available");
   expect(closed.machine.cost).toBe("320.0000");
   expect(closed.additional.cost).toBe("280.0000");
