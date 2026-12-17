@@ -43,15 +43,15 @@ test("Founder can download all five operational datasets in CSV, XLSX and PDF", 
       expect(response.headers()["content-type"]).toContain(format.contentType);
       expect(response.headers()["content-disposition"]).toContain(`sadaco-${dataset}.${format.name}`);
       expect(response.headers()["x-export-dataset"]).toBe(dataset);
-      expect(response.headers()["x-export-rows"]).toMatch(/^\\d+$/);
+      expect(response.headers()["x-export-rows"]).toMatch(/^\d+$/);
       const body = await response.body();
       expect(body.length).toBeGreaterThan(20);
       if (format.signature === "zip") expect(body.subarray(0, 2).toString()).toBe("PK");
       if (format.signature === "pdf") expect(body.subarray(0, 4).toString()).toBe("%PDF");
       if (format.signature === "csv") {
         const text = body.toString("utf8");
-        expect(text.split("\\n")[0]).toContain(",");
-        expect(text.split("\\n")[0].length).toBeGreaterThan(10);
+        expect(text.split("\n")[0]).toContain(",");
+        expect(text.split("\n")[0].length).toBeGreaterThan(10);
       }
     }
   }
