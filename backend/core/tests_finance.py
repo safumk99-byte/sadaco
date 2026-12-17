@@ -95,6 +95,8 @@ class FinanceCashbookTests(TestCase):
             payment_method=ExpenseRecord.PaymentMethod.CASH)
         response=self.client.get("/api/finance/cashbook/")
         self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(response.data["accounting_basis"],"cash")
+        self.assertEqual(response.data["report_type"],"cashbook")
         self.assertEqual(Decimal(response.data["expenses_total"]),Decimal("1500.00"))
         self.assertEqual(response.data["expense_count"],2)
         self.assertEqual(len(response.data["entries"]),2)
@@ -112,6 +114,9 @@ class FinanceCashbookTests(TestCase):
     def test_finance_report_exposes_receivables_payables_and_profit_readiness(self):
         response=self.client.get("/api/finance/reports/")
         self.assertEqual(response.status_code,200,response.data)
+        self.assertEqual(response.data["accounting_basis"],"accrual")
+        self.assertEqual(response.data["report_type"],"management_profitability")
+        self.assertEqual(response.data["profit_recognition_status"],"partially_configured")
         self.assertEqual(Decimal(response.data["sales_total"]),Decimal("0"))
         self.assertEqual(Decimal(response.data["customer_receivables"]),Decimal("0"))
         self.assertEqual(Decimal(response.data["supplier_payables"]),Decimal("0"))
