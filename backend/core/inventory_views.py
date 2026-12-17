@@ -273,9 +273,10 @@ class MaterialRateViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(rate).data, status=status.HTTP_201_CREATED)
 
 
-class StockMovementViewSet(viewsets.ReadOnlyModelViewSet):
+class StockMovementViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = StockMovementReadSerializer
+    http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
