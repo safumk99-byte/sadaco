@@ -346,9 +346,10 @@ class StockMovementViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(StockMovementReadSerializer(reversal).data, status=status.HTTP_201_CREATED)
 
 
-class OffcutRecordViewSet(viewsets.ReadOnlyModelViewSet):
+class OffcutRecordViewSet(viewsets.ModelViewSet):
     permission_classes = [IsActiveStaff]
     serializer_class = OffcutRecordSerializer
+    http_method_names = ["get", "post", "head", "options"]
 
     def get_queryset(self):
         profile = active_staff_profile(self.request.user)
