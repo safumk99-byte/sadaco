@@ -216,4 +216,4 @@ class MachineOperationTests(TestCase):
         for cost_type, amount in adjustment_amounts.items():
             self.assertEqual(summary["actual_cost_by_type"][cost_type], amount)
             self.assertEqual(summary["cost_variance_by_type"][cost_type], Decimal("-5.0000"))
-\n
+
