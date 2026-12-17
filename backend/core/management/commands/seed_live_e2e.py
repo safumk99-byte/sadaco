@@ -43,6 +43,8 @@ class Command(BaseCommand):
             "purchasing.receipt.post",
             "purchasing.payment.record",
             "purchasing.finance.view",
+            "finance.expense.record",
+            "finance.cashbook.view",
         ):
             permission, _ = Permission.objects.get_or_create(
                 code=code, defaults={"description": code}
