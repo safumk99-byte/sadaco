@@ -118,7 +118,21 @@ test("authenticated role matrix and finance statement reconciliation stay divisi
   });
   expect(expenseResponse.status()).toBe(201, await expenseResponse.text());
   const expense = await expenseResponse.json();
-  expect(expense.approval_status).toBe("approved");
+  expect(expense.approval_status).toBe("pending");
+  expect(expense.approval_required).toBe(true);
+  await logout(request);
+  await login(request, "live-e2e-founder", "Live-E2E-Founder-2026!");
+  const approvalResponse = await request.post(
+    `/api/finance/expenses/${expense.id}/approval/`,
+    {
+      headers: await csrf(request),
+      data: { decision: "approved", reason: "Founder approval for reconciliation fixture" },
+    },
+  );
+  expect(approvalResponse.status()).toBe(200, await approvalResponse.text());
+  expect((await approvalResponse.json()).approval_status).toBe("approved");
+  await logout(request);
+  await login(request, "live-e2e-manager", "Live-E2E-Manager-2026!");
 
   const reconciliationResponse = await request.post("/api/finance/reconciliations/", {
     headers: await csrf(request),
