@@ -7,7 +7,11 @@ test("Founder can download real report files through the React workspace UI", as
   await test.step("create an authenticated Founder browser session", async () => {
     const csrf = await request.get("http://127.0.0.1:8000/api/auth/csrf/");
     expect(csrf.status()).toBe(200);
+    const state = await request.storageState();
+    const csrfCookie = state.cookies.find((item) => item.name === "csrftoken");
+    expect(csrfCookie?.value).toBeTruthy();
     const login = await request.post("http://127.0.0.1:8000/api/auth/login/", {
+      headers: { "X-CSRFToken": csrfCookie.value },
       data: {
         username: "live-e2e-founder",
         password: ["Live-E2E", "Founder", "2026!"].join("-"),
