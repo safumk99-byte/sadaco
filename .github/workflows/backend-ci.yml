@@ -96,6 +96,61 @@ jobs:
       - name: Build React application
         run: npm run build
       - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
       - name: Run frontend browser tests
         run: npm run test:e2e
+
+  live-api-e2e:
+    needs: postgres-check
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: sadaco_live_e2e
+          POSTGRES_USER: sadaco_live_e2e
+          POSTGRES_PASSWORD: sadaco_live_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sadaco_live_e2e -d sadaco_live_e2e"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DJANGO_SECRET_KEY: sadaco-live-e2e-only-secret-key
+      DJANGO_DEBUG: "true"
+      DJANGO_ALLOWED_HOSTS: 127.0.0.1,localhost,testserver
+      DJANGO_SESSION_COOKIE_SECURE: "false"
+      DJANGO_CSRF_COOKIE_SECURE: "false"
+      DATABASE_URL: postgresql://sadaco_live_e2e:sadaco_live_e2e@127.0.0.1:5432/sadaco_live_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Apply PostgreSQL migrations for live API
+        working-directory: backend
+        run: python manage.py migrate --noinput
+      - name: Seed authenticated live E2E identities, inventory and purchasing fixtures
+        working-directory: backend
+        run: python manage.py seed_live_e2e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install
+      - name: Install Chromium for Playwright
+        working-directory: frontend
+        run: npx playwright install chromium
+      - name: Run non-mocked live Django API Playwright tests
+        working-directory: frontend
+        run: npx playwright test --config=playwright.live.config.js

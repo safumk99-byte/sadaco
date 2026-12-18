@@ -6,3 +6,10 @@
 .create-form select{border:1px solid #dfe5ed;border-radius:7px;padding:10px 11px;outline:none;color:#27364c;font-size:12px;background:#fff;width:100%}.create-form select:focus{border-color:#8a9db7;box-shadow:0 0 0 3px #eaf0f7}
 
 .dashboard-filters{display:flex;align-items:end;gap:14px;flex-wrap:wrap}.dashboard-filters label{display:flex;flex-direction:column;gap:6px;color:#536176;font-size:11px;font-weight:700;min-width:150px}.dashboard-filters input,.dashboard-filters select{border:1px solid #dfe5ed;border-radius:7px;padding:10px;color:#27364c;background:#fff;font-size:12px}.dashboard-filters button{min-width:100px}.dashboard-metrics{grid-template-columns:repeat(3,1fr)}.dashboard-status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px}.dashboard-status{margin-top:0}.dashboard-status-list{display:grid;gap:9px}.dashboard-status-list>div{display:flex;justify-content:space-between;align-items:center;padding:9px 11px;background:#f8f9fb;border-radius:7px;color:#58667a;font-size:12px}.dashboard-status-list strong{font:700 14px Manrope;color:#1b2a40}.dashboard-division{margin-top:18px}.dashboard-scope{font-size:10px;line-height:1.6;color:#8b96a6;margin:14px 2px}@media(max-width:900px){.dashboard-metrics{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){.dashboard-status-grid{grid-template-columns:1fr}.dashboard-filters label{flex:1;min-width:125px}.dashboard-metrics{grid-template-columns:repeat(2,1fr)}}
+
+
+/* Phase 2 inventory navigation and workspace tabs */
+.workspace-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; border-bottom: 1px solid var(--line, #e5e7eb); }
+.workspace-tabs .tab { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted, #64748b); padding: 11px 15px; font: inherit; cursor: pointer; }
+.workspace-tabs .tab.active { color: var(--ink, #172033); border-bottom-color: var(--accent, #2563eb); font-weight: 700; }
+.status-rework_required { color: #9a3412; }

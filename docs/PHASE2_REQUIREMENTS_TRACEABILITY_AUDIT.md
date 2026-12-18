@@ -1,0 +1,126 @@
+# SADACO Phase 2 — Requirements Traceability Audit
+
+**Audit date:** 2026-12-17  
+**Source of truth:** `SADACO_ERP_Final_Requirements_v2.pdf` (Final Requirements & Functional Specification)  
+**Implementation branch reviewed:** `phase-2/factory-finance`  
+**Related live browser test branch:** `phase-2/live-authenticated-e2e`  
+**Status:** Audit in progress — NOT a Phase 2 completion sign-off.
+
+## Evidence reviewed
+
+- Phase 2 implementation baseline and its module-level code/UI review.
+- PR #2 changed-file inventory, including Inventory, Purchasing, Machine Operations, QC, Delivery, Finance, Job Costing, migrations, tests and React workspaces.
+- PR #3 authenticated Playwright workflows and CI run #1028 on head `1f91bc63f79f1c51b30e8942c049906f1e807446`.
+- Targeted review of `job_costing_models.py`, `job_costing_services.py`, `job_costing_views.py`, `finance_report_views.py`, `finance_services.py`, `inventory_views.py`, machine scheduling views and the Inventory, Production and Finance workspaces.
+
+## Requirements traceability
+
+| Requirement area | Evidence found | Audit result / remaining acceptance |
+|---|---|---|
+| Inventory material master, separate purchase/retail rates, sheet area, stock ledger, low-stock and valuation | Inventory models/services/API and Inventory workspace expose material attributes, rate history, ledger-derived stock, low-stock filtering and valuation completeness. | Code/UI evidence exists. Complete acceptance still needs the full role/permission matrix, invalid/concurrent movement cases and export evidence. |
+| Offcuts, returns, wastage and physical stocktake | Offcut lifecycle, source-issue links, immutable movements, stocktake approval and reversal are implemented. PR #3 live Purchasing E2E exercises stocktake approval/reversal; production E2E exercises offcut return/consume and material reconciliation. | Strong live-flow coverage. Verify staff-level permissions and all return/reversal edge cases against the full matrix. |
+| Purchasing and suppliers | Supplier, request, approval, PO, invoice, GRN, accepted/rejected quantity and invoice-linked payment workflows exist. PR #3 exercises authenticated request → approval → PO → invoice → GRN → stock posting → payment, with division isolation. | Main workflow has live authenticated E2E evidence. Additional role-denial and edge-case coverage must be checked against every action. |
+| CNC / laser and machine scheduling | Effective-dated machine rates, immutable operation snapshots, machine registry, schedule lifecycle, maintenance state and evidence are implemented. PR #3 exercises CNC/laser costing and schedule start/hold/resume/complete. | Main live path exists. Verify every supplied rate, multiple operations, maintenance/overlap denial and staff permissions on exact head. |
+| Job costing — actuals | Job cost calculation aggregates material, wastage, machine, labour and additional cost adjustments; estimates retain physical planning dimensions and revisions; closure checks rate completeness, open timers and material reconciliation. | Partial. The live production flow covers material/machine/reconciliation and closure, but complete estimate-vs-actual category coverage and all labour/consumable/overhead cases are not yet evidenced by authenticated E2E. |
+| QC and rework | Checklist, immutable inspection history, failed/rework/pass transitions and delivery prerequisites are implemented. PR #3 production E2E exercises fail → rework → reinspection pass. | Main live path exists. Confirm station-level checks, every checklist category, evidence requirements and permission-denial cases. |
+| Delivery and installation | Schedule, dispatch, delivered, installation pending/completed, assigned staff, evidence and customer confirmation are implemented. PR #3 exercises the full delivery/handover path. | Main live path exists. Confirm payment/approved-credit denial and all role/division restrictions in live acceptance. |
+| Finance expenses, approval, cashbook and supplier/customer accounts | Append-only expenses, Founder approval, supplier payments, cashbook, opening account balances, statements and reconciliation are implemented. PR #2 exact-head live E2E run #1115 exercises pending-expense exclusion, Manager approval denial, Founder approval inclusion and Founder rejection exclusion from cashbook; 8 live E2E tests passed. | Partial. Live E2E does not yet exercise Founder approve/reject and resulting cashbook inclusion, or the complete reconciliation/statement workflow. |
+| Gross profit / net profit / P&L | Finance report calculates gross profit only when job-cost coverage is complete. The API explicitly returns `net_profit: null` and a pending status. | **Open requirement gap.** Final specification calls for gross/net profit and P&L. Do not calculate net profit until verified rules prevent double-counting job labour and define treatment of operating expenses, overhead allocation and tax-inclusive order revenue. |
+| Department profitability | Founder-approved, revisioned allocation API and Sales Orders UI allocate each order total across active departments in its division. Every allocation revision is append-only, exact-total validated, Founder-only, and audit logged. Finance report shows department allocated order revenue and gross profit only when allocation and department job-cost coverage are complete. | Allocation policy is now confirmed as manual per order by Founder. Authenticated Founder allocation workflow and report verification were exercised in prior exact-head live CI; current PR #2 run #1115 also passes all four CI jobs. Remaining acceptance: expand division/department authorization matrix and retain exact-head evidence. Net profit/tax treatment remains separate and pending. |
+| Costing templates and pricing modes | `JobCostingTemplate` model/API and Production workspace support reusable, Founder-managed templates; pricing calculator supports fixed profit, percentage markup, target margin, manual, wholesale, retail and bulk, with discount and separate margin/markup outputs. | Implementation evidence exists. Remaining acceptance: validate template application to a job, rate-missing handling, pricing mode edge cases and authenticated UI workflow on the exact PR head. |
+| PDF / Excel exports | `OperationalExportView` implements material-rates, purchases, stock, job-costing and profitability datasets in CSV/XLSX/PDF with division/permission scoping; Inventory, Purchasing, Production and Finance workspaces expose downloads. Frontend query parameters now use `export_format` to avoid DRF's reserved `format` negotiation parameter. | Implementation and CSV/XLSX/PDF tests exist; exact-head CI must confirm PDF output, division scoping, and all UI download actions. |
+| Salary / labour allocation | Founder can seed the four supplied monthly salary-derived hourly rates (Manager ₹25,000; Muhaimin ₹15,000; Junaid ₹11,000; Ashiq ₹10,000) using the source-specified default of 214.5 productive hours/month. Founder may configure the monthly productive-hours basis; seeding is division-membership scoped, effective-dated, idempotent and audited. Work-time entries snapshot the applicable rate. Shibili/Sakeer work-based rates remain unset. | Implementation, idempotency, division-scope and configurable-basis tests added. Exact-head CI must pass; Founder must load rates only for divisions where the named employees are assigned. Salary/payroll administration itself remains Phase 3. |
+| Finance ledger scope | Cashbook is based on Founder-configured opening balances plus recorded receipts, approved expenses and supplier payments. | It is an operational cash-movement report, not a full double-entry general ledger. Do not describe it as a complete GL unless the source requirements or an approved decision require and implement one. |
+
+## Founder decision and implementation — department revenue allocation
+
+- Founder decision: for each Sales Order, the Founder manually assigns the full order total across one or more active departments in that order's division. The allocation sum must exactly equal `SalesOrder.grand_total`; no equal split or job-cost ratio is inferred.
+- API: `POST /api/sales-orders/{id}/department-revenue-allocation/` is Founder-only. `GET` returns the current revision. A correction creates a new revision; previous rows remain immutable.
+- Every successful revision records actor, timestamp, before/after allocation snapshot and reason in the audit history. Duplicate departments, inactive/foreign-division departments, non-positive values and mismatched totals are rejected.
+- Sales Orders workspace exposes the Founder allocation editor. Finance reports expose department allocation and gross-profit readiness, with `Pending Allocation` when any order in that division lacks an allocation.
+- Net profit remains pending until expense classification, overhead allocation, duplicate job-labour treatment and tax/revenue basis are explicitly settled.
+
+## Exact-head CI evidence
+
+PR #2 workflow **#1115** completed successfully on head `9e8de699ac7392f25d2ca95c9f515f02f403ba40`:
+
+- Django checks and SQLite tests — PASS
+- React production build and Playwright browser tests — PASS
+- PostgreSQL migrations and tests — PASS
+- Authenticated live API/browser E2E — PASS (8 tests; includes expense approval/rejection cashbook inclusion/exclusion)
+
+PR #3 workflow **#1028** completed successfully on commit `1f91bc63f79f1c51b30e8942c049906f1e807446`:
+
+- Django checks and SQLite tests — PASS
+- React production build — PASS
+- PostgreSQL migrations and tests — PASS
+- Authenticated live API/browser E2E — PASS
+
+This is strong evidence for the tested workflows, not proof that every Phase 2 requirement is complete. PR #3 remains Draft/Open/Unmerged and is stacked on PR #2.
+
+## Required next work
+
+1. Complete a requirement-by-requirement authorization matrix for Founder, Manager and Staff, including cross-division denial and no-state-mutation assertions.
+2. Extend authenticated E2E to Founder expense approval/rejection and verify cashbook state changes; include statement reconciliation with explicit test statement fixtures.
+3. Add authenticated live acceptance for labour cost snapshots, multiple machine operations, estimate-vs-actual variance and all cost-adjustment categories.
+4. Complete the export acceptance matrix for all five datasets in CSV, XLSX and PDF, including division/permission scoping and UI download actions; fix any exact-head failures.
+5. Complete costing-template application and pricing-mode UI acceptance; ensure only supplied or Founder-configured rates are used.
+6. Resolve net-profit treatment and department revenue allocation. The source requires net profit and department profitability but does not define tax basis or multi-department revenue allocation; do not fabricate results. Until a Founder decision/configuration is recorded, show these figures as pending.
+7. Re-run all CI jobs on the final exact PR head and review every Phase 2 row in this traceability audit before sign-off.
+
+## Founder accounting-basis decision — approved for implementation
+
+- **Management Profit & Loss / profitability reporting basis:** Accrual.
+- **Cashbook / cash movement reporting basis:** Cash.
+- **Job costing:** Actual captured cost basis; incomplete cost coverage remains explicitly pending.
+- **Receivables and payables:** Accrual balances, separately shown from cash receipts/payments.
+- The Finance Reports API now identifies its management profitability basis as `accrual`; the Cashbook API identifies its basis as `cash`. This is policy metadata and does not imply a complete accrual P&L is already available.
+- Net Profit remains `null` / Pending until expense classification, inventory/purchase recognition, overhead allocation, salary-versus-job-labour non-duplication and tax treatment are explicitly configured and tested. The current sales-order total and job-cost coverage are not sufficient to claim a fully compliant accrual P&L.
+- This policy selection does not authorize assumptions about tax-exclusive/inclusive amounts, overhead percentages, expense categories or stock valuation.
+
+## Finance acceptance review — latest verified exact-head CI
+
+**Verified PR #2 head:** `9e8de699ac7392f25d2ca95c9f515f02f403ba40`  
+**GitHub Actions run:** [#49945107444](https://github.com/safumk99-byte/sadaco/actions/runs/49945107444) — all four jobs completed successfully on 2026-12-17.
+
+- SQLite Django suite: 328 tests, 1 skipped, no failures.
+- PostgreSQL Django suite: 328 tests, no failures.
+- React production build and Playwright browser suite: passed.
+- Non-mocked authenticated live API E2E: 7 passed, including Founder department revenue allocation, invalid-total rejection, revision correction and Finance report verification.
+- Django system checks, migration consistency and database migrations: passed.
+
+### Net profit / P&L — deliberately not calculated
+
+The current API returns `net_profit: null` and a pending status. The UI also labels Net Profit as pending. This is intentional: the source requirements do not fully define the accounting policy needed to derive a defensible net-profit figure from the available operational ledgers.
+
+The following Founder/accounting decisions remain required before enabling a numeric Net Profit:
+1. **Expense classification:** identify which expense categories are operating expenses, direct job costs, capital expenditure, financing costs or other non-operating items. A free-text `ExpenseRecord.category` cannot safely establish this classification.
+2. **Supplier purchasing treatment:** define whether supplier invoices, supplier payments, GRN/stock valuation and material consumption are recognized in the P&L, and how to avoid counting the same purchase both as stock/material job cost and cash outflow.
+3. **Overhead allocation:** define which overhead pools are included and the approved allocation basis across divisions, departments and jobs. No percentage or ratio is assumed.
+4. **Payroll and labour non-duplication:** salary/payroll must be recognized once as a business expense; job labour snapshots are cost attribution and must not be posted a second time as salary expense.
+5. **Tax and revenue basis:** define whether reports are tax-exclusive or tax-inclusive, the tax components to exclude/include, and whether the P&L is accrual-based or cash-based for revenue and expense recognition.
+
+Until these rules are approved and represented as explicit, auditable configuration/classification data, the system must continue returning `null` for Net Profit rather than presenting an inaccurate number. Cash movement, gross profit (when job-cost coverage is complete), and department gross-profit readiness remain separately reported metrics; none should be labelled Net Profit.
+
+### Accrual P&L source-requirement implementation review
+
+The final requirements specify total production cost as material + machine + labour + consumables + wastage + packing + delivery/installation + allocated overhead; overhead allocation is Founder-configurable and no fixed percentage may be assumed (Appendix A/C; Part B §§27, 38–41).
+
+Code review confirms:
+- Job-level actual cost adjustments already support an explicit `overhead` cost type and are included in job costing when an authorized user records an actual amount.
+- That mechanism is a manual job-level cost entry. It is **not** a Founder-configured overhead allocation policy: there is no evidenced allocation pool, effective-dated allocation basis, division/department distribution rule or auditable automatic calculation.
+- Finance expense categories are free text today; they do not yet carry a controlled P&L classification. Therefore operating expenses cannot safely be mapped into a complete accrual P&L without additional classification configuration.
+- Supplier invoice/payments and stock movements are separate operational records. A consistent accrual P&L must use stock/material consumption and recognized supplier liabilities without counting supplier cash payments again as expenses.
+
+**Acceptance boundary:** existing manually entered job overhead remains a valid job cost. Automated overhead allocation, expense classification and consolidated accrual P&L remain open. Do not infer allocation percentages, expense-account mappings, tax treatment or inventory valuation methods.
+
+### Phase 2 sign-off status
+
+Department revenue allocation and its live authenticated acceptance are now implemented and verified on the exact PR head. Net Profit accounting policy is the remaining known business-rule blocker in the finance area. The broader Phase 2 sign-off still depends on the other module-specific acceptance items listed in this audit; green CI is not, by itself, proof that every PDF requirement is closed.
+
+## Non-negotiable controls
+
+- Do not invent rates, taxes, thresholds, overhead percentages, supplier data, revenue allocation or work-based pay rates.
+- Keep financial, stock, rate, approval and workflow history auditable and immutable; use reversals/corrections rather than silent rewrites.
+- Do not merge PR #2 or PR #3 without explicit approval.
+- Do not mark Phase 2 complete until every applicable acceptance item has implementation, authorization, integrity, UI and exact-head CI evidence.
