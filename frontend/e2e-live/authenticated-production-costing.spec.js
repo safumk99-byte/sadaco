@@ -174,6 +174,45 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(seeded.created_rates + seeded.existing_rates).toBe(5);
 
   const costingUrl = `/api/job-cards/${job.id}/costing/`;
+  const templateResponse = await request.post("/api/finance/job-costing-templates/", {
+    headers: await csrf(request),
+    data: {
+      division: order.division,
+      name: `Live applied template ${Date.now()}`,
+      product_type: "CNC acceptance",
+      description: "Template application must require verified job amounts.",
+      template_lines: [
+        { cost_type: "material", description: "Template board", planned_quantity: "2", planned_unit: "sheet" },
+        { cost_type: "cnc", description: "Template CNC", planned_area_sq_ft: "12" },
+      ],
+    },
+  });
+  expect(templateResponse.status()).toBe(201, await templateResponse.text());
+  const template = await templateResponse.json();
+  const missingTemplateAmounts = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
+    headers: await csrf(request), data: { template_id: template.id, line_amounts: [] },
+  });
+  expect(missingTemplateAmounts.status()).toBe(400);
+  const appliedTemplate = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
+    headers: await csrf(request),
+    data: {
+      template_id: template.id,
+      line_amounts: [
+        { line_index: 0, amount: "200.00" },
+        { line_index: 1, amount: "120.00" },
+      ],
+    },
+  });
+  expect(appliedTemplate.status()).toBe(201, await appliedTemplate.text());
+  const applied = await appliedTemplate.json();
+  expect(applied).toMatchObject({
+    template_id: template.id, job_card_id: job.id,
+    estimate_revision: 1, created_count: 2,
+  });
+  expect(applied.estimates.map((row) => row.cost_type)).toEqual(["material", "cnc"]);
+  expect(applied.estimates.map((row) => row.amount)).toEqual(["200.00", "120.00"]);
+  expect(applied.estimates[0].planned_quantity).toBe("2.0000");
+  expect(applied.estimates[1].planned_area_sq_ft).toBe("12.0000");
   const invalidCnc = await request.post("/api/production/machine-operations/", {
     headers: await csrf(request),
     data: {
