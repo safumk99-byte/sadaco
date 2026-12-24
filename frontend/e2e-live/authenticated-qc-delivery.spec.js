@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, request as playwrightRequest } from "@playwright/test";
 
 async function csrf(request) {
   const response = await request.get("/api/auth/csrf/");
@@ -9,11 +9,11 @@ async function csrf(request) {
   return { "X-CSRFToken": cookie.value };
 }
 
-async function login(request) {
+async function login(request, username = "live-e2e-founder", password = "Live-E2E-Founder-2026!") {
   const headers = await csrf(request);
   const response = await request.post("/api/auth/login/", {
     headers,
-    data: { username: "live-e2e-founder", password: "Live-E2E-Founder-2026!" },
+    data: { username, password },
   });
   expect(response.status()).toBe(200, await response.text());
   return response.json();
@@ -146,6 +146,26 @@ test("authenticated QC rework, clearance, packing and delivery-installation life
   expect(blockedWithoutQCProof.status()).toBe(201, await blockedWithoutQCProof.text());
   const delivery = await blockedWithoutQCProof.json();
   expect(delivery.status).toBe("ready");
+
+  // A staff account with division membership but no delivery/QC permissions
+  // must not read or transition another user's delivery, nor inspect QC history.
+  const deniedContext = await playwrightRequest.newContext({ baseURL: "http://127.0.0.1:8000" });
+  try {
+    await login(deniedContext, "live-e2e-no-permission", "Live-E2E-Denied-2026!");
+    const hiddenDelivery = await deniedContext.get(`/api/production/deliveries/${delivery.id}/`);
+    expect(hiddenDelivery.status()).toBe(404);
+    const deniedTransition = await deniedContext.post(`/api/production/deliveries/${delivery.id}/transition/`, {
+      headers: await csrf(deniedContext),
+      data: { status: "scheduled", scheduled_at: new Date(Date.now() + 86_400_000).toISOString(), assigned_staff: founder.id },
+    });
+    expect(deniedTransition.status()).toBe(404);
+    const hiddenQC = await deniedContext.get(`/api/production/qc-inspections/?job_card=${job.id}`);
+    expect(hiddenQC.status()).toBe(200);
+    const hiddenQCPayload = await hiddenQC.json();
+    expect(Array.isArray(hiddenQCPayload) ? hiddenQCPayload : hiddenQCPayload.results).toHaveLength(0);
+  } finally {
+    await deniedContext.dispose();
+  }
 
   const transition = async (status, extra = {}) => {
     const response = await request.post(`/api/production/deliveries/${delivery.id}/transition/`, {
