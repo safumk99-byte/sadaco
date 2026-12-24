@@ -1723,3 +1723,35 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("150.0000"))
         self.assertTrue(JobCostClosure.objects.filter(job_card=self.job_card).exists())
         self.assertTrue(calculate_job_cost(self.job_card)["complete"])
+
+    def test_work_time_api_rejects_second_open_timer_for_same_employee(self):
+        created = self.create_job_card("PRODUCTION-WORKTIME-ONE-OPEN-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job_id = created.data["id"]
+        stage = ProductionStage.objects.get(job_card_id=job_id, sequence_number=1)
+        assigned = self.client.post(
+            f"/api/production-stages/{stage.pk}/assign/",
+            {"assigned_to": str(self.staff.pk)},
+            format="json",
+        )
+        self.assertEqual(assigned.status_code, 200, assigned.data)
+
+        self.client.force_authenticate(self.staff.user)
+        payload = {
+            "job_card": job_id,
+            "production_stage": str(stage.pk),
+            "work_description": "Assembly work",
+        }
+        first = self.client.post("/api/work-time/start/", payload, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+
+        second = self.client.post(
+            "/api/work-time/start/",
+            {**payload, "work_description": "Second simultaneous timer"},
+            format="json",
+        )
+        self.assertEqual(second.status_code, 400, second.data)
+        self.assertEqual(
+            WorkTimeEntry.objects.filter(staff=self.staff, ended_at__isnull=True).count(),
+            1,
+        )
