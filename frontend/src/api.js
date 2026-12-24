@@ -31,7 +31,12 @@ export const api = {
   upload: (path, formData) => request(path, { method: "POST", body: formData }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
   download: async (path, filename) => {
-    const headers = new Headers({ Accept: "application/pdf" });
+    const accept = filename.endsWith(".xlsx")
+      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      : filename.endsWith(".pdf")
+        ? "application/pdf"
+        : "text/csv";
+    const headers = new Headers({ Accept: accept });
     const csrf = readCookie("csrftoken");
     if (csrf) headers.set("X-CSRFToken", decodeURIComponent(csrf));
     const response = await fetch(`${API_BASE}${path}`, { headers, credentials: "include" });
