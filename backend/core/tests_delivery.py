@@ -36,6 +36,18 @@ class DeliveryWorkflowTests(TestCase):
         packing.status = "completed"
         packing.save()
 
+    def test_delivery_creation_is_blocked_by_unpaid_balance_without_founder_credit(self):
+        self.job.sales_order.approved_credit = False
+        self.job.sales_order.save(update_fields=["approved_credit"])
+        with self.assertRaises(ValidationError) as raised:
+            create_delivery_job(
+                job_card_id=self.job.pk, delivery_address="Customer address",
+                contact_name="Customer", contact_phone="9000000000",
+                installation_required=False, actor=self.manager,
+            )
+        self.assertIn("Final payment must be received", str(raised.exception))
+        self.assertEqual(DeliveryJob.objects.filter(job_card=self.job).count(), 0)
+
     def test_delivery_creation_is_blocked_until_qc_and_packing_pass(self):
         with self.assertRaises(ValidationError):
             create_delivery_job(job_card_id=self.job.pk,delivery_address="Customer address",
