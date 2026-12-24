@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from .delivery_models import DeliveryJob
 from .delivery_services import create_delivery_job, transition_delivery
@@ -139,3 +140,35 @@ class DeliveryWorkflowTests(TestCase):
                 actor=self.manager)
         delivery.refresh_from_db()
         self.assertEqual(delivery.status,DeliveryJob.Status.SCHEDULED)
+
+    def test_authenticated_api_dispatch_rechecks_payment_or_approved_credit(self):
+        self.clear_qc_and_packing()
+        client = APIClient()
+        client.force_authenticate(self.manager.user)
+        created = client.post("/api/production/deliveries/", {
+            "job_card": str(self.job.pk),
+            "delivery_address": "Customer address",
+            "contact_name": "Customer",
+            "contact_phone": "9000000000",
+            "installation_required": False,
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        delivery_id = created.data["id"]
+
+        scheduled = client.post(f"/api/production/deliveries/{delivery_id}/transition/", {
+            "status": "scheduled",
+            "scheduled_at": (timezone.now() + timezone.timedelta(days=1)).isoformat(),
+            "assigned_staff": str(self.manager.pk),
+        }, format="json")
+        self.assertEqual(scheduled.status_code, 200, scheduled.data)
+
+        self.job.sales_order.approved_credit = False
+        self.job.sales_order.save(update_fields=["approved_credit"])
+        denied = client.post(f"/api/production/deliveries/{delivery_id}/transition/", {
+            "status": "out_for_delivery",
+        }, format="json")
+        self.assertEqual(denied.status_code, 400, denied.data)
+        self.assertIn("Final payment must be received", str(denied.data))
+        delivery = DeliveryJob.objects.get(pk=delivery_id)
+        self.assertEqual(delivery.status, DeliveryJob.Status.SCHEDULED)
+        self.assertEqual(delivery.events.count(), 2)
