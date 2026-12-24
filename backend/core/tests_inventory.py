@@ -488,7 +488,7 @@ class InventoryFoundationTests(TestCase):
 
         stocktake = StocktakeRecord.objects.get(pk=created.data["id"])
         self.assertEqual(stocktake.status, StocktakeRecord.Status.APPROVED)
-        self.assertEqual(str(stocktake.adjustment_movement_id), adjustment_id)
+        self.assertEqual(str(stocktake.adjustment_movement_id), str(adjustment_id))
         self.assertEqual(self.material.stock_movements.count(), 3)
         self.assertEqual(inventory_valuation(self.material)["quantity"], Decimal("10"))
 
