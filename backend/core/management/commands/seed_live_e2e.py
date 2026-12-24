@@ -71,6 +71,7 @@ class Command(BaseCommand):
         founder_user.set_password("Live-E2E-Founder-2026!")
         founder_user.save()
         founder, _ = StaffProfile.objects.get_or_create(user=founder_user, defaults={"display_name": "Live E2E Founder"})
+        StaffDivision.objects.get_or_create(staff=founder, division=division_a)
         StaffRole.objects.get_or_create(staff=founder, role=founder_role, division=None, department=None)
 
         denied_user, _ = User.objects.get_or_create(username="live-e2e-no-permission")
