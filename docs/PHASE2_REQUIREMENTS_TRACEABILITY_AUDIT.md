@@ -1,10 +1,10 @@
 # SADACO Phase 2 — Requirements Traceability Audit
 
-**Audit date:** 2026-12-17  
+**Audit date:** 2026-12-24  
 **Source of truth:** `SADACO_ERP_Final_Requirements_v2.pdf` (Final Requirements & Functional Specification)  
 **Implementation branch reviewed:** `phase-2/factory-finance`  
 **Related live browser test branch:** `phase-2/live-authenticated-e2e`  
-**Status:** Audit in progress — NOT a Phase 2 completion sign-off.
+**Status:** Updated with 2026-12-24 exact-head CI evidence — NOT a Phase 2 completion sign-off.
 
 ## Evidence reviewed
 
@@ -40,33 +40,48 @@
 - Sales Orders workspace exposes the Founder allocation editor. Finance reports expose department allocation and gross-profit readiness, with `Pending Allocation` when any order in that division lacks an allocation.
 - Net profit remains pending until expense classification, overhead allocation, duplicate job-labour treatment and tax/revenue basis are explicitly settled.
 
-## Exact-head CI evidence
+## Exact-head CI evidence — refreshed 2026-12-24
 
-PR #2 workflow **#1115** completed successfully on head `9e8de699ac7392f25d2ca95c9f515f02f403ba40`:
+**PR #2 base head:** `8a1330d6b1423d7047f46265069b2fb7b6108d2e`  
+**PR #2 workflow #1150:** run `51502043915` — all four jobs passed on the exact PR #2 head.
 
-- Django checks and SQLite tests — PASS
-- React production build and Playwright browser tests — PASS
-- PostgreSQL migrations and tests — PASS
-- Authenticated live API/browser E2E — PASS (8 tests; includes expense approval/rejection cashbook inclusion/exclusion)
+**PR #4 acceptance head:** `e00e11d7794eb758b2aff76b4dc38703e6e36e98`  
+**PR #4 workflow #1151:** run `51510550123` — all four jobs passed:
+- Django checks, migration consistency, SQLite migrations and full SQLite test suite — PASS.
+- React production build and frontend Playwright browser tests — PASS.
+- PostgreSQL checks, migrations and full PostgreSQL test suite — PASS.
+- Non-mocked authenticated PostgreSQL Playwright suite — **16 passed**.
 
-PR #3 workflow **#1028** completed successfully on commit `1f91bc63f79f1c51b30e8942c049906f1e807446`:
+Authenticated live E2E evidence in run #1151:
+1. Founder-managed costing templates and all pricing modes — PASS.
+2. React UI report downloads — PASS.
+3. Five operational export datasets in CSV, XLSX and PDF — PASS.
+4. Export division scoping and permission denial — PASS.
+5. Finance role matrix and statement reconciliation — PASS.
+6. Inventory stock ledger and division/permission boundaries — PASS.
+7. Purchasing request → approval → PO → invoice → GRN/stock posting → supplier payment — PASS.
+8. Expense approval/rejection and cashbook inclusion/exclusion — PASS.
+9. Design approval, job card, material issue, actual consumption, wastage and offcut reconciliation — PASS.
+10. Multiple machine operations and rate snapshots — PASS.
+11. Labour timer/rate snapshot, estimate-vs-actual and additional cost categories — PASS.
+12. Job-cost closure, variance and post-closure unauthorized mutation checks — PASS.
+13. QC rework/reinspection, packing, delivery and installation lifecycle — PASS.
+14. Authenticated stocktake draft → approval — PASS.
+15. Founder department revenue allocation, invalid-total rejection and revision history — PASS.
+16. Anonymous/invalid-credential API protections — PASS.
 
-- Django checks and SQLite tests — PASS
-- React production build — PASS
-- PostgreSQL migrations and tests — PASS
-- Authenticated live API/browser E2E — PASS
+PR #3 workflow #1028 on head `1f91bc63f79f1c51b30e8942c049906f1e807446` also passed all four jobs, including authenticated Purchasing and Production E2E tests. However, PR #3 is now **diverged** from the current PR #2 branch (37 commits ahead, 153 behind; merge base `90586a993706097babca3fc6c7bc289ee5af0625`). Its seed and Playwright configuration differ from the current PR #2 fixture. Do not merge PR #3 or force-update it. Its useful workflow coverage is now substantially duplicated by the adapted PR #2/PR #4 live tests.
 
-This is strong evidence for the tested workflows, not proof that every Phase 2 requirement is complete. PR #3 remains Draft/Open/Unmerged and is stacked on PR #2.
+These results close the previously listed authenticated acceptance gaps for the tested flows, including expense approval/rejection, statement reconciliation, cost snapshots/variance/closure, exports, costing templates/pricing and stocktake approval. They do not establish every source-PDF requirement or constitute sign-off.
 
-## Required next work
+## Remaining Phase 2 sign-off work
 
-1. Complete a requirement-by-requirement authorization matrix for Founder, Manager and Staff, including cross-division denial and no-state-mutation assertions.
-2. Extend authenticated E2E to Founder expense approval/rejection and verify cashbook state changes; include statement reconciliation with explicit test statement fixtures.
-3. Add authenticated live acceptance for labour cost snapshots, multiple machine operations, estimate-vs-actual variance and all cost-adjustment categories.
-4. Complete the export acceptance matrix for all five datasets in CSV, XLSX and PDF, including division/permission scoping and UI download actions; fix any exact-head failures.
-5. Complete costing-template application and pricing-mode UI acceptance; ensure only supplied or Founder-configured rates are used.
-6. Resolve net-profit treatment and department revenue allocation. The source requires net profit and department profitability but does not define tax basis or multi-department revenue allocation; do not fabricate results. Until a Founder decision/configuration is recorded, show these figures as pending.
-7. Re-run all CI jobs on the final exact PR head and review every Phase 2 row in this traceability audit before sign-off.
+1. Complete a final line-by-line source-PDF traceability review, checking each requirement against implementation, UI, permission/integrity tests and exact-head CI evidence.
+2. Review untested edge conditions still called out in module audits: staff-level permission combinations, concurrent/invalid stock movements, stocktake reversal and return/reversal edge cases, machine maintenance/overlap denial, QC evidence/checklist rules, and delivery payment/approved-credit denial.
+3. Confirm Founder configuration of supplied labour rates only for employees assigned to the relevant division; do not seed unsupported work-based rates.
+4. Resolve the known accounting-policy implementation gap before claiming a complete accrual P&L: controlled expense classification, supplier invoice/GRN/stock recognition, auditable overhead allocation, salary/job-labour non-duplication and tax basis. Until then Net Profit must remain Pending/null.
+5. Safely retire or reconcile the diverged PR #3 branch without force-pushing or losing its useful test coverage; keep PR #2/PR #4 unmerged until the final review is complete.
+6. Run the full CI suite again on the final exact PR head after any required fixes and record the resulting commit/run evidence.
 
 ## Founder accounting-basis decision — approved for implementation
 
