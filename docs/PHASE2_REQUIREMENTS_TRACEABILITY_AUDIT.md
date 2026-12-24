@@ -232,3 +232,17 @@ Existing backend tests already cover stock-ledger integrity and reversal rules, 
 - genuinely outstanding UI/API permission combinations or source-PDF requirements without evidence.
 
 PR #2 remains Draft/Open/Unmerged. Workflow #1177 is a successful exact-head validation, not a Phase 2 sign-off or merge approval. Net Profit remains null/Pending until the controlled accrual accounting rules are implemented and tested.
+
+
+## Exact-head CI evidence — 2026-12-24 (Workflow #1178)
+
+**PR #2 tested head:** `60b4fd72ef04a39b90a204d0291a802f4b5adcf3`  
+**GitHub Actions workflow #1178:** [run 51590602303](https://github.com/safumk99-byte/sadaco/actions/runs/51590602303) — **all four jobs passed**:
+- Django checks, migrations and SQLite tests — PASS.
+- React production build and frontend browser tests — PASS.
+- PostgreSQL checks, migrations and tests — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright tests — PASS.
+
+This exact-head run validates the audit update recording the authenticated delivery dispatch payment/approved-credit denial test. It confirms the test suite and application checks on commit `60b4fd72ef04a39b90a204d0291a802f4b5adcf3`; it does not independently prove every Phase 2 source-PDF requirement or complete the outstanding accounting-policy configuration.
+
+PR #2 remains Draft/Open/Unmerged. Workflow #1178 is CI evidence, not merge approval or Phase 2 sign-off.
