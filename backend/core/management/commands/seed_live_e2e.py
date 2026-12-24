@@ -125,6 +125,10 @@ class Command(BaseCommand):
             },
         )
 
+        if not sales_order.approved_credit:
+            sales_order.approved_credit = True
+            sales_order.save(update_fields=["approved_credit"])
+
         supplier, _ = Supplier.objects.get_or_create(
             division=division_a,
             supplier_code="LIVE-E2E-SUP",
