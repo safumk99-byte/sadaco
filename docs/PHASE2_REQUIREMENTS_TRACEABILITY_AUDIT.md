@@ -142,3 +142,16 @@ Department revenue allocation and its live authenticated acceptance are now impl
 - Keep financial, stock, rate, approval and workflow history auditable and immutable; use reversals/corrections rather than silent rewrites.
 - Do not merge PR #2 or PR #3 without explicit approval.
 - Do not mark Phase 2 complete until every applicable acceptance item has implementation, authorization, integrity, UI and exact-head CI evidence.
+
+## Exact-head CI evidence — 2026-12-24 refresh
+
+**PR #2 head:** `3bee95fd4509956547a68fab72d8d61fda767cd1`  
+**GitHub Actions workflow #1156:** [run 51532841863](https://github.com/safumk99-byte/sadaco/actions/runs/51532841863) — **all four jobs completed successfully**:
+- Django system checks, migrations and SQLite tests — PASS.
+- React production build and frontend browser tests — PASS.
+- PostgreSQL migrations and test suite — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright — **16 passed (32.0s)**.
+
+This exact-head run revalidates the previously recorded authenticated workflows, including costing-template CRUD/pricing validation, export datasets and UI downloads, Finance statements/reconciliation and role checks, inventory and stocktake approval, Purchasing-to-payment, material issue/consumption/wastage/offcut, machine/labour snapshots, job-cost closure/variance, QC rework and delivery/installation, department revenue allocation and anonymous/invalid-login protections. It does **not** close the remaining acceptance gaps below: template-to-estimate application, authenticated live delivery payment-denial test, remaining edge-case/permission matrix, and complete line-by-line PDF traceability.
+
+PR #2 remains **Draft / Open / Unmerged**. This run is CI evidence, not Phase 2 sign-off.
