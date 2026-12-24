@@ -31,12 +31,11 @@ export const api = {
   upload: (path, formData) => request(path, { method: "POST", body: formData }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
   download: async (path, filename) => {
-    const accept = filename.endsWith(".xlsx")
-      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      : filename.endsWith(".pdf")
-        ? "application/pdf"
-        : "text/csv";
-    const headers = new Headers({ Accept: accept });
+    // OperationalExportView is a DRF APIView that returns a raw HttpResponse.
+    // Its renderer negotiation does not include binary export media types, so
+    // requesting the XLSX/PDF MIME type causes HTTP 406 before the view runs.
+    // Accept any representation; the response Content-Type identifies the file.
+    const headers = new Headers({ Accept: "*/*" });
     const csrf = readCookie("csrftoken");
     if (csrf) headers.set("X-CSRFToken", decodeURIComponent(csrf));
     const response = await fetch(`${API_BASE}${path}`, { headers, credentials: "include" });
