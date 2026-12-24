@@ -486,7 +486,6 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(reversal.data["movement_type"], "reversal")
         self.assertEqual(reversal.data["reversal_of"], adjustment_id)
 
-        approved.refresh_from_db() if hasattr(approved, "refresh_from_db") else None
         stocktake = StocktakeRecord.objects.get(pk=created.data["id"])
         self.assertEqual(stocktake.status, StocktakeRecord.Status.APPROVED)
         self.assertEqual(str(stocktake.adjustment_movement_id), adjustment_id)
