@@ -299,7 +299,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const beforeClose = await beforeCloseResponse.json();
   expect(beforeClose.machine).toMatchObject({ cost: "320.0000", operation_count: 3 });
   expect(beforeClose.additional.cost).toBe("280.0000");
-  expect(beforeClose.estimated_cost).toBe("665.0000");
+  expect(beforeClose.estimated_cost).toBe("985.0000");
   expect(beforeClose.cost_status).toBe("incomplete");
   expect(Number(beforeClose.material.cost)).toBeCloseTo(150, 4);
   expect(Number(beforeClose.wastage.cost)).toBeCloseTo(25, 4);
@@ -312,7 +312,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(closed.closure.closed).toBe(true);
   expect(closed.cost_status).toBe("complete");
   const expectedActual = 775 + Number(labourSnapshot.labour.cost);
-  const expectedVariance = expectedActual - 665;
+  const expectedVariance = expectedActual - 985;
   expect(Math.abs(Number(closed.actual_cost) - expectedActual)).toBeLessThan(0.0001);
   expect(Math.abs(Number(closed.cost_variance) - expectedVariance)).toBeLessThan(0.0001);
   expect(Math.abs(Number(closed.labour.cost) - Number(labourSnapshot.labour.cost))).toBeLessThan(0.0001);
