@@ -547,3 +547,27 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(approved.data["status"], "approved")
         self.assertIsNone(approved.data["adjustment_movement"])
         self.assertEqual(self.material.stock_movements.count(), 1)
+
+
+    def test_stock_movement_api_rejects_invalid_quantities_and_foreign_division_material(self):
+        for quantity in ("0", "-1", "NaN", "Infinity"):
+            response = self.client.post(
+                "/api/inventory/stock-movements/",
+                {"material": str(self.material.pk), "movement_type": "opening",
+                 "quantity": quantity, "reason": "Acceptance invalid quantity"},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 400, {"quantity": quantity, "data": response.data})
+        foreign_material = InventoryMaterial.objects.create(
+            division=self.other_division, material_code="FOREIGN-ACR",
+            name="Foreign division acrylic", category="Acrylic", unit="sheet",
+        )
+        response = self.client.post(
+            "/api/inventory/stock-movements/",
+            {"material": str(foreign_material.pk), "movement_type": "opening",
+             "quantity": "1", "reason": "Cross-division attempt"},
+            format="json",
+        )
+        self.assertIn(response.status_code, (403, 404), response.data)
+        self.assertEqual(self.material.stock_movements.count(), 0)
+        self.assertEqual(foreign_material.stock_movements.count(), 0)
