@@ -191,7 +191,7 @@ The latest code head `1b590492599efd368e8ff47714567ac45abd53cc` has workflow #11
 ### Remaining acceptance — not signed off
 
 1. Saved-template application must pass exact-head live API tests, including closed-job, inactive-template, foreign-division and non-Founder permission denials.
-2. Delivery payment-denial test currently added at backend service level. Add/retain authenticated API-level denial evidence for both delivery creation and dispatch.
+2. Delivery payment denial: backend tests cover creation denial without payment/approved credit and service-level dispatch recheck; authenticated API-level dispatch denial is now covered by commit `ad14285b11de555a051e25fc0f1fc28a831e6d85` and Workflow #1177. Authenticated API creation-denial remains separate from the service-level creation test if the final permission matrix requires that boundary.
 3. Edge-case/permission matrix still requires exact-head evidence for staff-level inventory corrections, offcut return/reversal sequencing, stocktake reversal, concurrent stock movements, machine maintenance/overlap denial, QC checklist/evidence rules and division boundaries.
 4. Accrual P&L is not safely computable from current free-text expense categories and operational purchase/cash ledgers. Controlled expense classification, stock/invoice recognition, overhead pool/allocation basis, salary/job-labour non-duplication and tax/revenue basis remain explicit accounting-policy/configuration work. Until those are implemented and tested, Net Profit must remain null/Pending.
 5. This is a source-PDF-wide review baseline, not yet a signed requirement-by-requirement acceptance matrix. Each applicable requirement still needs implementation/UI evidence, permission/integrity tests and exact-head CI linkage.
@@ -211,3 +211,24 @@ PR #2 remains Draft/Open/Unmerged. This combined work does not authorize a merge
 The authenticated production-costing E2E now explicitly creates a costing template in division `LIVE-E2E-B` and attempts to apply it to a job in division `LIVE-E2E-A`; the expected result is 404. The test discovers the division through the registered `/api/crm-form-options/` endpoint. This replaces an earlier invalid test endpoint (`/api/divisions/`) before acceptance. Workflow #1175 validates the corrected test on the exact PR head.
 
 PR #2 remains Draft/Open/Unmerged. This exact-head CI result closes the saved-template application and foreign-division denial tests covered by this workflow only. It does not close the remaining edge-case/permission matrix, dispatch-time payment-denial acceptance, Founder confirmation of supplied labour-rate configuration, or the final line-by-line PDF traceability matrix. Net Profit remains null/Pending pending controlled accrual accounting configuration. CI success is not Phase 2 sign-off or merge approval.
+
+
+## Exact-head CI evidence — 2026-12-24 (Workflow #1177)
+
+**PR #2 tested head:** `ad14285b11de555a051e25fc0f1fc28a831e6d85`  
+**GitHub Actions workflow #1177:** [run 51561386873](https://github.com/safumk99-byte/sadaco/actions/runs/51561386873) — **all four jobs passed**:
+- Django checks, migrations and SQLite tests — PASS.
+- React production build and frontend browser tests — PASS.
+- PostgreSQL checks, migrations and tests — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright tests — PASS.
+
+Commit `ad14285b11de555a051e25fc0f1fc28a831e6d85` adds an authenticated API-level dispatch payment/credit denial test. The test creates and schedules a delivery through the API, removes the approved-credit fixture, then verifies dispatch returns HTTP 400, the delivery remains scheduled and no extra delivery event is written. The exact-head workflow passed, so this dispatch-denial case is now verified.
+
+### Coverage classification to prevent duplicate work
+
+Existing backend tests already cover stock-ledger integrity and reversal rules, stocktake approval/concurrency guards, offcut return/reuse/reversal sequencing, QC evidence/checklist/rework rules, machine scheduling/maintenance/overlap guards, and delivery service-level payment/credit checks. These must not be re-added as new backend tests merely because they remain listed in older audit sections. Final acceptance should distinguish:
+- backend/service/model coverage already present;
+- authenticated live API/browser coverage proven on an exact PR head;
+- genuinely outstanding UI/API permission combinations or source-PDF requirements without evidence.
+
+PR #2 remains Draft/Open/Unmerged. Workflow #1177 is a successful exact-head validation, not a Phase 2 sign-off or merge approval. Net Profit remains null/Pending until the controlled accrual accounting rules are implemented and tested.
