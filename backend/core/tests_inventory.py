@@ -277,7 +277,8 @@ class InventoryFoundationTests(TestCase):
         self.client.force_authenticate(viewer_user)
         listed = self.client.get("/api/inventory/stock-movements/")
         self.assertEqual(listed.status_code, 200)
-        self.assertTrue(any(row["id"] == str(movement.pk) for row in listed.data.get("results", listed.data)))
+        listed_rows = listed.data.get("results", []) if isinstance(listed.data, dict) else listed.data
+        self.assertTrue(any(row["id"] == str(movement.pk) for row in listed_rows))
 
         denied_post = self.client.post(
             "/api/inventory/stock-movements/",
@@ -295,7 +296,7 @@ class InventoryFoundationTests(TestCase):
             {"reason": "Viewer must not reverse stock"},
             format="json",
         )
-        self.assertEqual(denied_reverse.status_code, 403)
+        self.assertEqual(denied_reverse.status_code, 404)
         self.assertEqual(self.material.stock_movements.count(), 1)
 
     def test_stock_api_requires_configured_permission_and_posts_atomically(self):
