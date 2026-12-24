@@ -462,6 +462,37 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(approved.status_code, 400)
         self.assertEqual(self.material.stock_movements.count(), 2)
 
+    def test_approved_stocktake_adjustment_can_be_reversed_with_auditable_correction(self):
+        self.post(StockMovement.MovementType.OPENING, "10", unit_rate=Decimal("100"))
+        created = self.client.post(
+            "/api/inventory/stocktakes/",
+            {"material": str(self.material.pk), "counted_quantity": "8", "reason": "Physical count correction test"},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        approved = self.client.post(
+            f"/api/inventory/stocktakes/{created.data['id']}/approve/", {}, format="json"
+        )
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertEqual(Decimal(approved.data["variance"]), Decimal("-2"))
+
+        adjustment_id = approved.data["adjustment_movement"]
+        reversal = self.client.post(
+            f"/api/inventory/stock-movements/{adjustment_id}/reverse/",
+            {"reason": "Approved stocktake variance entered against the wrong physical count"},
+            format="json",
+        )
+        self.assertEqual(reversal.status_code, 201, reversal.data)
+        self.assertEqual(reversal.data["movement_type"], "reversal")
+        self.assertEqual(reversal.data["reversal_of"], adjustment_id)
+
+        approved.refresh_from_db() if hasattr(approved, "refresh_from_db") else None
+        stocktake = StocktakeRecord.objects.get(pk=created.data["id"])
+        self.assertEqual(stocktake.status, StocktakeRecord.Status.APPROVED)
+        self.assertEqual(str(stocktake.adjustment_movement_id), adjustment_id)
+        self.assertEqual(self.material.stock_movements.count(), 3)
+        self.assertEqual(stock_balance(self.material), Decimal("10"))
+
     def test_zero_variance_stocktake_approves_without_fake_adjustment(self):
         self.post(StockMovement.MovementType.OPENING, "5", unit_rate=Decimal("100"))
         created = self.client.post(
