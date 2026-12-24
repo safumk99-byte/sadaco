@@ -30,6 +30,7 @@ class Command(BaseCommand):
             "inventory.material.view",
             "inventory.stock.view",
             "inventory.stock.post",
+            "inventory.stock.reverse",
             "purchasing.supplier.view",
             "purchasing.request.view",
             "purchasing.order.view",
