@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement
+from .inventory_models import InventoryMaterial, MaterialRate, OffcutRecord, StockMovement, StocktakeRecord
 from .inventory_catalog import seed_standard_material_catalog
 from .inventory_services import (
     consume_offcut,
@@ -490,7 +490,7 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(stocktake.status, StocktakeRecord.Status.APPROVED)
         self.assertEqual(str(stocktake.adjustment_movement_id), adjustment_id)
         self.assertEqual(self.material.stock_movements.count(), 3)
-        self.assertEqual(stock_balance(self.material), Decimal("10"))
+        self.assertEqual(inventory_valuation(self.material)["quantity"], Decimal("10"))
 
     def test_zero_variance_stocktake_approves_without_fake_adjustment(self):
         self.post(StockMovement.MovementType.OPENING, "5", unit_rate=Decimal("100"))
