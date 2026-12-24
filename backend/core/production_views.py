@@ -27,7 +27,7 @@ from .site_visit_models import SiteVisit
 from .qc_models import QCInspection
 from .inventory_models import StockMovement
 from .machine_models import MachineOperation
-from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure
+from .job_costing_models import JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure, JobCostingTemplate
 from .job_costing_services import calculate_job_cost
 from .production_serializers import (
     JobCardCreateSerializer, JobCardSerializer, ProductionProgressSerializer,
@@ -160,6 +160,81 @@ class JobCardViewSet(viewsets.ModelViewSet):
         raise APIValidationError({"detail": "Job cards cannot be deleted; use an authorized cancellation workflow."})
 
 
+
+    @action(detail=True, methods=["post"], url_path="costing/apply-template")
+    @transaction.atomic
+    def apply_costing_template(self, request, pk=None):
+        job = self.get_object()
+        profile = active_staff_profile(request.user)
+        if not (is_founder(profile) or has_permission(profile, "finance.expense.record", division_id=job.division_id)):
+            raise PermissionDenied("Only Founder or an authorized finance user may apply a costing template.")
+        if JobCostClosure.objects.filter(job_card=job).exists():
+            raise APIValidationError({"detail": "A closed job cannot receive a revised estimate."})
+        template_id = request.data.get("template_id")
+        template = get_object_or_404(
+            JobCostingTemplate.objects.select_for_update(),
+            pk=template_id, division_id=job.division_id, is_active=True,
+        )
+        lines = template.template_lines
+        amounts = request.data.get("line_amounts")
+        if not isinstance(amounts, list) or len(amounts) != len(lines):
+            raise APIValidationError({
+                "line_amounts": "Provide one verified positive amount for every template line, in the same order. Template rates are never inferred."
+            })
+        latest = JobCostEstimate.objects.filter(job_card=job).order_by("-revision").values_list("revision", flat=True).first() or 0
+        revision = latest + 1
+        created = []
+        for index, (line, supplied) in enumerate(zip(lines, amounts)):
+            if not isinstance(supplied, dict) or str(supplied.get("line_index")) != str(index):
+                raise APIValidationError({"line_amounts": f"Line {index + 1} must include its matching line_index."})
+            try:
+                amount = Decimal(str(supplied.get("amount", "")))
+            except Exception:
+                raise APIValidationError({"line_amounts": f"Line {index + 1} requires a valid amount."})
+            if not amount.is_finite() or amount <= 0:
+                raise APIValidationError({"line_amounts": f"Line {index + 1} amount must be finite and greater than zero."})
+            dimensions = {}
+            for field in ("planned_quantity", "planned_minutes", "planned_area_sq_ft", "planned_hours", "planned_rate"):
+                raw = line.get(field)
+                if raw not in (None, ""):
+                    try:
+                        value = Decimal(str(raw))
+                    except Exception:
+                        raise APIValidationError({"template": f"Template line {index + 1} has an invalid {field}."})
+                    if not value.is_finite() or value < 0:
+                        raise APIValidationError({"template": f"Template line {index + 1} has an invalid {field}."})
+                    dimensions[field] = value
+            entry = JobCostEstimate.objects.create(
+                job_card=job, cost_type=line["cost_type"],
+                description=str(line["description"]).strip(), amount=amount,
+                revision=revision, source_reference=f"template:{template.pk}",
+                planned_unit=str(line.get("planned_unit", "")).strip(),
+                planned_layout_notes=str(line.get("planned_layout_notes", "")).strip(),
+                created_by=profile, **dimensions,
+            )
+            created.append(entry)
+        AuditEvent.objects.create(
+            actor=profile, entity_type="JobCostingTemplate", entity_id=template.pk,
+            action="template_applied", after_data={
+                "template_id": str(template.pk), "job_card_id": str(job.pk),
+                "job_number": job.job_number, "estimate_revision": revision,
+                "estimate_ids": [str(row.pk) for row in created],
+                "line_amounts": [str(row.amount) for row in created],
+            },
+        )
+        return Response({
+            "template_id": str(template.pk), "job_card_id": str(job.pk),
+            "estimate_revision": revision, "created_count": len(created),
+            "estimates": [{
+                "id": str(row.pk), "cost_type": row.cost_type,
+                "description": row.description, "amount": str(row.amount),
+                "planned_quantity": str(row.planned_quantity) if row.planned_quantity is not None else None,
+                "planned_unit": row.planned_unit,
+                "planned_minutes": str(row.planned_minutes) if row.planned_minutes is not None else None,
+                "planned_area_sq_ft": str(row.planned_area_sq_ft) if row.planned_area_sq_ft is not None else None,
+                "planned_hours": str(row.planned_hours) if row.planned_hours is not None else None,
+            } for row in created],
+        }, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["get", "post"], url_path="costing")
     @transaction.atomic
