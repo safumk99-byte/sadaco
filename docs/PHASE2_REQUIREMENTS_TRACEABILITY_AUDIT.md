@@ -246,3 +246,17 @@ PR #2 remains Draft/Open/Unmerged. Workflow #1177 is a successful exact-head val
 This exact-head run validates the audit update recording the authenticated delivery dispatch payment/approved-credit denial test. It confirms the test suite and application checks on commit `60b4fd72ef04a39b90a204d0291a802f4b5adcf3`; it does not independently prove every Phase 2 source-PDF requirement or complete the outstanding accounting-policy configuration.
 
 PR #2 remains Draft/Open/Unmerged. Workflow #1178 is CI evidence, not merge approval or Phase 2 sign-off.
+
+
+## Exact-head CI evidence — 2026-12-24 (Workflow #1183)
+
+**PR #2 tested head:** `ab5e45d900c97c195d8f975c411a345eb63b2a37`  
+**GitHub Actions workflow #1183:** [run 51602091669](https://github.com/safumk99-byte/sadaco/actions/runs/51602091669) — **all four jobs passed**:
+- Django checks, migrations and SQLite tests — PASS (334 tests, 1 skipped).
+- React production build and frontend browser tests — PASS.
+- PostgreSQL checks, migrations and tests — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright tests — PASS.
+
+This exact-head run validates the authenticated stocktake correction test: a stocktake is approved, its generated adjustment movement is reversed through the API with a required reason, the approved stocktake record remains unchanged, the reversal links to the original adjustment, and the ledger quantity returns to the pre-stocktake balance. The test verifies the API behavior and auditable compensating movement; it does not mutate or delete the approved stocktake history.
+
+PR #2 remains Draft/Open/Unmerged. Workflow #1183 is successful exact-head CI evidence, not a Phase 2 sign-off or merge approval. The remaining final source-PDF traceability/acceptance review and controlled accrual P&L configuration remain open. Net Profit must remain null/Pending until the required accounting classifications and allocation rules are implemented and tested.
