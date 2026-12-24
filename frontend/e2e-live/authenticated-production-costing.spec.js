@@ -213,6 +213,17 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(applied.estimates.map((row) => row.amount)).toEqual(["200.00", "120.00"]);
   expect(applied.estimates[0].planned_quantity).toBe("2");
   expect(applied.estimates[1].planned_area_sq_ft).toBe("12");
+
+  const deactivateTemplate = await request.patch("/api/finance/job-costing-templates/", {
+    headers: await csrf(request),
+    data: { id: template.id, is_active: false },
+  });
+  expect(deactivateTemplate.status()).toBe(200, await deactivateTemplate.text());
+  const inactiveTemplateApply = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
+    headers: await csrf(request),
+    data: { template_id: template.id, line_amounts: [{ line_index: 0, amount: "200" }, { line_index: 1, amount: "120" }] },
+  });
+  expect(inactiveTemplateApply.status()).toBe(404);
   const invalidCnc = await request.post("/api/production/machine-operations/", {
     headers: await csrf(request),
     data: {
@@ -317,12 +328,22 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(Math.abs(Number(closed.cost_variance) - expectedVariance)).toBeLessThan(0.0001);
   expect(Math.abs(Number(closed.labour.cost) - Number(labourSnapshot.labour.cost))).toBeLessThan(0.0001);
   expect(closed.cost_variance_status).toBe("available");
+  const closedJobTemplateApply = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
+    headers: await csrf(request),
+    data: { template_id: template.id, line_amounts: [{ line_index: 0, amount: "200" }, { line_index: 1, amount: "120" }] },
+  });
+  expect(closedJobTemplateApply.status()).toBe(400);
   expect(closed.machine.cost).toBe("320.0000");
   expect(closed.additional.cost).toBe("280.0000");
   expect(Number(closed.material.cost)).toBeCloseTo(150, 4);
   expect(Number(closed.wastage.cost)).toBeCloseTo(25, 4);
 
   await login(request, "live-e2e-no-permission", ["Live-E2E", "Denied", "2026!"].join("-"));
+  const deniedTemplateApply = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
+    headers: await csrf(request),
+    data: { template_id: template.id, line_amounts: [{ line_index: 0, amount: "200" }, { line_index: 1, amount: "120" }] },
+  });
+  expect(deniedTemplateApply.status()).toBe(403);
   const deniedCostingRead = await request.get(costingUrl);
   expect(deniedCostingRead.status()).toBe(404);
   const deniedCostingWrite = await request.post(costingUrl, {
