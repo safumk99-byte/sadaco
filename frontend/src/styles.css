@@ -13,3 +13,6 @@
 .workspace-tabs .tab { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted, #64748b); padding: 11px 15px; font: inherit; cursor: pointer; }
 .workspace-tabs .tab.active { color: var(--ink, #172033); border-bottom-color: var(--accent, #2563eb); font-weight: 700; }
 .status-rework_required { color: #9a3412; }
+
+/* Keep long workspace navigation reachable on shorter desktop viewports. */
+@media (min-width: 681px) { .sidebar { overflow-y: auto; overscroll-behavior: contain; } }
