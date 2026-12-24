@@ -74,6 +74,34 @@ test("authenticated live inventory workflow persists stock and enforces division
   expect(movement.material).toBe(ownMaterial.id);
   expect(movement.quantity).toBe("3.000");
 
+  // Reversal is an immutable compensating ledger entry, not an edit/delete.
+  const missingReason = await request.post(
+    `/api/inventory/stock-movements/${movement.id}/reverse/`,
+    { headers: await csrfHeader(request), data: { reason: "   " } },
+  );
+  expect(missingReason.status()).toBe(400);
+
+  const reversalResponse = await request.post(
+    `/api/inventory/stock-movements/${movement.id}/reverse/`,
+    { headers: await csrfHeader(request), data: { reason: "Live E2E reversal control check" } },
+  );
+  expect(reversalResponse.status()).toBe(201, await reversalResponse.text());
+  const reversal = await reversalResponse.json();
+  expect(reversal).toMatchObject({
+    material: ownMaterial.id,
+    movement_type: "reversal",
+    direction: "out",
+    quantity: "3.000",
+    reversal_of: movement.id,
+    reason: "Live E2E reversal control check",
+  });
+
+  const duplicateReversal = await request.post(
+    `/api/inventory/stock-movements/${movement.id}/reverse/`,
+    { headers: await csrfHeader(request), data: { reason: "Duplicate reversal must fail" } },
+  );
+  expect(duplicateReversal.status()).toBe(400);
+
   const movementsResponse = await request.get(
     `/api/inventory/stock-movements/?material=${ownMaterial.id}`
   );
