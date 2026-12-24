@@ -214,6 +214,31 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(applied.estimates[0].planned_quantity).toBe("2");
   expect(applied.estimates[1].planned_area_sq_ft).toBe("12");
 
+  // A template owned by another division must not be applicable to this job.
+  const divisionsResponse = await request.get("/api/divisions/");
+  expect(divisionsResponse.status()).toBe(200, await divisionsResponse.text());
+  const divisionsPayload = await divisionsResponse.json();
+  const divisions = Array.isArray(divisionsPayload) ? divisionsPayload : divisionsPayload.results;
+  const foreignDivision = divisions.find((row) => row.code === "LIVE-E2E-B");
+  expect(foreignDivision).toBeTruthy();
+  const foreignTemplateResponse = await request.post("/api/finance/job-costing-templates/", {
+    headers: await csrf(request),
+    data: {
+      division: foreignDivision.id,
+      name: `Foreign division template ${Date.now()}`,
+      product_type: "Cross-division isolation",
+      description: "Must not be applied to a job in another division.",
+      template_lines: [{ cost_type: "material", description: "Foreign material" }],
+    },
+  });
+  expect(foreignTemplateResponse.status()).toBe(201, await foreignTemplateResponse.text());
+  const foreignTemplate = await foreignTemplateResponse.json();
+  const crossDivisionTemplateApply = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
+    headers: await csrf(request),
+    data: { template_id: foreignTemplate.id, line_amounts: [{ line_index: 0, amount: "1.00" }] },
+  });
+  expect(crossDivisionTemplateApply.status()).toBe(404);
+
   const deactivateTemplate = await request.patch("/api/finance/job-costing-templates/", {
     headers: await csrf(request),
     data: { id: template.id, is_active: false },
