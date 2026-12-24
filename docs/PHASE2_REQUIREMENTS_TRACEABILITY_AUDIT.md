@@ -157,3 +157,28 @@ The exact-head live API run includes the authenticated inventory workflow in `fr
 This run supersedes earlier exact-head CI evidence for the PR #2 branch. It does **not** close the remaining acceptance gaps: saved-template-to-estimate application, authenticated live delivery payment-denial test, remaining edge-case/permission matrix, Founder configuration confirmation for supplied labour rates, and complete line-by-line PDF traceability. Net Profit remains Pending/null until the controlled expense classification, inventory/purchase recognition, overhead allocation, labour non-duplication and tax basis are implemented and verified.
 
 PR #2 head is `368f5589447c970e6f3f8c73922f864942fef3e4`, **Draft / Open / Unmerged**. CI is green; this is not Phase 2 sign-off or merge approval.
+
+## Combined acceptance work — 2026-12-24
+
+The 11-page `SADACO_ERP_Final_Requirements_v2.pdf` was read page-by-page for this review. The scope includes Part A §§1–26, Part B §§27–42 and Appendix A–D. This review confirms that the source requirements do not authorize inventing missing retail rates, Shibili/Sakeer work-based rates, additional machine/material rates, supplier/reorder values, standard wastage percentages, overhead percentages or tax treatment.
+
+### New implementation in progress
+
+- Commit `a90a940ddde0d562a379f1d89dee22b4895e2475`: adds `POST /api/job-cards/{id}/costing/apply-template/`. It is division-scoped, rejects inactive/foreign-division templates and closed jobs, requires one positive user-verified amount per template line, creates immutable estimate rows in a new revision and records an audit event. It does not infer prices or rates from a template.
+- Commit `923f3f99fb6534d5245fa0a1e43401cef7c5318c`: adds authenticated live Playwright coverage for applying a saved template, rejecting missing line amounts and checking the resulting estimate rows.
+- Commit `72ed90ab9698b661372b2ac5c2561eea5ebe97f3`: adds a backend delivery test proving an unpaid order without Founder-approved credit cannot create a delivery record.
+- Commit `1b590492599efd368e8ff47714567ac45abd53cc`: normalizes the expected Decimal serialization in the live estimate test.
+
+### CI for combined work
+
+The latest code head `1b590492599efd368e8ff47714567ac45abd53cc` has workflow #1166 / run `51541003613` queued. Earlier workflow runs #1162–#1165 cover intermediate commits and are not substitutes for final exact-head validation. No new implementation in this section is accepted until the latest exact-head SQLite, PostgreSQL, frontend and authenticated live API jobs all pass.
+
+### Remaining acceptance — not signed off
+
+1. Saved-template application must pass exact-head live API tests, including closed-job, inactive-template, foreign-division and non-Founder permission denials.
+2. Delivery payment-denial test currently added at backend service level. Add/retain authenticated API-level denial evidence for both delivery creation and dispatch.
+3. Edge-case/permission matrix still requires exact-head evidence for staff-level inventory corrections, offcut return/reversal sequencing, stocktake reversal, concurrent stock movements, machine maintenance/overlap denial, QC checklist/evidence rules and division boundaries.
+4. Accrual P&L is not safely computable from current free-text expense categories and operational purchase/cash ledgers. Controlled expense classification, stock/invoice recognition, overhead pool/allocation basis, salary/job-labour non-duplication and tax/revenue basis remain explicit accounting-policy/configuration work. Until those are implemented and tested, Net Profit must remain null/Pending.
+5. This is a source-PDF-wide review baseline, not yet a signed requirement-by-requirement acceptance matrix. Each applicable requirement still needs implementation/UI evidence, permission/integrity tests and exact-head CI linkage.
+
+PR #2 remains Draft/Open/Unmerged. This combined work does not authorize a merge or Phase 2 completion sign-off.
