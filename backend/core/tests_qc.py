@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from .models import JobCard, ProductionStage, Permission, Role, RolePermission, StoredFile
 from .qc_models import QCInspection
