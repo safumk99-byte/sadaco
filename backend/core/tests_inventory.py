@@ -259,6 +259,45 @@ class InventoryFoundationTests(TestCase):
         )
         self.assertEqual(forbidden.status_code, 403)
 
+    def test_inventory_staff_viewer_cannot_post_or_reverse_stock(self):
+        movement = self.post(StockMovement.MovementType.OPENING, "5")
+        viewer_user = get_user_model().objects.create_user(
+            username="inventory-viewer", password="test-password-123"
+        )
+        viewer = StaffProfile.objects.create(user=viewer_user, display_name="Inventory Viewer")
+        StaffDivision.objects.create(staff=viewer, division=self.division)
+        viewer_role = Role.objects.create(code="inventory-viewer-role", name="Inventory Viewer")
+        StaffRole.objects.create(staff=viewer, role=viewer_role, division=self.division)
+        for code in ("inventory.material.view", "inventory.stock.view"):
+            permission, _ = Permission.objects.get_or_create(
+                code=code, defaults={"description": code}
+            )
+            RolePermission.objects.get_or_create(role=viewer_role, permission=permission)
+
+        self.client.force_authenticate(viewer_user)
+        listed = self.client.get("/api/inventory/stock-movements/")
+        self.assertEqual(listed.status_code, 200)
+        self.assertTrue(any(row["id"] == str(movement.pk) for row in listed.data.get("results", listed.data)))
+
+        denied_post = self.client.post(
+            "/api/inventory/stock-movements/",
+            {
+                "material": str(self.material.pk),
+                "movement_type": "opening",
+                "quantity": "2",
+                "reason": "Viewer must not post stock",
+            },
+            format="json",
+        )
+        self.assertEqual(denied_post.status_code, 403)
+        denied_reverse = self.client.post(
+            f"/api/inventory/stock-movements/{movement.pk}/reverse/",
+            {"reason": "Viewer must not reverse stock"},
+            format="json",
+        )
+        self.assertEqual(denied_reverse.status_code, 403)
+        self.assertEqual(self.material.stock_movements.count(), 1)
+
     def test_stock_api_requires_configured_permission_and_posts_atomically(self):
         response = self.client.post(
             "/api/inventory/stock-movements/",
