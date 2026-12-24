@@ -126,8 +126,10 @@ class Command(BaseCommand):
             },
         )
 
-        if not sales_order.approved_credit:
-            sales_order.approved_credit = True
+        # Keep the live delivery fixture unpaid and without a credit exception.
+        # The authenticated delivery E2E test must prove the Founder approval gate.
+        if sales_order.approved_credit:
+            sales_order.approved_credit = False
             sales_order.save(update_fields=["approved_credit"])
 
         supplier, _ = Supplier.objects.get_or_create(
