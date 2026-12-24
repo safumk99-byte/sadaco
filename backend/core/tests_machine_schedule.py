@@ -278,3 +278,45 @@ class MachineScheduleWorkflowTests(TestCase):
         self.assertEqual(row["schedule_runtime_hours"], 1.0)
         self.assertEqual(row["production_downtime_minutes"], 15)
         self.assertEqual(row["waste_by_unit"], {"sq_ft": "0.500"})
+
+
+    def _schedule_api_payload(self, **overrides):
+        payload = {
+            "machine": str(self.machine.pk),
+            "job_card": str(self.job.pk),
+            "production_stage": str(self.stage.pk),
+            "cutting_file": str(self.cutting_file.pk),
+            "assigned_to": str(self.staff.pk),
+            "scheduled_start": self.start.isoformat(),
+            "scheduled_end": self.end.isoformat(),
+            "notes": "Machine schedule API acceptance",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_machine_schedule_api_rejects_overlapping_active_schedule(self):
+        first = self.client.post(
+            "/api/production/machine-schedules/", self._schedule_api_payload(), format="json"
+        )
+        self.assertEqual(first.status_code, 201, first.data)
+        overlapping = self.client.post(
+            "/api/production/machine-schedules/",
+            self._schedule_api_payload(
+                scheduled_start=(self.start + timedelta(minutes=15)).isoformat(),
+                scheduled_end=(self.end + timedelta(minutes=30)).isoformat(),
+            ), format="json",
+        )
+        self.assertEqual(overlapping.status_code, 400, overlapping.data)
+        self.assertEqual(MachineSchedule.objects.filter(machine=self.machine).count(), 1)
+
+    def test_machine_schedule_api_rejects_machine_in_maintenance(self):
+        maintenance = self.client.post(
+            f"/api/production/machines/{self.machine.pk}/set-status/",
+            {"status": MachineAsset.Status.MAINTENANCE}, format="json",
+        )
+        self.assertEqual(maintenance.status_code, 200, maintenance.data)
+        denied = self.client.post(
+            "/api/production/machine-schedules/", self._schedule_api_payload(), format="json"
+        )
+        self.assertEqual(denied.status_code, 400, denied.data)
+        self.assertEqual(MachineSchedule.objects.filter(machine=self.machine).count(), 0)
