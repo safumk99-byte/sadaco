@@ -3,6 +3,9 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e-live",
   fullyParallel: false,
+  // Live tests share one seeded PostgreSQL database and shared fixture identities.
+  // Serialize workers to prevent cross-test session/data interference.
+  workers: process.env.CI ? 1 : undefined,
   reporter: "list",
   use: {
     baseURL: "http://127.0.0.1:8000",
