@@ -102,6 +102,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  },[canRecordMachine]);
  useEffect(()=>{loadMachineData();},[loadMachineData]);
  useEffect(()=>{if(canConfigureLabour)api.get("/finance/job-labour-rates/").then(data=>setLabourRates(rows(data))).catch(e=>onError(e.message));},[canConfigureLabour,onError]);
+ useEffect(()=>{if(canConfigureLabour)api.get("/finance/job-costing-templates/?include_inactive=true").then(data=>setCostingTemplates(rows(data))).catch(e=>onError(e.message));},[canConfigureLabour,onError]);
  useEffect(()=>{if(!machineDivision&&options.divisions?.length)setMachineDivision(options.divisions[0].id);},[machineDivision,options.divisions]);
  const visible=useMemo(()=>jobs.filter(j=>!search||[j.job_number,j.status,j.department_name].some(v=>String(v||"").toLowerCase().includes(search.toLowerCase()))),[jobs,search]);
  const approvedRevisions=revisions.filter(r=>r.status==="approved"&&r.locked_at);
