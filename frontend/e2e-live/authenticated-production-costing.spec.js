@@ -215,10 +215,10 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(applied.estimates[1].planned_area_sq_ft).toBe("12");
 
   // A template owned by another division must not be applicable to this job.
-  const divisionsResponse = await request.get("/api/divisions/");
+  const divisionsResponse = await request.get("/api/crm-form-options/");
   expect(divisionsResponse.status()).toBe(200, await divisionsResponse.text());
   const divisionsPayload = await divisionsResponse.json();
-  const divisions = Array.isArray(divisionsPayload) ? divisionsPayload : divisionsPayload.results;
+  const divisions = divisionsPayload.divisions;
   const foreignDivision = divisions.find((row) => row.code === "LIVE-E2E-B");
   expect(foreignDivision).toBeTruthy();
   const foreignTemplateResponse = await request.post("/api/finance/job-costing-templates/", {
