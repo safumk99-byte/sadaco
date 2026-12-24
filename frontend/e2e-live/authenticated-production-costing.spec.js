@@ -210,7 +210,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
     estimate_revision: 1, created_count: 2,
   });
   expect(applied.estimates.map((row) => row.cost_type)).toEqual(["material", "cnc"]);
-  expect(applied.estimates.map((row) => row.amount)).toEqual(["200.00", "120.00"]);
+  expect(applied.estimates.map((row) => row.amount)).toEqual(["200.0000", "120.0000"]);
   expect(applied.estimates[0].planned_quantity).toBe("2.0000");
   expect(applied.estimates[1].planned_area_sq_ft).toBe("12.0000");
   const invalidCnc = await request.post("/api/production/machine-operations/", {
