@@ -234,3 +234,40 @@ class QCInspectionTests(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
+
+
+    def test_authenticated_qc_api_denies_foreign_division_actor(self):
+        client = APIClient()
+        client.force_authenticate(self.outsider.user)
+        response = client.post("/api/production/qc-inspections/", {
+            "job_card": str(self.job.pk),
+            "checklist_results": self.results,
+            "defects": [],
+            "evidence_file": str(self.evidence.pk),
+            "remarks": "Cross-division QC acceptance attempt",
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
+
+    def test_qc_api_rejects_evidence_from_another_division(self):
+        from .models import Division, StaffProfile, StaffDivision
+        other_division = Division.objects.create(code="qc-evidence-other", name="QC Evidence Other")
+        other_user = type(self.manager.user).objects.create_user(
+            username="qc-foreign-evidence-uploader", password="test-password-123"
+        )
+        other_staff = StaffProfile.objects.create(user=other_user, display_name="Foreign Evidence Uploader")
+        StaffDivision.objects.create(staff=other_staff, division=other_division)
+        foreign_evidence = StoredFile.objects.create(
+            storage_key="qc-test/foreign-evidence.jpg", original_name="foreign-evidence.jpg",
+            mime_type="image/jpeg", byte_size=128, checksum_sha256="b".ljust(64, "0"),
+            uploaded_by=other_staff,
+        )
+        response = self.client.post("/api/production/qc-inspections/", {
+            "job_card": str(self.job.pk),
+            "checklist_results": self.results,
+            "defects": [],
+            "evidence_file": str(foreign_evidence.pk),
+            "remarks": "Foreign evidence must be rejected",
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
