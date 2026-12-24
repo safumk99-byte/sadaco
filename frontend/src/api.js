@@ -42,8 +42,14 @@ export const api = {
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = url; link.download = filename; link.click();
-    URL.revokeObjectURL(url);
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // Let the browser begin consuming the Blob URL before revoking it.
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   },
   csrf: () => fetch(`${API_BASE}/auth/csrf/`, { credentials: "include" }),
   login: (username, password) => request("/auth/login/", { method: "POST", body: JSON.stringify({ username, password }) }),
