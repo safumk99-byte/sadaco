@@ -136,6 +136,21 @@ Code review confirms:
 
 Department revenue allocation and its live authenticated acceptance are now implemented and verified on the exact PR head. Net Profit accounting policy is the remaining known business-rule blocker in the finance area. The broader Phase 2 sign-off still depends on the other module-specific acceptance items listed in this audit; green CI is not, by itself, proof that every PDF requirement is closed.
 
+## Exact-head CI update — 2026-12-24 (latest)
+
+**PR #2 tested head:** `af5072999c214f683c1a8a9eb5896b9bb234c305`  
+**GitHub Actions workflow #1172:** [run 51553616030](https://github.com/safumk99-byte/sadaco/actions/runs/51553616030) — **all four jobs passed**:
+- React production build and frontend browser tests — PASS.
+- Django system checks, migration consistency, SQLite migrations and tests — PASS.
+- PostgreSQL system checks, migrations and tests — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright suite — PASS.
+
+The exact-head run verifies the saved costing-template application flow and its lifecycle guards: missing verified line amounts are rejected; valid supplied amounts create estimate revision rows; inactive templates return 404; applying a template to a closed job returns 400; and a user without access to the job receives 404 before the action-level permission check. The last case is intentionally asserted as 404 because the job queryset is scoped and the object is not visible to that user. Workflow #1171 failed only because the test expected 403; commit `af507299` corrected that assertion to match the API's scoped-object behavior, and #1172 passed.
+
+The live test currently does **not** independently prove the foreign-division template denial, nor does this CI run close the remaining module edge-case matrix or full line-by-line PDF acceptance. Backend lookup is division-filtered, but retain that distinction until an explicit negative live test is added. The delivery workflow live test includes unpaid-order creation denial and Founder-approved credit flow; backend tests separately cover payment re-check at dispatch.
+
+PR #2 remains Draft/Open/Unmerged. Workflow success is evidence for the tested paths only; it is not Phase 2 completion or merge approval.
+
 ## Non-negotiable controls
 
 - Do not invent rates, taxes, thresholds, overhead percentages, supplier data, revenue allocation or work-based pay rates.
