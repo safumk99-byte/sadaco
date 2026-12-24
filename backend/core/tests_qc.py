@@ -272,3 +272,26 @@ class QCInspectionTests(TestCase):
         }, format="json")
         self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
+
+
+    def test_qc_api_requires_evidence_and_defect_for_failed_checklist_item(self):
+        missing_evidence = self.client.post("/api/production/qc-inspections/", {
+            "job_card": str(self.job.pk),
+            "checklist_results": self.results,
+            "defects": [],
+            "remarks": "API acceptance: evidence is mandatory",
+        }, format="json")
+        self.assertEqual(missing_evidence.status_code, 400, missing_evidence.data)
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
+
+        failed_results = dict(self.results)
+        failed_results["measurements"] = {"result": "failed", "reason": "Outside approved tolerance"}
+        missing_defect = self.client.post("/api/production/qc-inspections/", {
+            "job_card": str(self.job.pk),
+            "checklist_results": failed_results,
+            "defects": [],
+            "evidence_file": str(self.evidence.pk),
+            "remarks": "API acceptance: failed item must create linked defect",
+        }, format="json")
+        self.assertEqual(missing_defect.status_code, 400, missing_defect.data)
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
