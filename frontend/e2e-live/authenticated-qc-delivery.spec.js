@@ -27,7 +27,8 @@ test("authenticated QC rework, clearance, packing and delivery-installation life
   const orders = Array.isArray(payload) ? payload : payload.results;
   const order = orders.find((row) => row.order_number === "LIVE-E2E-DEPT-ALLOC");
   expect(order).toBeTruthy();
-  expect(order.approved_credit).toBe(true);
+  expect(Number(order.balance_due)).toBeGreaterThan(0);
+  expect(order.approved_credit).toBe(false);
 
   const optionsResponse = await request.get("/api/crm-form-options/");
   expect(optionsResponse.status()).toBe(200);
@@ -138,13 +139,31 @@ test("authenticated QC rework, clearance, packing and delivery-installation life
   });
   expect(packingComplete.status()).toBe(200, await packingComplete.text());
 
-  const blockedWithoutQCProof = await request.post("/api/production/deliveries/", {
+  const blockedWithoutPaymentOrCredit = await request.post("/api/production/deliveries/", {
     headers: await csrf(request),
     data: { job_card: job.id, delivery_address: "CI Customer Address", contact_name: "CI Customer", contact_phone: "9000000000", installation_required: true },
   });
-  // The valid passed inspection and completed packing now permit creation.
-  expect(blockedWithoutQCProof.status()).toBe(201, await blockedWithoutQCProof.text());
-  const delivery = await blockedWithoutQCProof.json();
+  expect(blockedWithoutPaymentOrCredit.status()).toBe(400, await blockedWithoutPaymentOrCredit.text());
+  expect(await request.get("/api/production/deliveries/").then(async response => {
+    expect(response.status()).toBe(200);
+    const data = await response.json();
+    return (Array.isArray(data) ? data : data.results).some(row => row.job_card === job.id);
+  })).toBe(false);
+
+  const creditApproval = await request.post(`/api/sales-orders/${order.id}/approve-credit/`, {
+    headers: await csrf(request),
+    data: { reason: "Authenticated E2E verifies Founder-approved credit exception before delivery." },
+  });
+  expect(creditApproval.status()).toBe(200, await creditApproval.text());
+  const approvedOrder = await creditApproval.json();
+  expect(approvedOrder.approved_credit).toBe(true);
+
+  const deliveryResponse = await request.post("/api/production/deliveries/", {
+    headers: await csrf(request),
+    data: { job_card: job.id, delivery_address: "CI Customer Address", contact_name: "CI Customer", contact_phone: "9000000000", installation_required: true },
+  });
+  expect(deliveryResponse.status()).toBe(201, await deliveryResponse.text());
+  const delivery = await deliveryResponse.json();
   expect(delivery.status).toBe("ready");
 
   // A staff account with division membership but no delivery/QC permissions
