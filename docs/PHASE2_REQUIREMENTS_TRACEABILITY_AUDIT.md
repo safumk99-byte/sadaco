@@ -197,3 +197,17 @@ The latest code head `1b590492599efd368e8ff47714567ac45abd53cc` has workflow #11
 5. This is a source-PDF-wide review baseline, not yet a signed requirement-by-requirement acceptance matrix. Each applicable requirement still needs implementation/UI evidence, permission/integrity tests and exact-head CI linkage.
 
 PR #2 remains Draft/Open/Unmerged. This combined work does not authorize a merge or Phase 2 completion sign-off.
+
+
+## Exact-head CI evidence — 2026-12-24 (Workflow #1175)
+
+**PR #2 tested head:** `00804f9a23d1fbdea279fe08f138f8e9678fd62d`  
+**GitHub Actions workflow #1175:** [run 51556471054](https://github.com/safumk99-byte/sadaco/actions/runs/51556471054) — **all four jobs passed**:
+- Django checks, migrations and SQLite tests — PASS.
+- React production build and frontend browser tests — PASS.
+- PostgreSQL checks, migrations and tests — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright tests — PASS.
+
+The authenticated production-costing E2E now explicitly creates a costing template in division `LIVE-E2E-B` and attempts to apply it to a job in division `LIVE-E2E-A`; the expected result is 404. The test discovers the division through the registered `/api/crm-form-options/` endpoint. This replaces an earlier invalid test endpoint (`/api/divisions/`) before acceptance. Workflow #1175 validates the corrected test on the exact PR head.
+
+PR #2 remains Draft/Open/Unmerged. This exact-head CI result closes the saved-template application and foreign-division denial tests covered by this workflow only. It does not close the remaining edge-case/permission matrix, dispatch-time payment-denial acceptance, Founder confirmation of supplied labour-rate configuration, or the final line-by-line PDF traceability matrix. Net Profit remains null/Pending pending controlled accrual accounting configuration. CI success is not Phase 2 sign-off or merge approval.
