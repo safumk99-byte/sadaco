@@ -343,7 +343,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
     headers: await csrf(request),
     data: { template_id: template.id, line_amounts: [{ line_index: 0, amount: "200" }, { line_index: 1, amount: "120" }] },
   });
-  expect(deniedTemplateApply.status()).toBe(403);
+  expect(deniedTemplateApply.status()).toBe(404);
   const deniedCostingRead = await request.get(costingUrl);
   expect(deniedCostingRead.status()).toBe(404);
   const deniedCostingWrite = await request.post(costingUrl, {
