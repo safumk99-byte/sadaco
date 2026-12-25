@@ -403,3 +403,15 @@ The table is implementation traceability, not a completion declaration. It recor
 - The matrix verifies department grants are confined to the exact department and division, division grants cover both departments in that division but not a different division, and expired/inactive assignments fail closed.
 - This is a permission-resolution matrix. It does not yet replace endpoint-level checks for every role/action or prove department filtering on every read queryset. Exact-head CI is pending.
 - Commit `3ae239ef26a927ce520fc344db9b8ed7ab37ec97` extends the supplied labour-rate seed test to assert that Shibili and Sakeer NTR remain without salary-derived rates even when they are assigned to the tested division; their work-based rates are not supplied by the source PDF. Exact-head CI is pending.
+
+## Newly confirmed department-read scope gap — 2026-12-25
+
+A deeper queryset review found that `permission_scope_division_ids` intentionally converts department-level role assignments into their parent division IDs. Several operational read querysets then filter only by division. In particular, Job Cards, Production Stages, QC Inspections and Delivery Jobs currently need explicit department-level queryset scoping when a staff role is assigned to a department rather than to the whole division. The permission evaluator itself checks exact department IDs when a caller supplies them, but division-only queryset filtering can expose sibling-department records to a department-scoped user.
+
+**Status: confirmed P1 permission-isolation gap; not yet fixed.** The newly added permission-scope unit matrix proves the evaluator's exact-department checks, but does not prove endpoint queryset isolation. The next implementation must preserve:
+- division-level grants: access all departments in that division;
+- department-level grants: access only the assigned department's records;
+- global Founder/Super Admin: documented cross-division access;
+- employees assigned to a production stage: access only their assigned work where permitted.
+
+Do not close the staff permission matrix until endpoint-level read and write checks are covered for these scope variants.
