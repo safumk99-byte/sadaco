@@ -364,3 +364,19 @@ No unsupported rates, tax assumptions, stock valuation methods, expense mappings
 - Commit `e8c78fc121cc63f6042671e6f60dd404467b92b4` adds tests for invalid calendar dates, non-zero-padded dates and reversed date ranges.
 - These changes are **pending exact-head CI**. The earlier material-rate CSV/XLSX source-value and empty-header acceptance test is also pending the relevant exact-head CI. Do not mark export correctness closed until all applicable tests pass.
 - Source-PDF cross-check: sections 11–14, 21–24 and 27–42 establish purchase-to-stock traceability, operational stock movement, QC checklist/evidence and delivery prerequisites, role/department security, export requirements, historical-rate costing and Appendix A–D formula/configuration constraints. The open matrix below must map each of these requirements to exact implementation and acceptance evidence; existing green CI is not a substitute for that matrix.
+
+## Exact-head CI evidence — 2026-12-25 (Workflow #1202)
+
+**Tested commit:** `e8c78fc121cc63f6042671e6f60dd404467b92b4`  
+**GitHub Actions run:** [#1202 / 51725008824](https://github.com/safumk99-byte/sadaco/actions/runs/51725008824) — all four jobs passed:
+- React production build and frontend browser tests — PASS.
+- Django system checks, migration consistency and SQLite tests — PASS.
+- PostgreSQL migrations and full test suite — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright — **16 passed**.
+
+This exact-head run includes the CSV/XLSX material-rate source-value assertions, empty filtered CSV header assertion, and strict malformed/reversed export date-filter validation. Export correctness is only partially closed: equivalent source-value/totals reconciliation for purchases, stock, job costing and profitability still needs explicit acceptance evidence.
+
+## QC permission acceptance extension — 2026-12-25
+
+- Commit `d3ade196409b72c35ba2e3038c871dbd6f7a8952` extends the authenticated QC/delivery live Playwright flow: a division member without `production.qc.inspect` may list the job's QC history as an empty scoped result, but a POST attempting to create an inspection is rejected; the test re-reads history and verifies no inspection was created.
+- This is a targeted missing QC write-denial case, not the complete staff role × action × division × department matrix. Exact-head CI is pending for this commit.
