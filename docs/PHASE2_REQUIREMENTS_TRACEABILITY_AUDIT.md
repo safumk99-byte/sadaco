@@ -288,3 +288,55 @@ The tested change adds API acceptance coverage that one employee cannot start a 
 The preceding exact-head Workflow #1191 (commit `6f984ca951fa37c4439d8176b902b16e75ddc87e`) also passed all four jobs and verifies machine schedule API rejection for overlapping active schedules and machines in maintenance.
 
 PR #2 remains Draft/Open/Unmerged. These runs close only the named test paths; they do not establish full Phase 2 completion. Remaining sign-off work includes final PDF requirement-by-requirement traceability, Founder confirmation of configured labour rates, and controlled accrual P&L policy/configuration (expense classification, inventory/purchase recognition, overhead allocation, labour non-duplication and tax/revenue basis). Net Profit remains null/Pending until those rules are approved, implemented and tested.
+
+
+## Deep gap audit refresh — 2026-12-25 (Workflow #1195)
+
+**Reviewed branch head:** `0e98b3e1e2759b7e09152c9f1a36d3a8884803b1`  
+**PR #2:** Draft / Open / Unmerged.  
+**GitHub Actions Workflow #1195:** [run 51696679925](https://github.com/safumk99-byte/sadaco/actions/runs/51696679925) — all four jobs completed successfully on this exact head:
+- React production build and browser tests — PASS.
+- Django checks, migrations and SQLite tests — PASS.
+- PostgreSQL checks, migrations and tests — PASS.
+- Non-mocked authenticated live API E2E — PASS.
+
+### New exact-head inventory API evidence
+
+Commit `0e98b3e1e2759b7e09152c9f1a36d3a8884803b1` extends `test_stock_api_requires_configured_permission_and_posts_atomically`:
+- Blank/whitespace reversal reason returns HTTP 400 and creates no ledger row.
+- Valid reversal returns HTTP 201 and creates a compensating reversal movement.
+- A second reversal attempt returns HTTP 400 and does not create another movement.
+- The test asserts the ledger contains only the original movement and one reversal.
+
+Workflow #1195 passed this test on the exact branch head. This closes the specific API-level missing-reason and duplicate-reversal acceptance gap. It does not establish simultaneous concurrent stock-posting behavior.
+
+### Reclassified gaps after reviewing current tests and services
+
+The following are already covered at backend/service/model level and should not be duplicated as generic tests:
+- Inventory negative-stock prevention, invalid/non-finite quantity and rate, foreign-division material rejection, append-only ledger, reversal and stocktake adjustment correction.
+- Offcut return/reuse/reversal dependency and stocktake approval guard when book stock changes.
+- Machine schedule overlap and maintenance guards.
+- One-open-labour-timer-per-employee API validation.
+- QC evidence requirement, checklist result/defect consistency, rework and reinspection sequencing.
+- Delivery creation/dispatch payment or approved-credit guard.
+- Saved costing-template application, invalid/inactive/closed-job and foreign-division checks.
+- Export formats and division/permission scoping.
+
+### Confirmed remaining acceptance gaps
+
+1. **Inventory concurrent posting:** `post_stock_movement` locks the material row with `select_for_update()` inside an atomic transaction. However, the current Inventory test module uses `TestCase` and no independent-connection simultaneous API test was found. Treat concurrency as implementation-supported but not acceptance-proven until a deterministic PostgreSQL concurrency test verifies that two competing outbound posts cannot overspend stock and that exactly one valid movement commits.
+2. **Staff permission matrix:** isolated role checks exist, but there is no complete role × action × division × department acceptance matrix across Inventory, Purchasing, Production, QC, Finance and Delivery. Add only missing combinations; preserve intentional 403 versus scoped-object 404 behavior.
+3. **Job-costing formula traceability:** live workflow coverage exists, but each Appendix A/C cost formula and category must be mapped to its implementation source, input provenance, snapshot rule, validation and test. Confirm packing, delivery/installation, consumables and overhead treatment without inventing rates or allocation percentages.
+4. **QC acceptance matrix:** backend rules exist; complete authenticated UI/API coverage for each checklist category, evidence behavior, role denial and division isolation is not yet demonstrated.
+5. **Export data correctness:** format/download and scope tests exist; independently reconcile exported row values/totals to source records and exercise empty datasets and malformed date/filter inputs.
+6. **Accrual P&L:** controlled expense classification, stock/invoice accrual recognition, auditable overhead pool/allocation, salary/job-labour non-duplication and tax/revenue basis remain unimplemented. Keep Net Profit null/Pending.
+7. **Founder configuration:** confirm supplied salary-derived labour rates are configured only for divisions to which the named staff belong. Unsupported work-based rates remain unset.
+8. **Final source-PDF matrix:** complete requirement-by-requirement mapping from PDF sections/appendices to implementation, UI, permission/integrity tests and exact-head CI. The current audit is not a signed acceptance matrix.
+
+### Priority and release decision
+
+- **P0:** Accrual P&L business rules and implementation; final source-PDF traceability; exact-head CI after all fixes.
+- **P1:** PostgreSQL concurrent inventory API test; staff permission matrix; costing formula mapping; QC and export correctness acceptance.
+- **P2:** Non-blocking report/export empty-input and usability edge cases, provided no source requirement makes them mandatory.
+
+No unsupported rates, tax assumptions, stock valuation methods, expense mappings or overhead percentages may be introduced. Existing green CI proves only tested paths; it does not constitute Phase 2 completion. PR #2 remains Draft/Open/Unmerged and must not be merged without explicit approval.
