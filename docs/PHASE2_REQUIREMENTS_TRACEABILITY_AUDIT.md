@@ -6,6 +6,17 @@
 **Related live browser test branch:** `phase-2/live-authenticated-e2e`  
 **Status:** Updated with 2026-12-24 exact-head CI evidence — NOT a Phase 2 completion sign-off.
 
+
+
+## Exact-head CI update — 2026-12-25
+
+- Commit `84ffcf28407ec8c0c73210cf8ba679200ecf4e3d` passed Backend CI run `51723012804` (#1198).
+- Django checks, migration consistency, SQLite migrations/tests, PostgreSQL migrations/tests, React production build, mock-backed browser tests, and the non-mocked authenticated live Django API Playwright job all passed.
+- The live job ran 16 tests; all 16 passed. Coverage included authenticated inventory and purchasing workflows, expense approval/cashbook behavior, production costing, QC/rework/delivery/installation, stocktake approval, department revenue allocation, costing templates/pricing modes, exports, finance reconciliation, and permission/division-scope assertions.
+- The PostgreSQL-only simultaneous outbound API acceptance test ran as part of the PostgreSQL test job. Its worker-thread cleanup was corrected to close each thread's own Django connection explicitly. The overall PostgreSQL job passed, so the earlier test-database teardown failure is resolved on this exact commit.
+- **Concurrency gap reclassified as acceptance-tested:** the deterministic 10-unit / two competing 7-unit outbound API test passed within the successful PostgreSQL job. This closes only the specific simultaneous stock-posting acceptance case; it does not close the broader staff permission matrix.
+- PR #2 remains Draft/Open/Unmerged. Green CI is not a Phase 2 completion sign-off.
+
 ## Evidence reviewed
 
 - Phase 2 implementation baseline and its module-level code/UI review.
@@ -324,8 +335,7 @@ The following are already covered at backend/service/model level and should not 
 
 ### Confirmed remaining acceptance gaps
 
-1. **Inventory concurrent posting:** `post_stock_movement` locks the material row with `select_for_update()` inside an atomic transaction. However, the current Inventory test module uses `TestCase` and no independent-connection simultaneous API test was found. Treat concurrency as implementation-supported but not acceptance-proven until a deterministic PostgreSQL concurrency test verifies that two competing outbound posts cannot overspend stock and that exactly one valid movement commits.
-2. **Staff permission matrix:** isolated role checks exist, but there is no complete role × action × division × department acceptance matrix across Inventory, Purchasing, Production, QC, Finance and Delivery. Add only missing combinations; preserve intentional 403 versus scoped-object 404 behavior.
+1. **Staff permission matrix:** isolated role checks exist, but there is no complete role × action × division × department acceptance matrix across Inventory, Purchasing, Production, QC, Finance and Delivery. Add only missing combinations; preserve intentional 403 versus scoped-object 404 behavior.
 3. **Job-costing formula traceability:** live workflow coverage exists, but each Appendix A/C cost formula and category must be mapped to its implementation source, input provenance, snapshot rule, validation and test. Confirm packing, delivery/installation, consumables and overhead treatment without inventing rates or allocation percentages.
 4. **QC acceptance matrix:** backend rules exist; complete authenticated UI/API coverage for each checklist category, evidence behavior, role denial and division isolation is not yet demonstrated.
 5. **Export data correctness:** format/download and scope tests exist; independently reconcile exported row values/totals to source records and exercise empty datasets and malformed date/filter inputs.
@@ -336,7 +346,7 @@ The following are already covered at backend/service/model level and should not 
 ### Priority and release decision
 
 - **P0:** Accrual P&L business rules and implementation; final source-PDF traceability; exact-head CI after all fixes.
-- **P1:** PostgreSQL concurrent inventory API test; staff permission matrix; costing formula mapping; QC and export correctness acceptance.
+- **P1:** Staff permission matrix; costing formula mapping; QC and export correctness acceptance.
 - **P2:** Non-blocking report/export empty-input and usability edge cases, provided no source requirement makes them mandatory.
 
 No unsupported rates, tax assumptions, stock valuation methods, expense mappings or overhead percentages may be introduced. Existing green CI proves only tested paths; it does not constitute Phase 2 completion. PR #2 remains Draft/Open/Unmerged and must not be merged without explicit approval.
