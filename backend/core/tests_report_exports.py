@@ -119,6 +119,21 @@ class OperationalExportTests(TestCase):
             "variant", "rate_type", "rate", "effective_from", "source_reference",
         ])
 
+    def test_export_rejects_malformed_and_reversed_date_filters(self):
+        malformed = self.client.get(self.export_url, {"export_format": "csv", "date_from": "2026-13-40"})
+        self.assertEqual(malformed.status_code, 400, malformed.content[:1000])
+        self.assertIn(b"YYYY-MM-DD", malformed.content)
+
+        non_padded = self.client.get(self.export_url, {"export_format": "csv", "date_from": "2026-1-1"})
+        self.assertEqual(non_padded.status_code, 400, non_padded.content[:1000])
+
+        reversed_range = self.client.get(
+            self.export_url,
+            {"export_format": "csv", "date_from": "2026-02-01", "date_to": "2026-01-01"},
+        )
+        self.assertEqual(reversed_range.status_code, 400, reversed_range.content[:1000])
+        self.assertIn(b"date_to", reversed_range.content)
+
     def test_export_rejects_unsupported_format(self):
         response = self.client.get(self.export_url, {"export_format": "doc"})
         self.assertEqual(response.status_code, 400)
