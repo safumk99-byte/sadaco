@@ -313,13 +313,29 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(Decimal(response.data["quantity"]), Decimal("5"))
 
+        missing_reason = self.client.post(
+            f"/api/inventory/stock-movements/{response.data['id']}/reverse/",
+            {"reason": "   "},
+            format="json",
+        )
+        self.assertEqual(missing_reason.status_code, 400, missing_reason.data)
+        self.assertEqual(self.material.stock_movements.count(), 1)
+
         reversal = self.client.post(
             f"/api/inventory/stock-movements/{response.data['id']}/reverse/",
             {"reason": "Opening count entered incorrectly"},
             format="json",
         )
-        self.assertEqual(reversal.status_code, 201)
+        self.assertEqual(reversal.status_code, 201, reversal.data)
         self.assertEqual(reversal.data["movement_type"], "reversal")
+
+        duplicate_reversal = self.client.post(
+            f"/api/inventory/stock-movements/{response.data['id']}/reverse/",
+            {"reason": "Attempt duplicate correction"},
+            format="json",
+        )
+        self.assertEqual(duplicate_reversal.status_code, 400, duplicate_reversal.data)
+        self.assertEqual(self.material.stock_movements.count(), 2)
 
     def test_material_and_offcut_api_records_have_no_delete_endpoint(self):
         self.assertEqual(self.client.delete(f"/api/inventory/materials/{self.material.pk}/").status_code, 204)
