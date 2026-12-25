@@ -15,6 +15,7 @@ from .models import (
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
     SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure,
 )
+from .permissions import has_permission
 from .services import record_design_approval
 from .job_costing_services import calculate_job_cost
 from .machine_models import MachineRate, MachineOperation
