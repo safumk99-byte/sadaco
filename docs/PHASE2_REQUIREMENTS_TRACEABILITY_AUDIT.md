@@ -396,3 +396,10 @@ This exact-head run includes the CSV/XLSX material-rate source-value assertions,
 | Net profit / P&L | `FinanceReportsView` intentionally returns `net_profit: null` and `profit_recognition_status: partially_configured`. | **Open blocker:** no controlled expense classification, stock/invoice accrual recognition, approved overhead pool/allocation, or fully verified tax/revenue basis. Do not enable Net Profit until these policies are configured and tested. |
 
 The table is implementation traceability, not a completion declaration. It records source paths and distinguishes implemented formulas from policy-dependent calculations. Final PDF acceptance must still verify every Part A Phase 2 screen/workflow and every applicable Part B section against UI/API permissions and exact-head tests.
+
+## Permission and supplied-rate acceptance extensions — 2026-12-25
+
+- Commit `a76caab95196a4e46afe9028036ca18c2920606d` adds a reusable backend permission-scope matrix over six Phase 2 permission domains: inventory stock posting, purchasing requests, machine operations, QC inspections, delivery management and finance reporting.
+- The matrix verifies department grants are confined to the exact department and division, division grants cover both departments in that division but not a different division, and expired/inactive assignments fail closed.
+- This is a permission-resolution matrix. It does not yet replace endpoint-level checks for every role/action or prove department filtering on every read queryset. Exact-head CI is pending.
+- Commit `3ae239ef26a927ce520fc344db9b8ed7ab37ec97` extends the supplied labour-rate seed test to assert that Shibili and Sakeer NTR remain without salary-derived rates even when they are assigned to the tested division; their work-based rates are not supplied by the source PDF. Exact-head CI is pending.
