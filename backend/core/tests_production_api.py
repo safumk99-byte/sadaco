@@ -1829,6 +1829,21 @@ class PermissionScopeMatrixTests(TestCase):
                     division_id=self.division_b.pk, department_id=self.department_b1.pk,
                 ))
 
+    def test_global_founder_grant_covers_all_phase2_domains_across_divisions(self):
+        staff, role = self._staff_with_grant("scope-global-founder", "founder")
+        for code in self.permission_codes:
+            permission_code = f"founder-{code.replace('.', '-')}"
+            for division, department in (
+                (self.division_a, self.department_a1),
+                (self.division_a, self.department_a2),
+                (self.division_b, self.department_b1),
+            ):
+                with self.subTest(permission=code, division=division.code, department=department.name):
+                    self.assertTrue(has_permission(
+                        staff, permission_code,
+                        division_id=division.pk, department_id=department.pk,
+                    ))
+
     def test_expired_and_inactive_staff_assignments_fail_closed(self):
         from datetime import timedelta
         from django.utils import timezone
