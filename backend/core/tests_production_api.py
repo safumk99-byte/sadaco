@@ -1758,3 +1758,96 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(Decimal(closed.data["actual_cost"]), Decimal("150.0000"))
         self.assertTrue(JobCostClosure.objects.filter(job_card=self.job_card).exists())
         self.assertTrue(calculate_job_cost(self.job_card)["complete"])
+
+
+class PermissionScopeMatrixTests(TestCase):
+    """Exercise division and department grants across Phase 2 permission domains."""
+
+    def setUp(self):
+        self.division_a = Division.objects.create(code="scope-a", name="Scope Division A")
+        self.division_b = Division.objects.create(code="scope-b", name="Scope Division B")
+        self.department_a1 = Department.objects.create(division=self.division_a, name="Scope A1")
+        self.department_a2 = Department.objects.create(division=self.division_a, name="Scope A2")
+        self.department_b1 = Department.objects.create(division=self.division_b, name="Scope B1")
+        self.permission_codes = (
+            "inventory.stock.post",
+            "purchasing.request.create",
+            "production.machine.record",
+            "production.qc.inspect",
+            "production.delivery.manage",
+            "finance.cashbook.view",
+        )
+
+    def _staff_with_grant(self, username, role_code, *, division=None, department=None):
+        user = get_user_model().objects.create_user(username=username, password="test-password-123")
+        staff = StaffProfile.objects.create(user=user, display_name=username)
+        role = Role.objects.create(code=role_code, name=role_code)
+        for code in self.permission_codes:
+            permission = Permission.objects.create(code=f"{role_code}-{code.replace('.', '-')}", description=code)
+            RolePermission.objects.create(role=role, permission=permission)
+        StaffRole.objects.create(staff=staff, role=role, division=division, department=department)
+        return staff, role
+
+    def test_department_grants_are_confined_to_the_exact_department_across_phase2_domains(self):
+        staff, role = self._staff_with_grant(
+            "scope-department-user", "scope-department-role",
+            division=self.division_a, department=self.department_a1,
+        )
+        for code in self.permission_codes:
+            with self.subTest(permission=code):
+                self.assertTrue(has_permission(
+                    staff, f"scope-department-role-{code.replace('.', '-')}",
+                    division_id=self.division_a.pk, department_id=self.department_a1.pk,
+                ))
+                self.assertFalse(has_permission(
+                    staff, f"scope-department-role-{code.replace('.', '-')}",
+                    division_id=self.division_a.pk, department_id=self.department_a2.pk,
+                ))
+                self.assertFalse(has_permission(
+                    staff, f"scope-department-role-{code.replace('.', '-')}",
+                    division_id=self.division_b.pk, department_id=self.department_b1.pk,
+                ))
+
+    def test_division_grants_cover_its_departments_but_not_another_division(self):
+        staff, role = self._staff_with_grant(
+            "scope-division-user", "scope-division-role", division=self.division_a,
+        )
+        for code in self.permission_codes:
+            permission_code = f"scope-division-role-{code.replace('.', '-')}"
+            with self.subTest(permission=code):
+                self.assertTrue(has_permission(
+                    staff, permission_code,
+                    division_id=self.division_a.pk, department_id=self.department_a1.pk,
+                ))
+                self.assertTrue(has_permission(
+                    staff, permission_code,
+                    division_id=self.division_a.pk, department_id=self.department_a2.pk,
+                ))
+                self.assertFalse(has_permission(
+                    staff, permission_code,
+                    division_id=self.division_b.pk, department_id=self.department_b1.pk,
+                ))
+
+    def test_expired_and_inactive_staff_assignments_fail_closed(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        staff, role = self._staff_with_grant(
+            "scope-expired-user", "scope-expired-role", division=self.division_a,
+        )
+        assignment = StaffRole.objects.get(staff=staff, role=role)
+        assignment.valid_until = timezone.now() + timedelta(days=1)
+        assignment.save()
+        assignment.valid_until = timezone.now() - timedelta(seconds=1)
+        assignment.save()
+        permission_code = "scope-expired-role-inventory-stock-post"
+        self.assertFalse(has_permission(
+            staff, permission_code, division_id=self.division_a.pk,
+            department_id=self.department_a1.pk,
+        ))
+        staff.employment_status = StaffProfile.EmploymentStatus.INACTIVE
+        staff.save()
+        self.assertFalse(has_permission(
+            staff, permission_code, division_id=self.division_a.pk,
+            department_id=self.department_a1.pk,
+        ))
