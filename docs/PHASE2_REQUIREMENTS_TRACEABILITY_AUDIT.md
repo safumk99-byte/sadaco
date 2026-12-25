@@ -8,6 +8,13 @@
 
 
 
+## Export data acceptance update — 2026-12-25
+
+- Commit `7c94d5944d185c591d545b3431320fb16b9d23c4` adds assertions that exported CSV and XLSX material-rate rows exactly match source material, division, rate type, rate, effective date and source reference.
+- The same test verifies that a date-filtered empty result still returns the complete CSV header row.
+- This supplements existing checks for all five export datasets, all three formats, authenticated downloads and division/permission denial.
+- This new data-value/empty-result acceptance test is **pending exact-head CI**; do not mark export data correctness closed until that run passes.
+
 ## Exact-head CI update — 2026-12-25
 
 - Commit `84ffcf28407ec8c0c73210cf8ba679200ecf4e3d` passed Backend CI run `51723012804` (#1198).
