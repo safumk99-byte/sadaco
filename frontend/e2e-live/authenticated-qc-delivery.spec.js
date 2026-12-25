@@ -182,6 +182,22 @@ test("authenticated QC rework, clearance, packing and delivery-installation life
     expect(hiddenQC.status()).toBe(200);
     const hiddenQCPayload = await hiddenQC.json();
     expect(Array.isArray(hiddenQCPayload) ? hiddenQCPayload : hiddenQCPayload.results).toHaveLength(0);
+
+    const deniedInspection = await deniedContext.post("/api/production/qc-inspections/", {
+      headers: await csrf(deniedContext),
+      data: {
+        job_card: job.id,
+        checklist_results: checklist,
+        defects: [],
+        evidence_file: evidence.id,
+        remarks: "A division member without QC permission must not create an inspection.",
+      },
+    });
+    expect(deniedInspection.status()).toBe(400, await deniedInspection.text());
+    const stillHiddenQC = await deniedContext.get(`/api/production/qc-inspections/?job_card=${job.id}`);
+    expect(stillHiddenQC.status()).toBe(200);
+    const stillHiddenPayload = await stillHiddenQC.json();
+    expect(Array.isArray(stillHiddenPayload) ? stillHiddenPayload : stillHiddenPayload.results).toHaveLength(0);
   } finally {
     await deniedContext.dispose();
   }
