@@ -653,7 +653,8 @@ class InventoryConcurrentPostingAPITests(TransactionTestCase):
                 )
                 return response.status_code, getattr(response, "data", None)
             finally:
-                close_old_connections()
+                # Worker threads retain their own Django connection unless it is explicitly closed.
+                connection.close()
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = [executor.submit(post_outbound) for _ in range(2)]
