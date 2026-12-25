@@ -1,4 +1,5 @@
 import csv
+from datetime import date
 from io import BytesIO, StringIO
 
 from django.http import HttpResponse
@@ -134,6 +135,22 @@ class OperationalExportView(APIView):
     def _rows(self, dataset, request, allowed_ids, division):
         date_from = request.query_params.get("date_from")
         date_to = request.query_params.get("date_to")
+
+        def parse_filter_date(name, value):
+            if not value:
+                return None
+            try:
+                parsed = date.fromisoformat(value)
+            except (TypeError, ValueError):
+                raise ValidationError({name: "Use a valid date in YYYY-MM-DD format."})
+            if parsed.isoformat() != value:
+                raise ValidationError({name: "Use a valid date in YYYY-MM-DD format."})
+            return parsed
+
+        parsed_from = parse_filter_date("date_from", date_from)
+        parsed_to = parse_filter_date("date_to", date_to)
+        if parsed_from and parsed_to and parsed_from > parsed_to:
+            raise ValidationError({"date_to": "Must be on or after date_from."})
         def scope(qs, field="division_id"):
             if allowed_ids is not None:
                 qs = qs.filter(**{f"{field}__in": allowed_ids})
