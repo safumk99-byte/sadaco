@@ -2,8 +2,12 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError, connection, transaction
-from django.test import TestCase
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from django.db import DatabaseError, close_old_connections, connection, transaction
+from django.test import TestCase, TransactionTestCase
+from django.test.utils import skipUnless
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -587,3 +591,85 @@ class InventoryFoundationTests(TestCase):
         self.assertIn(response.status_code, (403, 404), response.data)
         self.assertEqual(self.material.stock_movements.count(), 0)
         self.assertEqual(foreign_material.stock_movements.count(), 0)
+
+
+
+@skipUnless(connection.vendor == "postgresql", "Row-lock concurrency acceptance requires PostgreSQL.")
+class InventoryConcurrentPostingAPITests(TransactionTestCase):
+    reset_sequences = True
+
+    def setUp(self):
+        self.division = Division.objects.create(code="inventory-concurrency", name="Inventory Concurrency")
+        user = get_user_model().objects.create_user(
+            username="inventory-concurrency-user", password="test-password-123"
+        )
+        self.staff = StaffProfile.objects.create(user=user, display_name="Inventory Concurrency Staff")
+        StaffDivision.objects.create(staff=self.staff, division=self.division)
+        role = Role.objects.create(code="inventory-concurrency-role", name="Inventory Concurrency Role")
+        StaffRole.objects.create(staff=self.staff, role=role, division=self.division)
+        for code in ("inventory.stock.view", "inventory.stock.post"):
+            permission, _ = Permission.objects.get_or_create(code=code, defaults={"description": code})
+            RolePermission.objects.get_or_create(role=role, permission=permission)
+        self.material = InventoryMaterial.objects.create(
+            division=self.division,
+            material_code="CONCURRENT-ACR",
+            name="Concurrency Acrylic",
+            category="Acrylic",
+            unit="sheet",
+        )
+        client = APIClient()
+        client.force_authenticate(user)
+        opening = client.post(
+            "/api/inventory/stock-movements/",
+            {
+                "material": str(self.material.pk),
+                "movement_type": "opening",
+                "quantity": "10",
+                "reason": "Verified opening balance for concurrency acceptance",
+            },
+            format="json",
+        )
+        self.assertEqual(opening.status_code, 201, opening.data)
+
+    def test_two_simultaneous_outbound_api_posts_cannot_overspend_stock(self):
+        barrier = Barrier(2)
+
+        def post_outbound():
+            close_old_connections()
+            try:
+                user = get_user_model().objects.get(username="inventory-concurrency-user")
+                client = APIClient()
+                client.force_authenticate(user)
+                barrier.wait(timeout=10)
+                response = client.post(
+                    "/api/inventory/stock-movements/",
+                    {
+                        "material": str(self.material.pk),
+                        "movement_type": "adjustment_out",
+                        "quantity": "7",
+                        "reason": "Concurrent outbound stock acceptance",
+                    },
+                    format="json",
+                )
+                return response.status_code, getattr(response, "data", None)
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(post_outbound) for _ in range(2)]
+            results = [future.result(timeout=30) for future in futures]
+
+        statuses = sorted(status for status, _ in results)
+        self.assertEqual(statuses, [201, 400], results)
+        movements = StockMovement.objects.filter(material=self.material)
+        self.assertEqual(movements.count(), 2)
+        outbound = movements.filter(direction=StockMovement.Direction.OUT)
+        self.assertEqual(outbound.count(), 1)
+        self.assertEqual(outbound.get().quantity, Decimal("7"))
+        self.assertEqual(
+            sum(
+                (row.signed_quantity for row in movements),
+                Decimal("0"),
+            ),
+            Decimal("3"),
+        )
