@@ -1,4 +1,7 @@
 from decimal import Decimal
+import csv
+from io import StringIO, BytesIO
+from openpyxl import load_workbook
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -83,6 +86,38 @@ class OperationalExportTests(TestCase):
         self.assertEqual(pdf_response.status_code, 200, pdf_response.content[:1000])
         self.assertEqual(pdf_response["Content-Type"], "application/pdf")
         self.assertTrue(pdf_response.content.startswith(b"%PDF"))
+
+    def test_material_rate_export_values_match_source_and_empty_filter_keeps_headers(self):
+        csv_response = self.client.get(self.export_url, {"export_format": "csv"})
+        self.assertEqual(csv_response.status_code, 200, csv_response.content[:1000])
+        rows = list(csv.DictReader(StringIO(csv_response.content.decode("utf-8"))))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["division"], "Export Division A")
+        self.assertEqual(rows[0]["material_code"], "EXP-ACR-3")
+        self.assertEqual(rows[0]["material"], "Export Acrylic")
+        self.assertEqual(rows[0]["rate_type"], MaterialRate.RateType.PURCHASE)
+        self.assertEqual(rows[0]["rate"], "123.4500")
+        self.assertEqual(rows[0]["effective_from"], "2026-01-01")
+        self.assertEqual(rows[0]["source_reference"], "EXP-TEST")
+
+        xlsx_response = self.client.get(self.export_url, {"export_format": "xlsx"})
+        self.assertEqual(xlsx_response.status_code, 200, xlsx_response.content[:1000])
+        workbook = load_workbook(BytesIO(xlsx_response.content), read_only=True, data_only=True)
+        sheet = workbook["material-rates"]
+        self.assertEqual(list(sheet.iter_rows(min_row=1, max_row=2, values_only=True))[1][1], "EXP-ACR-3")
+        self.assertEqual(list(sheet.iter_rows(min_row=1, max_row=2, values_only=True))[1][7], "123.4500")
+        workbook.close()
+
+        empty_response = self.client.get(
+            self.export_url, {"export_format": "csv", "date_from": "2027-01-01"}
+        )
+        self.assertEqual(empty_response.status_code, 200, empty_response.content[:1000])
+        empty_rows = list(csv.reader(StringIO(empty_response.content.decode("utf-8"))))
+        self.assertEqual(len(empty_rows), 1)
+        self.assertEqual(empty_rows[0], [
+            "division", "material_code", "material", "brand", "thickness",
+            "variant", "rate_type", "rate", "effective_from", "source_reference",
+        ])
 
     def test_export_rejects_unsupported_format(self):
         response = self.client.get(self.export_url, {"export_format": "doc"})
