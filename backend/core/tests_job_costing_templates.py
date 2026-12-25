@@ -138,6 +138,14 @@ class SuppliedLabourRateSeedTests(TestCase):
             employee = StaffProfile.objects.create(user=employee_user, display_name=display_name)
             StaffDivision.objects.create(staff=employee, division=self.division)
 
+        for username, display_name in (
+            ("labour-shibili", "Shibili"),
+            ("labour-sakeer", "Sakeer NTR"),
+        ):
+            employee_user = get_user_model().objects.create_user(username=username, password="test-password-123")
+            employee = StaffProfile.objects.create(user=employee_user, display_name=display_name)
+            StaffDivision.objects.create(staff=employee, division=self.division)
+
     def test_supplied_salary_rates_are_seeded_once_with_source_audit(self):
         response = self.client.post("/api/finance/job-labour-rates/", {
             "action": "seed_supplied",
@@ -147,6 +155,12 @@ class SuppliedLabourRateSeedTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["productive_hours_month"], "214.5")
         self.assertEqual(len(response.data["created"]), 4)
+        self.assertEqual(
+            JobLabourRate.objects.filter(
+                division=self.division, staff__display_name__in=["Shibili", "Sakeer NTR"]
+            ).count(),
+            0,
+        )
         rates = {
             row.staff.display_name: row.hourly_rate
             for row in JobLabourRate.objects.filter(division=self.division).select_related("staff")
