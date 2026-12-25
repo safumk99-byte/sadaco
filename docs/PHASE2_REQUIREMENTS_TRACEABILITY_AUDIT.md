@@ -357,3 +357,10 @@ The following are already covered at backend/service/model level and should not 
 - **P2:** Non-blocking report/export empty-input and usability edge cases, provided no source requirement makes them mandatory.
 
 No unsupported rates, tax assumptions, stock valuation methods, expense mappings or overhead percentages may be introduced. Existing green CI proves only tested paths; it does not constitute Phase 2 completion. PR #2 remains Draft/Open/Unmerged and must not be merged without explicit approval.
+
+## Export filter validation update — 2026-12-25
+
+- Commit `d86ac79dc7ac38a570cb59a80115ab0e414d4a9e` validates optional `date_from` and `date_to` filters as strict ISO `YYYY-MM-DD` values before ORM filtering and rejects reversed ranges with HTTP 400. This prevents malformed date input from surfacing as an unhandled database/date parsing error.
+- Commit `e8c78fc121cc63f6042671e6f60dd404467b92b4` adds tests for invalid calendar dates, non-zero-padded dates and reversed date ranges.
+- These changes are **pending exact-head CI**. The earlier material-rate CSV/XLSX source-value and empty-header acceptance test is also pending the relevant exact-head CI. Do not mark export correctness closed until all applicable tests pass.
+- Source-PDF cross-check: sections 11–14, 21–24 and 27–42 establish purchase-to-stock traceability, operational stock movement, QC checklist/evidence and delivery prerequisites, role/department security, export requirements, historical-rate costing and Appendix A–D formula/configuration constraints. The open matrix below must map each of these requirements to exact implementation and acceptance evidence; existing green CI is not a substitute for that matrix.
