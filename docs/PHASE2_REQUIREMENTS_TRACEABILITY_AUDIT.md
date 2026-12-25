@@ -272,3 +272,19 @@ PR #2 remains Draft/Open/Unmerged. Workflow #1183 is successful exact-head CI ev
 - Non-mocked authenticated PostgreSQL API Playwright tests — PASS.
 
 This run validates the documentation-only update that records Workflow #1183's stocktake adjustment reversal acceptance. It confirms the audit document change does not break the tested application/CI baseline. It is not new functional coverage and does not constitute Phase 2 sign-off.
+
+
+## Exact-head CI evidence — 2026-12-25 (Workflow #1193)
+
+**PR #2 tested head:** `6c19d030b782d452ecc32e4dd571cabf37dbf46f`  
+**GitHub Actions workflow #1193:** [run 51692715247](https://github.com/safumk99-byte/sadaco/actions/runs/51692715247) — **all four jobs passed**:
+- Django checks, migrations and SQLite tests — PASS.
+- React production build and frontend browser tests — PASS.
+- PostgreSQL checks, migrations and tests — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright tests — PASS.
+
+The tested change adds API acceptance coverage that one employee cannot start a second active work timer while their first timer remains open. The initial test placement caused a SQLite test error because it was placed under the model-test class; commit `6c19d030` moves it into `ProductionAPITests`. Workflow #1193 validates the corrected test on the exact PR head.
+
+The preceding exact-head Workflow #1191 (commit `6f984ca951fa37c4439d8176b902b16e75ddc87e`) also passed all four jobs and verifies machine schedule API rejection for overlapping active schedules and machines in maintenance.
+
+PR #2 remains Draft/Open/Unmerged. These runs close only the named test paths; they do not establish full Phase 2 completion. Remaining sign-off work includes final PDF requirement-by-requirement traceability, Founder confirmation of configured labour rates, and controlled accrual P&L policy/configuration (expense classification, inventory/purchase recognition, overhead allocation, labour non-duplication and tax/revenue basis). Net Profit remains null/Pending until those rules are approved, implemented and tested.
