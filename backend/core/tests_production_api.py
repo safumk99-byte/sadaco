@@ -1,4 +1,6 @@
 from decimal import Decimal
+import csv
+from io import StringIO
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -1170,6 +1172,33 @@ class ProductionDataModelTests(TestCase):
         self.assertEqual(closed.status_code, 200, closed.data)
         self.assertEqual(closed.data["cost_status"], "complete")
         self.assertEqual(closed.data["actual_cost"], "250.0000")
+
+        export = self.client.get(
+            "/api/reports/exports/job-costing/", {"export_format": "csv"}
+        )
+        self.assertEqual(export.status_code, 200, export.content[:1000])
+        rows = list(csv.DictReader(StringIO(export.content.decode("utf-8"))))
+        exported_job = next(row for row in rows if row["job_number"] == self.job_card.job_number)
+        self.assertEqual(exported_job["adjustments"], "250.0000")
+        self.assertEqual(exported_job["actual_cost"], "250.0000")
+        self.assertEqual(exported_job["complete"], "yes")
+
+        xlsx_export = self.client.get(
+            "/api/reports/exports/job-costing/", {"export_format": "xlsx"}
+        )
+        self.assertEqual(xlsx_export.status_code, 200, xlsx_export.content[:1000])
+        from io import BytesIO
+        from openpyxl import load_workbook
+        workbook = load_workbook(BytesIO(xlsx_export.content), read_only=True, data_only=True)
+        sheet = workbook["job-costing"]
+        exported_rows = list(sheet.iter_rows(values_only=True))
+        headers = exported_rows[0]
+        data = next(dict(zip(headers, values)) for values in exported_rows[1:] if values[1] == self.job_card.job_number)
+        self.assertEqual(data["adjustments"], "250.0000")
+        self.assertEqual(data["actual_cost"], "250.0000")
+        self.assertEqual(data["complete"], "yes")
+        workbook.close()
+
         self.assertTrue(AuditEvent.objects.filter(
             entity_type="JobCostAdjustment", entity_id=result.data["additional"]["entries"][0]["id"],
             action="recorded",
