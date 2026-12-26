@@ -474,7 +474,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
         profile = active_staff_profile(request.user)
         line = get_object_or_404(JobCardMaterialLine, pk=material_id, job_card=job)
         can_manage = has_permission(
-            profile, "production.stage.manage", division_id=job.division_id
+            profile, "production.stage.manage", division_id=job.division_id,
+            department_id=job.department_id,
         )
         assigned = ProductionStage.objects.filter(
             job_card=job, assigned_to=profile
@@ -691,7 +692,8 @@ class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
         job = serializer.validated_data["job_card"]
         stage = serializer.validated_data.get("production_stage")
         can_manage = has_permission(
-            profile, "production.stage.manage", division_id=job.division_id
+            profile, "production.stage.manage", division_id=job.division_id,
+            department_id=job.department_id,
         )
         if stage and stage.job_card_id != job.pk:
             raise APIValidationError({"production_stage": "Stage must belong to the selected job card."})
@@ -938,7 +940,8 @@ class PrivateFileUploadView(APIView):
             task = get_object_or_404(StaffTask.objects.select_related("division"), pk=context_id)
             division_id = task.division_id
             if task.assigned_to_id != profile.pk and not has_permission(
-                profile, "task.manage", division_id=division_id
+                profile, "task.manage", division_id=division_id,
+                department_id=task.job_card.department_id if task.job_card_id else None,
             ):
                 raise PermissionDenied("Only the assigned employee or an authorized task manager may upload task evidence.")
         elif context_type == "production_stage":
@@ -947,7 +950,8 @@ class PrivateFileUploadView(APIView):
             )
             division_id = stage.job_card.division_id
             if stage.assigned_to_id != profile.pk and not has_permission(
-                profile, "production.stage.manage", division_id=division_id
+                profile, "production.stage.manage", division_id=division_id,
+                department_id=stage.job_card.department_id,
             ):
                 raise PermissionDenied("Only the assigned employee or an authorized production manager may upload stage evidence.")
         elif context_type == "design_revision":
@@ -1034,7 +1038,8 @@ class PrivateFileDownloadView(APIView):
             task_updates = TaskUpdate.objects.filter(evidence_file=stored).select_related("staff_task")
             for update in task_updates:
                 if update.staff_task.assigned_to_id == profile.pk or has_permission(
-                    profile, "task.manage", division_id=update.staff_task.division_id
+                    profile, "task.manage", division_id=update.staff_task.division_id,
+                    department_id=update.staff_task.job_card.department_id if update.staff_task.job_card_id else None,
                 ):
                     allowed = True
                     break
@@ -1045,7 +1050,8 @@ class PrivateFileDownloadView(APIView):
             for update in production_updates:
                 division_id = update.production_stage.job_card.division_id
                 if update.staff_id == profile.pk or has_permission(
-                    profile, "production.stage.manage", division_id=division_id
+                    profile, "production.stage.manage", division_id=division_id,
+                    department_id=update.production_stage.job_card.department_id,
                 ):
                     allowed = True
                     break
