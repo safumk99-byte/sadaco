@@ -196,12 +196,20 @@ class OperationalExportTests(TestCase):
         supplier = Supplier.objects.create(division=self.division, supplier_code="EXP-SUP-1", name="Export Source Supplier")
         request = PurchaseRequest.objects.create(
             division=self.division, supplier=supplier, request_number="EXP-REQ-1",
-            requested_by=self.staff, status=PurchaseRequest.Status.APPROVED, approved_by=self.staff,
+            requested_by=self.staff, status=PurchaseRequest.Status.DRAFT,
         )
         request_line = PurchaseRequestLine.objects.create(
             purchase_request=request, material=self.material, quantity=Decimal("3.000"),
             estimated_unit_rate=Decimal("120.0000"),
         )
+        from django.utils import timezone
+        request.status = PurchaseRequest.Status.PENDING_APPROVAL
+        request.submitted_at = timezone.now()
+        request.save()
+        request.status = PurchaseRequest.Status.APPROVED
+        request.approved_by = self.staff
+        request.approved_at = timezone.now()
+        request.save()
         purchase_order = PurchaseOrder.objects.create(
             division=self.division, purchase_request=request, supplier=supplier,
             purchase_order_number="EXP-PO-1", order_date="2026-12-20", expected_date="2026-12-28",
