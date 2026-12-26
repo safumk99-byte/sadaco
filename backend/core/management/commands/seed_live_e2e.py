@@ -125,6 +125,17 @@ class Command(BaseCommand):
                 "created_by": founder,
             },
         )
+        costing_order, _ = SalesOrder.objects.get_or_create(
+            order_number="LIVE-E2E-COSTING-GP",
+            defaults={
+                "customer": customer,
+                "division": division_a,
+                "order_date": timezone.localdate(),
+                "grand_total": "1000.00",
+                "balance_due": "1000.00",
+                "created_by": founder,
+            },
+        )
 
         # Keep the live delivery fixture unpaid and without a credit exception.
         # The authenticated delivery E2E test must prove the Founder approval gate.
