@@ -756,12 +756,13 @@ class StaffTaskViewSet(viewsets.ModelViewSet):
         ).prefetch_related("updates", "updates__reported_by")
         if is_founder(profile):
             return queryset
-        from .permissions import permission_scope_division_ids
-        scoped = permission_scope_division_ids(profile, "task.manage")
-        if scoped is None:
+        scope = permission_scope_dimensions(profile, "task.manage")
+        if scope is None:
             return queryset
         return queryset.filter(
-            Q(assigned_to=profile) | Q(division_id__in=scoped)
+            Q(assigned_to=profile)
+            | Q(division_id__in=scope["division_ids"])
+            | Q(job_card__department_id__in=scope["department_ids"])
         ).distinct()
 
     def create(self, request, *args, **kwargs):
