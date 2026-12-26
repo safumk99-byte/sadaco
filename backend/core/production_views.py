@@ -126,7 +126,10 @@ class JobCardViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         profile = active_staff_profile(request.user)
         division = serializer.validated_data["division"]
-        _require_production_permission(profile, "production.jobcard.create", division.pk)
+        _require_production_permission(
+            profile, "production.jobcard.create", division.pk,
+            serializer.validated_data["department"].pk,
+        )
         try:
             with transaction.atomic():
                 job_card = serializer.save()
@@ -431,7 +434,8 @@ class JobCardViewSet(viewsets.ModelViewSet):
         job = self.get_object()
         profile = active_staff_profile(request.user)
         can_manage = has_permission(
-            profile, "production.stage.manage", division_id=job.division_id
+            profile, "production.stage.manage", division_id=job.division_id,
+            department_id=job.department_id,
         )
         assigned = ProductionStage.objects.filter(
             job_card=job, assigned_to=profile
@@ -591,7 +595,8 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
             raise PermissionDenied("An active staff profile is required.")
         is_assignee = stage.assigned_to_id == profile.pk
         can_manage = has_permission(
-            profile, "production.stage.manage", division_id=stage.job_card.division_id
+            profile, "production.stage.manage", division_id=stage.job_card.division_id,
+            department_id=stage.job_card.department_id,
         )
         if not is_assignee and not can_manage:
             raise PermissionDenied("Only the assigned employee or an authorized production manager can update this stage.")
@@ -727,7 +732,8 @@ class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
         ).get(pk=entry.pk)
         profile = active_staff_profile(request.user)
         can_manage = has_permission(
-            profile, "production.stage.manage", division_id=entry.job_card.division_id
+            profile, "production.stage.manage", division_id=entry.job_card.division_id,
+            department_id=entry.job_card.department_id,
         )
         if entry.staff_id != profile.pk and not can_manage:
             raise PermissionDenied("Only the employee who started this timer or an authorized manager may stop it.")
@@ -775,7 +781,11 @@ class StaffTaskViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         division = serializer.validated_data["division"]
-        if not has_permission(profile, "task.manage", division_id=division.pk):
+        task_job = serializer.validated_data.get("job_card")
+        if not has_permission(
+            profile, "task.manage", division_id=division.pk,
+            department_id=task_job.department_id if task_job else None,
+        ):
             raise PermissionDenied("Only a manager with task-management permission may assign tasks.")
         try:
             with transaction.atomic():
@@ -809,7 +819,10 @@ class StaffTaskViewSet(viewsets.ModelViewSet):
     def add_update(self, request, pk=None):
         task = self.get_object()
         profile = active_staff_profile(request.user)
-        can_manage = has_permission(profile, "task.manage", division_id=task.division_id)
+        can_manage = has_permission(
+            profile, "task.manage", division_id=task.division_id,
+            department_id=task.job_card.department_id if task.job_card_id else None,
+        )
         if task.assigned_to_id != profile.pk and not can_manage:
             raise PermissionDenied("Only the assigned employee or an authorized manager may report on this task.")
         serializer = TaskUpdateSubmissionSerializer(data=request.data)
