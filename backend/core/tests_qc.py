@@ -67,7 +67,7 @@ class QCInspectionTests(TestCase):
             division=self.job.division, department=self.job.department,
         )
 
-        response = self.client.get("/api/qc-inspections/")
+        response = self.client.get("/api/production/qc-inspections/")
         self.assertEqual(response.status_code, 200, response.data)
         inspection_ids = {
             str(item["id"]) for item in response.data.get("results", response.data)
