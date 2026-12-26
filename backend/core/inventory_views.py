@@ -311,7 +311,11 @@ class StockMovementViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         material = data["material"]
-        if not has_permission(profile, "inventory.stock.post", division_id=material.division_id):
+        job_card = data.get("job_card")
+        if not has_permission(
+            profile, "inventory.stock.post", division_id=material.division_id,
+            department_id=job_card.department_id if job_card else None,
+        ):
             raise PermissionDenied("Stock posting permission is required for this division.")
         try:
             movement = post_stock_movement(
