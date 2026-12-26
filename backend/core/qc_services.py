@@ -13,7 +13,10 @@ def record_qc_inspection(*, job_card_id, checklist_results, defects, actor,
     job = JobCard.objects.select_for_update().filter(pk=job_card_id).first()
     if job is None:
         raise ValidationError({"job_card": "Select a valid job card."})
-    if not (is_founder(actor) or has_permission(actor, "production.qc.inspect", division_id=job.division_id)):
+    if not (is_founder(actor) or has_permission(
+        actor, "production.qc.inspect", division_id=job.division_id,
+        department_id=job.department_id,
+    )):
         raise ValidationError({"permission": "You cannot inspect jobs in this division."})
     if not isinstance(checklist_results, dict) or set(checklist_results) != QC_CHECKLIST_CODES:
         raise ValidationError({"checklist_results": "Complete every QC checklist item."})
