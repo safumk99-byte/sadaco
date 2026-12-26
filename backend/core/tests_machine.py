@@ -43,6 +43,46 @@ class MachineOperationTests(TestCase):
         self.assertEqual(second["created_rates"], 0)
         self.assertEqual(second["existing_rates"], 5)
 
+    def test_department_scoped_machine_permission_rejects_sibling_department_job(self):
+        from .models import Department
+        sibling_department = Department.objects.create(
+            division=self.job.division, name="Machine Sibling Department"
+        )
+        sibling_response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "MACHINE-SIBLING-DEPT-JOB",
+                "sales_order": str(self.job.sales_order_id),
+                "approved_design_revision": str(self.job.approved_design_revision_id),
+                "division": str(self.job.division_id),
+                "department": str(sibling_department.pk),
+                "requirements": "Sibling department machine scope fixture",
+            },
+            format="json",
+        )
+        self.assertEqual(sibling_response.status_code, 201, sibling_response.data)
+        sibling_job = JobCard.objects.get(pk=sibling_response.data["id"])
+        StaffRole.objects.filter(staff=self.manager, role__code="founder").delete()
+        StaffRole.objects.filter(staff=self.manager, role__code="manager").delete()
+        scoped_role = Role.objects.create(
+            code="machine-department-manager", name="Machine Department Manager"
+        )
+        permission = Permission.objects.get(code="production.machine.record")
+        RolePermission.objects.create(role=scoped_role, permission=permission)
+        StaffRole.objects.create(
+            staff=self.manager, role=scoped_role,
+            division=self.job.division, department=self.job.department,
+        )
+        seed_supplied_machine_rates(division_id=self.division.pk, actor=self.manager)
+        with self.assertRaises(ValidationError):
+            record_machine_operation(
+                job_card_id=sibling_job.pk,
+                operation_type=MachineOperation.OperationType.LASER_CUTTING,
+                duration_minutes=Decimal("5"), actor=self.manager,
+                performed_by=self.manager,
+            )
+        self.assertFalse(MachineOperation.objects.filter(job_card=sibling_job).exists())
+
     def test_laser_cutting_engraving_and_cnc_costs_use_separate_supplied_rates(self):
         seed_supplied_machine_rates(division_id=self.division.pk, actor=self.manager)
         cutting = record_machine_operation(
