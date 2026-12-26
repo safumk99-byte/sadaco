@@ -175,7 +175,7 @@ class Command(BaseCommand):
             supplier_code="LIVE-E2E-SUP",
             defaults={"name": "Live E2E Supplier"},
         )
-        Supplier.objects.get_or_create(
+        supplier, _ = Supplier.objects.get_or_create(
             division=division_costing,
             supplier_code="LIVE-E2E-COST-SUP",
             defaults={"name": "Live E2E Costing Supplier"},
