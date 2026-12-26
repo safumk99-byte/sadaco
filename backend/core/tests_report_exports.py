@@ -236,7 +236,7 @@ class OperationalExportTests(TestCase):
         self.assertEqual(purchase_rows[0]["material_code"], "EXP-ACR-3")
         self.assertEqual(purchase_rows[0]["quantity"], "3.000")
         self.assertEqual(purchase_rows[0]["unit_rate"], "123.4500")
-        self.assertEqual(purchase_rows[0]["line_total"], "370.350000")
+        self.assertEqual(purchase_rows[0]["line_total"], "370.3500000")
 
         stock_url = reverse("operational-report-export", kwargs={"dataset": "stock"})
         stock_csv = self.client.get(stock_url, {"export_format": "csv"})
