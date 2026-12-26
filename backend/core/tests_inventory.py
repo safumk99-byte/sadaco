@@ -608,7 +608,7 @@ class InventoryFoundationTests(TestCase):
             "inventory.material.view", "inventory.material.manage",
             "inventory.rate.view", "inventory.rate.manage",
             "inventory.stock.view", "inventory.stock.post",
-            "inventory.stock.reverse",
+            "inventory.stock.reverse", "inventory.offcut.manage",
         ):
             permission = Permission.objects.get(code=code)
             RolePermission.objects.create(role=department_role, permission=permission)
@@ -643,6 +643,22 @@ class InventoryFoundationTests(TestCase):
         )
         self.assertEqual(movement.status_code, 403, movement.data)
         self.assertEqual(self.material.stock_movements.count(), 0)
+
+        offcut = self.client.post(
+            "/api/inventory/offcuts/",
+            {
+                "material": str(self.material.pk),
+                "offcut_code": "DEPT-UNLINKED-OFFCUT",
+                "width_mm": "300",
+                "height_mm": "200",
+                "usable_area_sq_mm": "50000",
+                "quantity": "1",
+                "storage_location": "Department test rack",
+            },
+            format="json",
+        )
+        self.assertEqual(offcut.status_code, 403, offcut.data)
+        self.assertFalse(OffcutRecord.objects.filter(offcut_code="DEPT-UNLINKED-OFFCUT").exists())
 
 
 @skipUnless(connection.vendor == "postgresql", "Row-lock concurrency acceptance requires PostgreSQL.")
