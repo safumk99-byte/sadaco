@@ -429,3 +429,11 @@ The P1 gap above is now being remediated on `phase-2/factory-finance`:
 - Workflow #1220 and #1223 failed on early versions of the new list tests because the assertions assumed paginated response objects; the API returns a plain DRF list. Pagination-safe assertions have been committed.
 
 **Validation state:** exact-head CI for the current branch head is pending. The department-isolation fix is not considered accepted until Django, PostgreSQL and authenticated live API E2E jobs pass on the same exact head. Further audit is still required for every permission-bearing endpoint and role combination.
+
+
+## Authenticated department gross-profit acceptance extension — 2026-12-26
+
+- Commit `4d440853c95d6eb2da0742049fcb066e04bd5c43` extends `frontend/e2e-live/authenticated-production-costing.spec.js` after the live material issue/consumption, wastage/offcut reconciliation, machine operations, labour snapshot and immutable job-cost closure.
+- The authenticated Founder workflow now creates a complete department revenue allocation for the same Sales Order, reads `/api/finance/reports/`, and asserts the department allocation is complete, job-cost coverage is complete, gross profit is non-null, and `gross_profit = allocated_revenue - job_cost_total` within decimal tolerance.
+- It explicitly retains `net_profit: null`; this test does not authorize or imply accrual P&L readiness.
+- This is acceptance coverage only. Exact-head CI and report/export source-value reconciliation remain pending; do not mark Phase 2 complete until all jobs and the remaining source-PDF acceptance matrix pass.
