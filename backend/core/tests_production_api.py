@@ -127,6 +127,58 @@ class ProductionAPITests(TestCase):
             format="json",
         )
 
+    def test_department_scoped_manager_cannot_list_sibling_department_jobs_or_stages(self):
+        sibling_department = Department.objects.create(
+            division=self.division, name="Production API Sibling"
+        )
+        own_response = self.create_job_card("PRODUCTION-API-JOB-OWN")
+        sibling_response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "PRODUCTION-API-JOB-SIBLING",
+                "sales_order": str(self.order.pk),
+                "approved_design_revision": str(self.revision.pk),
+                "division": str(self.division.pk),
+                "department": str(sibling_department.pk),
+                "requirements": "Sibling department job",
+            },
+            format="json",
+        )
+        self.assertEqual(own_response.status_code, 201, own_response.data)
+        self.assertEqual(sibling_response.status_code, 201, sibling_response.data)
+
+        StaffRole.objects.filter(staff=self.manager, role__code="manager").delete()
+        scoped_role = Role.objects.create(
+            code="production-api-department-manager",
+            name="Production API Department Manager",
+        )
+        for code in (
+            "production.jobcard.view", "production.stage.view",
+            "production.stage.assign", "production.stage.manage",
+        ):
+            permission = Permission.objects.get(code=code)
+            RolePermission.objects.create(role=scoped_role, permission=permission)
+        StaffRole.objects.create(
+            staff=self.manager, role=scoped_role,
+            division=self.division, department=self.department,
+        )
+
+        jobs = self.client.get("/api/job-cards/")
+        self.assertEqual(jobs.status_code, 200, jobs.data)
+        job_ids = {
+            str(item["id"]) for item in jobs.data.get("results", jobs.data)
+        }
+        self.assertIn(str(own_response.data["id"]), job_ids)
+        self.assertNotIn(str(sibling_response.data["id"]), job_ids)
+
+        stages = self.client.get("/api/production-stages/")
+        self.assertEqual(stages.status_code, 200, stages.data)
+        stage_job_ids = {
+            str(item["job_card"]) for item in stages.data.get("results", stages.data)
+        }
+        self.assertIn(str(own_response.data["id"]), stage_job_ids)
+        self.assertNotIn(str(sibling_response.data["id"]), stage_job_ids)
+
     def test_job_card_creation_requires_locked_approved_design_and_creates_standard_stages(self):
         response = self.create_job_card()
 
