@@ -499,6 +499,81 @@ test("authenticated design approval and machine costing workflow", async ({ requ
     departmentProfit.job_cost_total,
   );
 
+
+  // Extend the same purchase-funded job through QC clearance and delivery.
+  const polishing = job.stages.find((stage) => stage.stage_code === "polishing-painting");
+  const packing = job.stages.find((stage) => stage.stage_code === "packing-installation");
+  expect(polishing).toBeTruthy();
+  expect(packing).toBeTruthy();
+  const qcChecklist = Object.fromEntries(
+    ["design", "measurements", "cutting", "assembly", "sticking", "polishing",
+      "finishing", "colour", "electrical_led", "appearance", "packing"]
+      .map((key) => [key, { result: "passed", reason: "" }])
+  );
+  const qcFail = await request.post("/api/production/qc-inspections/", {
+    headers: await csrf(request),
+    data: {
+      job_card: job.id,
+      checklist_results: { ...qcChecklist, polishing: { result: "failed", reason: "Finish defect." } },
+      defects: [{ checklist_item: "polishing", defect_type: "Surface", severity: "major",
+        description: "Finish rework required.", rework_stage: polishing.id, assigned_to: founder.id }],
+      remarks: "Integrated QC rework test.",
+    },
+  });
+  expect(qcFail.status()).toBe(201, await qcFail.text());
+  const failedInspection = await qcFail.json();
+  expect(failedInspection.status).toBe("rework_required");
+  const blockedPacking = await request.post(`/api/production-stages/${packing.id}/progress/`, {
+    headers: await csrf(request), data: { status: "completed", note: "QC gate." },
+  });
+  expect(blockedPacking.status()).toBe(400);
+  const rework = await request.post(`/api/production-stages/${polishing.id}/progress/`, {
+    headers: await csrf(request), data: { status: "completed", note: "Rework complete." },
+  });
+  expect(rework.status()).toBe(200, await rework.text());
+  const qcPass = await request.post("/api/production/qc-inspections/", {
+    headers: await csrf(request),
+    data: { job_card: job.id, checklist_results: qcChecklist, defects: [],
+      reinspection_of: failedInspection.id, remarks: "Reinspection passed." },
+  });
+  expect(qcPass.status()).toBe(201, await qcPass.text());
+  expect((await qcPass.json()).status).toBe("passed");
+  const packed = await request.post(`/api/production-stages/${packing.id}/progress/`, {
+    headers: await csrf(request), data: { status: "completed", note: "Packing after QC." },
+  });
+  expect(packed.status()).toBe(200, await packed.text());
+  const deliveryData = { job_card: job.id, delivery_address: "Integrated CI address",
+    contact_name: "CI Customer", contact_phone: "9000000000", installation_required: true };
+  const paymentBlocked = await request.post("/api/production/deliveries/", {
+    headers: await csrf(request), data: deliveryData,
+  });
+  expect(paymentBlocked.status()).toBe(400);
+  const credit = await request.post(`/api/sales-orders/${order.id}/approve-credit/`, {
+    headers: await csrf(request), data: { reason: "Founder-approved integrated E2E credit exception." },
+  });
+  expect(credit.status()).toBe(200, await credit.text());
+  const deliveryResponse = await request.post("/api/production/deliveries/", {
+    headers: await csrf(request), data: deliveryData,
+  });
+  expect(deliveryResponse.status()).toBe(201, await deliveryResponse.text());
+  const delivery = await deliveryResponse.json();
+  const transition = async (status, extra = {}) => {
+    const response = await request.post(`/api/production/deliveries/${delivery.id}/transition/`, {
+      headers: await csrf(request), data: { status, ...extra },
+    });
+    expect(response.status()).toBe(200, await response.text());
+    return response.json();
+  };
+  await transition("scheduled", { scheduled_at: new Date(Date.now() + 86400000).toISOString(),
+    assigned_staff: founder.id });
+  await transition("out_for_delivery");
+  await transition("delivered", { customer_confirmation: "Received." });
+  await transition("installation_pending");
+  const installed = await transition("installation_completed", {
+    customer_confirmation: "Installation completed.",
+  });
+  expect(installed.status).toBe("installation_completed");
+
   await login(request, "live-e2e-no-permission", ["Live-E2E", "Denied", "2026!"].join("-"));
   const deniedTemplateApply = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
     headers: await csrf(request),
