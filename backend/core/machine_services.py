@@ -60,7 +60,10 @@ def record_machine_operation(*, job_card_id, operation_type, duration_minutes=No
     job = JobCard.objects.select_for_update().filter(pk=job_card_id).first()
     if job is None:
         raise ValidationError({"job_card": "Select a valid job card."})
-    if not (is_founder(actor) or has_permission(actor, "production.machine.record", division_id=job.division_id)):
+    if not (is_founder(actor) or has_permission(
+        actor, "production.machine.record", division_id=job.division_id,
+        department_id=job.department_id,
+    )):
         raise ValidationError({"permission": "You cannot record machine operations for this division."})
     for field, value in (
         ("duration_minutes", duration_minutes),
