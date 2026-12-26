@@ -89,9 +89,8 @@ class DeliveryWorkflowTests(TestCase):
 
         response = self.client.get("/api/production/deliveries/")
         self.assertEqual(response.status_code, 200, response.data)
-        delivery_ids = {
-            str(item["id"]) for item in response.data.get("results", response.data)
-        }
+        delivery_items = response.data.get("results", []) if isinstance(response.data, dict) else response.data
+        delivery_ids = {str(item["id"]) for item in delivery_items}
         self.assertIn(str(own_delivery.pk), delivery_ids)
         self.assertNotIn(str(sibling_delivery.pk), delivery_ids)
 
