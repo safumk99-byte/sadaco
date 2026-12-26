@@ -22,6 +22,11 @@ class Command(BaseCommand):
         division_b, _ = Division.objects.get_or_create(
             code="LIVE-E2E-B", defaults={"name": "Live E2E Division B"}
         )
+        # Isolate gross-profit acceptance from other live tests in division A.
+        division_costing, _ = Division.objects.get_or_create(
+            code="LIVE-E2E-COSTING",
+            defaults={"name": "Live E2E Costing Division"},
+        )
         manager_role, _ = Role.objects.get_or_create(
             code="live-e2e-inventory-manager",
             defaults={"name": "Live E2E Inventory Manager"},
@@ -110,6 +115,18 @@ class Command(BaseCommand):
         cnc, _ = Department.objects.get_or_create(
             division=division_a, name="Live E2E CNC"
         )
+        Department.objects.get_or_create(
+            division=division_costing, name="Live E2E Costing CNC"
+        )
+        InventoryMaterial.objects.get_or_create(
+            division=division_costing, material_code="LIVE-E2E-COST-MAT",
+            defaults={
+                "name": "Live E2E Costing Material",
+                "category": "Test",
+                "unit": "sheet",
+                "minimum_stock": "1",
+            },
+        )
         customer, _ = Customer.objects.get_or_create(
             customer_code="LIVE-E2E-DEPT-CUSTOMER",
             defaults={"display_name": "Live E2E Department Allocation Customer"},
@@ -129,7 +146,7 @@ class Command(BaseCommand):
             order_number="LIVE-E2E-COSTING-GP",
             defaults={
                 "customer": customer,
-                "division": division_a,
+                "division": division_costing,
                 "order_date": timezone.localdate(),
                 "grand_total": "1000.00",
                 "balance_due": "1000.00",
