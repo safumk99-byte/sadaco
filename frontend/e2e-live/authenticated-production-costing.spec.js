@@ -363,6 +363,41 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(Number(closed.material.cost)).toBeCloseTo(150, 4);
   expect(Number(closed.wastage.cost)).toBeCloseTo(25, 4);
 
+  // Verify completed job cost flows into the Founder-approved department
+  // revenue allocation and management gross-profit report.
+  const allocationResponse = await request.post(
+    `/api/sales-orders/${order.id}/department-revenue-allocation/`,
+    {
+      headers: await csrf(request),
+      data: {
+        allocations: [{ department: department.id, amount: order.grand_total }],
+        reason: "Authenticated completed-job gross-profit acceptance.",
+      },
+    },
+  );
+  expect(allocationResponse.status()).toBe(201, await allocationResponse.text());
+  expect(await allocationResponse.json()).toMatchObject({
+    status: "allocated", allocated_total: "1000.00",
+  });
+
+  const profitabilityResponse = await request.get("/api/finance/reports/");
+  expect(profitabilityResponse.status()).toBe(200, await profitabilityResponse.text());
+  const profitability = await profitabilityResponse.json();
+  const departmentProfit = profitability.department_profitability.find(
+    (row) => row.department_id === department.id,
+  );
+  expect(departmentProfit).toBeTruthy();
+  expect(departmentProfit.allocation_status).toBe("complete");
+  expect(departmentProfit.job_cost_status).toBe("complete");
+  expect(departmentProfit.gross_profit).not.toBeNull();
+  expect(
+    Math.abs(
+      Number(departmentProfit.gross_profit)
+      - (Number(departmentProfit.allocated_revenue) - Number(departmentProfit.job_cost_total)),
+    ),
+  ).toBeLessThan(0.0001);
+  expect(profitability.net_profit).toBeNull();
+
   await login(request, "live-e2e-no-permission", ["Live-E2E", "Denied", "2026!"].join("-"));
   const deniedTemplateApply = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
     headers: await csrf(request),
