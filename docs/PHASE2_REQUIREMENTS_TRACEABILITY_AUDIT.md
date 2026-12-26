@@ -444,3 +444,13 @@ The P1 gap above is now being remediated on `phase-2/factory-finance`:
 - Commit `1ecdd5fe894affb3ac363949d6de992d0ae56eb2` extends the same authenticated acceptance test to export the profitability dataset as CSV and compare the exported department gross-profit and job-cost cells against the exact finance-report values. This closes the identified API-report-versus-CSV value assertion for department profitability, subject to exact-head CI.
 
 - Live E2E isolation correction (commits `63e556c` and `ea8ebb1`): the gross-profit workflow now uses its own seeded Sales Order `LIVE-E2E-COSTING-GP`. The existing `LIVE-E2E-DEPT-ALLOC` remains dedicated to the revenue-allocation revision test, which requires a clean pending-allocation starting state. This prevents order-dependent shared-database state from leaking between acceptance tests.
+
+
+## Operational export source-value acceptance — 2026-12-26
+
+- Purchase and stock CSV export tests now compare exported fields against persisted PurchaseOrderLine and StockMovement source records, including quantity, unit rate, line total, movement direction/type and reference (commits `b82b2f4`, `1d3de76`, `e277018`).
+- Job-costing export acceptance now compares the closed job's adjustment and actual-cost values against the source cost record in both CSV and XLSX (commit `c64504b`).
+- Purchase and stock XLSX acceptance now parses workbook headers and asserts the same source values, rather than checking only the XLSX signature (commit `87ce12a`).
+- Verified CI: workflow #1254 (`e277018`) and workflow #1255 (`c64504b`) passed all four jobs: Django/SQLite, frontend build/browser tests, PostgreSQL and authenticated live API E2E.
+- Important validation boundary: workflow #1255 predates the XLSX purchase/stock assertions in `87ce12a`; the current branch head must receive its own exact-SHA CI run before those newest assertions are considered verified.
+- Remaining export gap: compare purchases/stock/job-costing export aggregates and row sets with their corresponding operational report totals/source ledgers, including date-filtered and empty-result cases. This section is evidence tracking, not a Phase 2 completion declaration.
