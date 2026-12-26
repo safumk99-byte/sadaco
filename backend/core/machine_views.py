@@ -11,16 +11,24 @@ from .machine_serializers import (
 )
 from .machine_services import record_machine_operation, seed_supplied_machine_rates
 from .models import AuditEvent
-from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids, permission_scope_dimensions
 
 
-def _machine_scope(queryset, profile):
-    ids = permission_scope_division_ids(profile, "production.machine.record")
-    if ids is None:
+def _machine_scope(queryset, profile, *, job_linked=False):
+    scope = permission_scope_dimensions(profile, "production.machine.record")
+    if scope is None:
         return queryset
-    if not ids:
-        return queryset.none()
-    return queryset.filter(division_id__in=ids)
+    if job_linked:
+        from django.db.models import Q
+        return queryset.filter(
+            Q(division_id__in=scope["division_ids"])
+            | Q(job_card__department_id__in=scope["department_ids"])
+        )
+    # Machine rates are division-level configuration, not department-owned.
+    division_ids = set(scope["division_ids"]) | set(
+        permission_scope_division_ids(profile, "production.machine.record") or []
+    )
+    return queryset.filter(division_id__in=division_ids)
 
 
 class MachineRateViewSet(viewsets.ReadOnlyModelViewSet):
@@ -62,7 +70,7 @@ class MachineOperationViewSet(viewsets.ModelViewSet):
         if profile is None:
             return MachineOperation.objects.none()
         qs = MachineOperation.objects.select_related("division", "job_card", "rate", "performed_by")
-        return _machine_scope(qs, profile)
+        return _machine_scope(qs, profile, job_linked=True)
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
