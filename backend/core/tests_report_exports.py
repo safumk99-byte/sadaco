@@ -250,6 +250,33 @@ class OperationalExportTests(TestCase):
         self.assertEqual(stock_rows[0]["unit_rate"], "123.4500")
         self.assertEqual(stock_rows[0]["reference"], "EXP-STOCK-OPEN")
 
+        purchase_xlsx = self.client.get(purchases_url, {"export_format": "xlsx"})
+        self.assertEqual(purchase_xlsx.status_code, 200, purchase_xlsx.content[:1000])
+        purchase_book = load_workbook(BytesIO(purchase_xlsx.content), read_only=True, data_only=True)
+        purchase_sheet = purchase_book["purchases"]
+        purchase_values = list(purchase_sheet.iter_rows(min_row=1, max_row=2, values_only=True))
+        purchase_record = dict(zip(purchase_values[0], purchase_values[1]))
+        self.assertEqual(purchase_record["purchase_order"], "EXP-PO-1")
+        self.assertEqual(purchase_record["supplier"], "Export Source Supplier")
+        self.assertEqual(purchase_record["quantity"], "3.000")
+        self.assertEqual(purchase_record["unit_rate"], "123.4500")
+        self.assertEqual(purchase_record["line_total"], "370.3500000")
+        purchase_book.close()
+
+        stock_xlsx = self.client.get(stock_url, {"export_format": "xlsx"})
+        self.assertEqual(stock_xlsx.status_code, 200, stock_xlsx.content[:1000])
+        stock_book = load_workbook(BytesIO(stock_xlsx.content), read_only=True, data_only=True)
+        stock_sheet = stock_book["stock"]
+        stock_values = list(stock_sheet.iter_rows(min_row=1, max_row=2, values_only=True))
+        stock_record = dict(zip(stock_values[0], stock_values[1]))
+        self.assertEqual(stock_record["material_code"], "EXP-ACR-3")
+        self.assertEqual(stock_record["movement_type"], StockMovement.MovementType.OPENING)
+        self.assertEqual(stock_record["direction"], StockMovement.Direction.IN)
+        self.assertEqual(stock_record["quantity"], "7.500")
+        self.assertEqual(stock_record["unit_rate"], "123.4500")
+        self.assertEqual(stock_record["reference"], "EXP-STOCK-OPEN")
+        stock_book.close()
+
     def test_all_operational_datasets_support_all_export_formats(self):
         datasets = ("material-rates", "purchases", "stock", "job-costing", "profitability")
         formats = {
