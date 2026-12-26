@@ -425,6 +425,13 @@ class OffcutRecordViewSet(viewsets.ModelViewSet):
         serializer = OffcutConsumeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        target_job = data.get("job_card")
+        if target_job and not has_permission(
+            profile, "inventory.offcut.manage",
+            division_id=target_job.division_id,
+            department_id=target_job.department_id,
+        ):
+            raise PermissionDenied("Offcut consumption permission is required for the target job department.")
         try:
             movement = consume_offcut(
                 offcut_id=offcut.pk,
