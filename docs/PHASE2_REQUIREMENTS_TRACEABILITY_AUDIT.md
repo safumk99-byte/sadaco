@@ -463,3 +463,19 @@ The P1 gap above is now being remediated on `phase-2/factory-finance`:
 - This removes the previous test gap where production costing seeded opening stock independently of the authenticated purchasing workflow. The fixture asserts the posted purchase receipt's quantity and unit-rate snapshot before the job issue is created.
 - Exact-head validation is pending in Workflow #1260 (run `51938996532`). Do not treat the new chained workflow as accepted until all four jobs, especially PostgreSQL and authenticated live API E2E, pass on this exact commit.
 - This is not yet the complete Purchasing → Inventory → Production → QC → Delivery chain in a single order scenario: QC/Delivery lifecycle is currently validated by a separate authenticated fixture. A combined cross-stage lifecycle and final PDF acceptance matrix remain open. Accrual P&L/net profit remains policy-blocked and must stay null/pending.
+
+
+## Exact-head CI evidence — 2026-12-26 (Workflow #1263)
+
+**Tested commit:** `a9b1f9ae322d09b0cfd68c44b923c8668ccfdb02`  
+**GitHub Actions run:** [#1263 / 51941169228](https://github.com/safumk99-byte/sadaco/actions/runs/51941169228) — all four jobs passed:
+- Django system checks, migration consistency, SQLite migrations and tests — PASS.
+- PostgreSQL migrations and full test suite — PASS.
+- React production build and frontend browser tests — PASS.
+- Non-mocked authenticated PostgreSQL API Playwright — PASS; fixture seeding completed successfully.
+
+The live job's seed failure on the preceding head was a missing assignment of the costing Supplier returned by `get_or_create`; commit `a9b1f9ae` assigns that object before the seed summary references its primary key. Workflow #1263 confirms this fixture correction and the current chained Purchase Request → approval → PO → Supplier Invoice/GRN → stock receipt → job material issue/costing test suite execute successfully on the exact PR head.
+
+This closes the fixture/CI validation gap for the chained purchasing-to-production test. It does **not** close the complete single-order Purchasing → Inventory → Production → QC → Delivery acceptance chain: QC/Delivery still runs as a separate authenticated fixture. Export aggregate/report-total reconciliation, the full endpoint-level staff permission matrix, and final PDF-wide acceptance remain open. Accrual net profit remains deliberately null/pending until all accounting recognition/configuration rules are implemented and tested.
+
+PR #2 remains Draft/Open/Unmerged. Workflow #1263 is evidence for this exact commit only; any subsequent code change requires a new exact-head CI run before its acceptance can be considered verified.
