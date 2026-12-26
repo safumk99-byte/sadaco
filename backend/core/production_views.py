@@ -49,8 +49,10 @@ STANDARD_PRODUCTION_STAGES = (
 )
 
 
-def _require_production_permission(profile, code, division_id):
-    if not has_permission(profile, code, division_id=division_id):
+def _require_production_permission(profile, code, division_id, department_id=None):
+    if not has_permission(
+        profile, code, division_id=division_id, department_id=department_id
+    ):
         raise PermissionDenied("Your active role does not grant this production action.")
 
 
@@ -551,7 +553,10 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
     def assign(self, request, pk=None):
         stage = self.get_object()
         profile = active_staff_profile(request.user)
-        _require_production_permission(profile, "production.stage.assign", stage.job_card.division_id)
+        _require_production_permission(
+            profile, "production.stage.assign", stage.job_card.division_id,
+            stage.job_card.department_id,
+        )
         serializer = ProductionStageAssignmentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         assignee = get_object_or_404(
