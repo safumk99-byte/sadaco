@@ -437,3 +437,6 @@ The P1 gap above is now being remediated on `phase-2/factory-finance`:
 - The authenticated Founder workflow now creates a complete department revenue allocation for the same Sales Order, reads `/api/finance/reports/`, and asserts the department allocation is complete, job-cost coverage is complete, gross profit is non-null, and `gross_profit = allocated_revenue - job_cost_total` within decimal tolerance.
 - It explicitly retains `net_profit: null`; this test does not authorize or imply accrual P&L readiness.
 - This is acceptance coverage only. Exact-head CI and report/export source-value reconciliation remain pending; do not mark Phase 2 complete until all jobs and the remaining source-PDF acceptance matrix pass.
+
+
+- Commit `77e8eb938660ec164723fc158456416e06e1c5ce` assigns the separate QC/delivery live fixture to the Creatives department. The completed-cost gross-profit E2E fixture remains in CNC, avoiding an unrelated unclosed QC job from making CNC department job-cost coverage incomplete. This is test-fixture isolation only; it does not change production permissions or business rules. Exact-head CI is pending.
