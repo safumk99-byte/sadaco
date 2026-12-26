@@ -398,6 +398,23 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   ).toBeLessThan(0.0001);
   expect(profitability.net_profit).toBeNull();
 
+  const exportResponse = await request.get("/api/reports/exports/profitability/?export_format=csv");
+  expect(exportResponse.status()).toBe(200, await exportResponse.text());
+  expect(exportResponse.headers()["x-export-dataset"]).toBe("profitability");
+  const exportLines = (await exportResponse.text()).trim().split("\n");
+  const exportHeaders = exportLines[0].split(",");
+  const exportedDepartment = exportLines
+    .slice(1)
+    .map((line) => line.split(","))
+    .find((columns) => columns[0] === "department" && columns[2] === department.name);
+  expect(exportedDepartment).toBeTruthy();
+  expect(exportedDepartment[exportHeaders.indexOf("department_gross_profit")]).toBe(
+    departmentProfit.gross_profit,
+  );
+  expect(exportedDepartment[exportHeaders.indexOf("department_job_cost")]).toBe(
+    departmentProfit.job_cost_total,
+  );
+
   await login(request, "live-e2e-no-permission", ["Live-E2E", "Denied", "2026!"].join("-"));
   const deniedTemplateApply = await request.post(`/api/job-cards/${job.id}/costing/apply-template/`, {
     headers: await csrf(request),
