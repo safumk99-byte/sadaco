@@ -10,6 +10,8 @@ from rest_framework.test import APIClient
 
 from .inventory_models import InventoryMaterial, MaterialRate
 from .models import Customer, Department, DepartmentRevenueAllocation, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
+from .inventory_models import StockMovement
+from .purchasing_models import PurchaseOrder, PurchaseOrderLine, PurchaseRequest, PurchaseRequestLine, Supplier
 from .report_export_views import OperationalExportView
 
 
@@ -189,6 +191,56 @@ class OperationalExportTests(TestCase):
         self.assertEqual(pdf.status_code, 200, pdf.content[:1000])
         self.assertTrue(pdf.content.startswith(b"%PDF"))
         self.assertEqual(pdf["X-Export-Rows"], "2")
+
+    def test_purchase_and_stock_exports_match_persisted_source_values(self):
+        supplier = Supplier.objects.create(division=self.division, supplier_code="EXP-SUP-1", name="Export Source Supplier")
+        request = PurchaseRequest.objects.create(
+            division=self.division, supplier=supplier, request_number="EXP-REQ-1",
+            requested_by=self.staff, status=PurchaseRequest.Status.APPROVED, approved_by=self.staff,
+        )
+        request_line = PurchaseRequestLine.objects.create(
+            purchase_request=request, material=self.material, quantity=Decimal("3.000"),
+            estimated_unit_rate=Decimal("120.0000"),
+        )
+        purchase_order = PurchaseOrder.objects.create(
+            division=self.division, purchase_request=request, supplier=supplier,
+            purchase_order_number="EXP-PO-1", order_date="2026-12-20", expected_date="2026-12-28",
+            status=PurchaseOrder.Status.ISSUED, created_by=self.staff,
+        )
+        PurchaseOrderLine.objects.create(
+            purchase_order=purchase_order, request_line=request_line, material=self.material,
+            quantity=Decimal("3.000"), unit_rate=Decimal("123.4500"),
+        )
+        StockMovement.objects.create(
+            division=self.division, material=self.material,
+            movement_type=StockMovement.MovementType.OPENING, direction=StockMovement.Direction.IN,
+            quantity=Decimal("7.500"), unit_rate=Decimal("123.4500"), movement_date="2026-12-21",
+            reference="EXP-STOCK-OPEN", reason="Source-value export acceptance", created_by=self.staff,
+        )
+
+        purchases_url = reverse("operational-report-export", kwargs={"dataset": "purchases"})
+        purchase_csv = self.client.get(purchases_url, {"export_format": "csv"})
+        self.assertEqual(purchase_csv.status_code, 200, purchase_csv.content[:1000])
+        purchase_rows = list(csv.DictReader(StringIO(purchase_csv.content.decode("utf-8"))))
+        self.assertEqual(len(purchase_rows), 1)
+        self.assertEqual(purchase_rows[0]["purchase_order"], "EXP-PO-1")
+        self.assertEqual(purchase_rows[0]["supplier"], "Export Source Supplier")
+        self.assertEqual(purchase_rows[0]["material_code"], "EXP-ACR-3")
+        self.assertEqual(purchase_rows[0]["quantity"], "3.000")
+        self.assertEqual(purchase_rows[0]["unit_rate"], "123.4500")
+        self.assertEqual(purchase_rows[0]["line_total"], "370.350000")
+
+        stock_url = reverse("operational-report-export", kwargs={"dataset": "stock"})
+        stock_csv = self.client.get(stock_url, {"export_format": "csv"})
+        self.assertEqual(stock_csv.status_code, 200, stock_csv.content[:1000])
+        stock_rows = list(csv.DictReader(StringIO(stock_csv.content.decode("utf-8"))))
+        self.assertEqual(len(stock_rows), 1)
+        self.assertEqual(stock_rows[0]["material_code"], "EXP-ACR-3")
+        self.assertEqual(stock_rows[0]["movement_type"], StockMovement.MovementType.OPENING)
+        self.assertEqual(stock_rows[0]["direction"], StockMovement.Direction.IN)
+        self.assertEqual(stock_rows[0]["quantity"], "7.500")
+        self.assertEqual(stock_rows[0]["unit_rate"], "123.4500")
+        self.assertEqual(stock_rows[0]["reference"], "EXP-STOCK-OPEN")
 
     def test_all_operational_datasets_support_all_export_formats(self):
         datasets = ("material-rates", "purchases", "stock", "job-costing", "profitability")
