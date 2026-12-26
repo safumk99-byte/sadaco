@@ -594,6 +594,57 @@ class InventoryFoundationTests(TestCase):
 
 
 
+    def test_department_grant_cannot_access_division_wide_inventory_records(self):
+        from .models import Department
+
+        department = Department.objects.create(
+            division=self.division, name="Inventory Department Scope"
+        )
+        StaffRole.objects.filter(staff=self.staff).delete()
+        department_role = Role.objects.create(
+            code="inventory-department-only", name="Inventory Department Only"
+        )
+        for code in (
+            "inventory.material.view", "inventory.material.manage",
+            "inventory.rate.view", "inventory.rate.manage",
+            "inventory.stock.view", "inventory.stock.post",
+            "inventory.stock.reverse",
+        ):
+            permission = Permission.objects.get(code=code)
+            RolePermission.objects.create(role=department_role, permission=permission)
+        StaffRole.objects.create(
+            staff=self.staff, role=department_role,
+            division=self.division, department=department,
+        )
+
+        materials = self.client.get("/api/inventory/materials/")
+        self.assertEqual(materials.status_code, 200)
+        material_rows = materials.data.get("results", []) if isinstance(materials.data, dict) else materials.data
+        self.assertFalse(any(row["id"] == str(self.material.pk) for row in material_rows))
+
+        rates = self.client.get("/api/inventory/material-rates/")
+        self.assertEqual(rates.status_code, 200)
+        rate_rows = rates.data.get("results", []) if isinstance(rates.data, dict) else rates.data
+        self.assertEqual(rate_rows, [])
+
+        stocktake = self.client.post(
+            "/api/inventory/stocktakes/",
+            {"material": str(self.material.pk), "counted_quantity": "1",
+             "reason": "Department role must not perform division-wide stocktake"},
+            format="json",
+        )
+        self.assertEqual(stocktake.status_code, 403, stocktake.data)
+
+        movement = self.client.post(
+            "/api/inventory/stock-movements/",
+            {"material": str(self.material.pk), "movement_type": "opening",
+             "quantity": "1", "reason": "Department role without job link"},
+            format="json",
+        )
+        self.assertEqual(movement.status_code, 403, movement.data)
+        self.assertEqual(self.material.stock_movements.count(), 0)
+
+
 @skipUnless(connection.vendor == "postgresql", "Row-lock concurrency acceptance requires PostgreSQL.")
 class InventoryConcurrentPostingAPITests(TransactionTestCase):
     reset_sequences = True
