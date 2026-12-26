@@ -88,7 +88,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(supplierResponse.status()).toBe(200);
   const supplierPayload = await supplierResponse.json();
   const suppliers = Array.isArray(supplierPayload) ? supplierPayload : supplierPayload.results;
-  const supplier = suppliers.find((row) => row.supplier_code === "LIVE-E2E-SUP");
+  const supplier = suppliers.find((row) => row.supplier_code === "LIVE-E2E-COST-SUP");
   expect(supplier).toBeTruthy();
 
   await request.post("/api/auth/logout/", { headers: await csrf(request), data: {} });
