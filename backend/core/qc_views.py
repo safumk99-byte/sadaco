@@ -1,10 +1,11 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import status, viewsets
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
-from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_dimensions
 from .qc_models import QCInspection
 from .qc_serializers import QCInspectionCreateSerializer, QCInspectionReadSerializer
 from .qc_services import record_qc_inspection
@@ -19,10 +20,13 @@ class QCInspectionViewSet(viewsets.ModelViewSet):
         profile = active_staff_profile(self.request.user)
         if profile is None:
             return QCInspection.objects.none()
-        ids = permission_scope_division_ids(profile, "production.qc.inspect")
+        scope = permission_scope_dimensions(profile, "production.qc.inspect")
         qs = QCInspection.objects.select_related("division", "job_card", "inspector", "evidence_file", "reinspection_of")
-        if ids is not None:
-            qs = qs.filter(division_id__in=ids)
+        if scope is not None:
+            qs = qs.filter(
+                Q(division_id__in=scope["division_ids"])
+                | Q(job_card__department_id__in=scope["department_ids"])
+            )
         job_card = self.request.query_params.get("job_card")
         if job_card:
             qs = qs.filter(job_card_id=job_card)
