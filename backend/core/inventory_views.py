@@ -247,11 +247,11 @@ class MaterialRateViewSet(viewsets.ModelViewSet):
         if profile is None:
             return MaterialRate.objects.none()
         queryset = MaterialRate.objects.select_related("material", "material__division", "created_by")
-        division_ids = permission_scope_division_ids(
+        scope = permission_scope_dimensions(
             profile, "inventory.rate.view" if self.action in {"list", "retrieve"} else "inventory.rate.manage"
         )
-        if division_ids is not None:
-            queryset = queryset.filter(material__division_id__in=division_ids)
+        if scope is not None:
+            queryset = queryset.filter(material__division_id__in=scope["division_ids"])
         params = self.request.query_params
         if params.get("material"):
             queryset = queryset.filter(material_id=params["material"])
