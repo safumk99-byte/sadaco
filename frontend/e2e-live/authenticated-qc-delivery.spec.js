@@ -33,7 +33,7 @@ test("authenticated QC rework, clearance, packing and delivery-installation life
   const optionsResponse = await request.get("/api/crm-form-options/");
   expect(optionsResponse.status()).toBe(200);
   const options = await optionsResponse.json();
-  const department = options.departments.find((row) => row.name === "Live E2E CNC");
+  const department = options.departments.find((row) => row.name === "Live E2E Creatives");
   expect(department).toBeTruthy();
 
   const designResponse = await request.post("/api/design-records/", {
