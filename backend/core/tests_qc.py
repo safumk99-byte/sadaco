@@ -69,9 +69,8 @@ class QCInspectionTests(TestCase):
 
         response = self.client.get("/api/production/qc-inspections/")
         self.assertEqual(response.status_code, 200, response.data)
-        inspection_ids = {
-            str(item["id"]) for item in response.data.get("results", response.data)
-        }
+        inspection_items = response.data.get("results", []) if isinstance(response.data, dict) else response.data
+        inspection_ids = {str(item["id"]) for item in inspection_items}
         self.assertIn(str(own_inspection.pk), inspection_ids)
         self.assertNotIn(str(sibling_inspection.pk), inspection_ids)
 
