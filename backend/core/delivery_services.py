@@ -17,7 +17,10 @@ def create_delivery_job(*, job_card_id, delivery_address, contact_name, contact_
     order = SalesOrder.objects.select_for_update().get(pk=job.sales_order_id)
     if order.balance_due > 0 and not order.approved_credit:
         raise ValidationError({"sales_order": "Final payment must be received before delivery unless Founder-approved credit is recorded."})
-    if not (is_founder(actor) or has_permission(actor, "production.delivery.manage", division_id=job.division_id)):
+    if not (is_founder(actor) or has_permission(
+        actor, "production.delivery.manage", division_id=job.division_id,
+        department_id=job.department_id,
+    )):
         raise ValidationError({"permission": "You cannot create delivery records in this division."})
     latest_qc = QCInspection.objects.filter(job_card=job).order_by("-inspection_number").first()
     if latest_qc is None or latest_qc.status != QCInspection.Status.PASSED:
@@ -46,7 +49,10 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
     delivery = DeliveryJob.objects.select_for_update().select_related("job_card").filter(pk=delivery_id).first()
     if delivery is None:
         raise ValidationError({"delivery": "Select a valid delivery record."})
-    if not (is_founder(actor) or has_permission(actor, "production.delivery.manage", division_id=delivery.division_id)):
+    if not (is_founder(actor) or has_permission(
+        actor, "production.delivery.manage", division_id=delivery.division_id,
+        department_id=delivery.job_card.department_id,
+    )):
         raise ValidationError({"permission": "You cannot update delivery records in this division."})
     transitions = {
         DeliveryJob.Status.READY: {DeliveryJob.Status.SCHEDULED},
