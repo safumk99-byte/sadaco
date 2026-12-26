@@ -30,7 +30,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const optionsResponse = await request.get("/api/crm-form-options/");
   expect(optionsResponse.status()).toBe(200);
   const options = await optionsResponse.json();
-  const department = options.departments.find((row) => row.name === "Live E2E CNC");
+  const department = options.departments.find((row) => row.name === "Live E2E Costing CNC");
   expect(department).toBeTruthy();
 
   const designResponse = await request.post("/api/design-records/", {
@@ -79,7 +79,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(materialsResponse.status()).toBe(200);
   const materialPayload = await materialsResponse.json();
   const materials = Array.isArray(materialPayload) ? materialPayload : materialPayload.results;
-  const material = materials.find((row) => row.material_code === "LIVE-E2E-MAT-A");
+  const material = materials.find((row) => row.material_code === "LIVE-E2E-COST-MAT");
   expect(material).toBeTruthy();
 
   const materialRateResponse = await request.post("/api/inventory/rates/", {
