@@ -114,7 +114,7 @@ class ExportLedgerReconciliationTests(TestCase):
             ),
             StockMovement.objects.create(
                 division=self.division, material=self.material_a,
-                movement_type=StockMovement.MovementType.ADJUSTMENT,
+                movement_type=StockMovement.MovementType.ADJUSTMENT_OUT,
                 direction=StockMovement.Direction.OUT, quantity=Decimal("2.500"),
                 unit_rate=Decimal("5.0000"), movement_date="2026-12-21",
                 reference="REC-ISSUE", reason="Reconciliation issue", created_by=self.staff,
