@@ -31,7 +31,7 @@ from .inventory_services import (
     stock_balance,
 )
 from .models import AuditEvent
-from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder, permission_scope_division_ids, permission_scope_dimensions
 
 
 def _scope_queryset(queryset, profile, permission_code, field="division_id"):
@@ -286,10 +286,13 @@ class StockMovementViewSet(viewsets.ModelViewSet):
             "division", "material", "job_card", "sales_order", "employee",
             "created_by", "offcut",
         )
-        queryset = _scope_queryset(
-            queryset, profile,
-            "inventory.stock.reverse" if self.action == "reverse" else "inventory.stock.view",
-        )
+        scope_code = "inventory.stock.reverse" if self.action == "reverse" else "inventory.stock.view"
+        scope = permission_scope_dimensions(profile, scope_code)
+        if scope is not None:
+            queryset = queryset.filter(
+                Q(division_id__in=scope["division_ids"])
+                | Q(job_card__department_id__in=scope["department_ids"])
+            )
         params = self.request.query_params
         for key, field in (
             ("division", "division_id"), ("material", "material_id"),
@@ -341,7 +344,10 @@ class StockMovementViewSet(viewsets.ModelViewSet):
     def reverse(self, request, pk=None):
         profile = active_staff_profile(request.user)
         movement = self.get_object()
-        if not has_permission(profile, "inventory.stock.reverse", division_id=movement.division_id):
+        if not has_permission(
+            profile, "inventory.stock.reverse", division_id=movement.division_id,
+            department_id=movement.job_card.department_id if movement.job_card_id else None,
+        ):
             raise PermissionDenied("Stock reversal permission is required for this division.")
         reason = str(request.data.get("reason", "")).strip()
         try:
@@ -363,7 +369,12 @@ class OffcutRecordViewSet(viewsets.ModelViewSet):
         queryset = OffcutRecord.objects.select_related(
             "division", "material", "source_job_card"
         )
-        queryset = _scope_queryset(queryset, profile, "inventory.offcut.manage")
+        scope = permission_scope_dimensions(profile, "inventory.offcut.manage")
+        if scope is not None:
+            queryset = queryset.filter(
+                Q(division_id__in=scope["division_ids"])
+                | Q(source_job_card__department_id__in=scope["department_ids"])
+            )
         params = self.request.query_params
         if params.get("material"):
             queryset = queryset.filter(material_id=params["material"])
@@ -378,7 +389,10 @@ class OffcutRecordViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         material = data["material"]
-        if not has_permission(profile, "inventory.offcut.manage", division_id=material.division_id):
+        if not has_permission(
+            profile, "inventory.offcut.manage", division_id=material.division_id,
+            department_id=data["source_job_card"].department_id if data.get("source_job_card") else None,
+        ):
             raise PermissionDenied("Offcut management permission is required for this division.")
         try:
             offcut, _movement = record_offcut_return(
@@ -403,7 +417,10 @@ class OffcutRecordViewSet(viewsets.ModelViewSet):
     def consume(self, request, pk=None):
         profile = active_staff_profile(request.user)
         offcut = self.get_object()
-        if not has_permission(profile, "inventory.offcut.manage", division_id=offcut.division_id):
+        if not has_permission(
+            profile, "inventory.offcut.manage", division_id=offcut.division_id,
+            department_id=offcut.source_job_card.department_id if offcut.source_job_card_id else None,
+        ):
             raise PermissionDenied("Offcut management permission is required for this division.")
         serializer = OffcutConsumeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
