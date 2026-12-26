@@ -70,6 +70,16 @@ class Command(BaseCommand):
             staff=manager, role=manager_role, division=division_a,
             defaults={"valid_from": timezone.now()},
         )
+        # The costing acceptance order belongs to a separate division. Give
+        # the same manager an explicit division assignment there so the
+        # purchase request is valid without weakening division isolation.
+        division_costing.manager_purchase_limit = "500.00"
+        division_costing.save(update_fields=["manager_purchase_limit"])
+        StaffDivision.objects.get_or_create(staff=manager, division=division_costing)
+        StaffRole.objects.get_or_create(
+            staff=manager, role=manager_role, division=division_costing,
+            defaults={"valid_from": timezone.now()},
+        )
 
         founder_role, _ = Role.objects.get_or_create(code="founder", defaults={"name": "Founder"})
         founder_user, _ = User.objects.get_or_create(username="live-e2e-founder")
@@ -160,10 +170,15 @@ class Command(BaseCommand):
             sales_order.approved_credit = False
             sales_order.save(update_fields=["approved_credit"])
 
-        supplier, _ = Supplier.objects.get_or_create(
+        Supplier.objects.get_or_create(
             division=division_a,
             supplier_code="LIVE-E2E-SUP",
             defaults={"name": "Live E2E Supplier"},
+        )
+        Supplier.objects.get_or_create(
+            division=division_costing,
+            supplier_code="LIVE-E2E-COST-SUP",
+            defaults={"name": "Live E2E Costing Supplier"},
         )
         self.stdout.write(self.style.SUCCESS(
             f"Live E2E fixtures ready: division_a={division_a.pk}, "
