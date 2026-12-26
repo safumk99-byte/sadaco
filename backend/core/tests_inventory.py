@@ -660,6 +660,31 @@ class InventoryFoundationTests(TestCase):
         self.assertEqual(offcut.status_code, 403, offcut.data)
         self.assertFalse(OffcutRecord.objects.filter(offcut_code="DEPT-UNLINKED-OFFCUT").exists())
 
+        # Department-only roles must not consume unlinked, division-wide offcuts
+        # by guessing an object ID; the scoped queryset must hide the record.
+        unlinked_offcut = OffcutRecord.objects.create(
+            division=self.division,
+            material=self.material,
+            offcut_code="DEPT-CONSUME-UNLINKED",
+            width_mm=Decimal("300"),
+            height_mm=Decimal("200"),
+            usable_area_sq_mm=Decimal("50000"),
+            quantity=Decimal("1"),
+        )
+        movement_count = StockMovement.objects.filter(material=self.material).count()
+        consume = self.client.post(
+            f"/api/inventory/offcuts/{unlinked_offcut.pk}/consume/",
+            {"reason": "Department-only user must not consume an unlinked offcut"},
+            format="json",
+        )
+        self.assertEqual(consume.status_code, 404, consume.data)
+        unlinked_offcut.refresh_from_db()
+        self.assertEqual(unlinked_offcut.status, OffcutRecord.Status.AVAILABLE)
+        self.assertEqual(
+            StockMovement.objects.filter(material=self.material).count(),
+            movement_count,
+        )
+
 
 @skipUnless(connection.vendor == "postgresql", "Row-lock concurrency acceptance requires PostgreSQL.")
 class InventoryConcurrentPostingAPITests(TransactionTestCase):
