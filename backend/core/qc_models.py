@@ -75,7 +75,10 @@ class QCInspection(UUIDModel):
             errors["division"] = "QC inspection division must match the job card."
         if self.inspector_id and self.division_id:
             from .permissions import has_permission
-            if not has_permission(self.inspector, "production.qc.inspect", division_id=self.division_id):
+            if not has_permission(
+                self.inspector, "production.qc.inspect", division_id=self.division_id,
+                department_id=self.job_card.department_id if self.job_card_id else None,
+            ):
                 errors["inspector"] = "Inspector must have QC inspection permission in this division."
         if not isinstance(self.checklist_results, dict) or set(self.checklist_results) != QC_CHECKLIST_CODES:
             errors["checklist_results"] = "Record every required QC checklist item exactly once."
