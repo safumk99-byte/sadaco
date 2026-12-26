@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -8,7 +9,7 @@ from rest_framework.response import Response
 from .delivery_models import DeliveryJob
 from .delivery_serializers import DeliveryCreateSerializer, DeliveryJobReadSerializer, DeliveryTransitionSerializer
 from .delivery_services import create_delivery_job, transition_delivery
-from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_dimensions
 
 
 class DeliveryJobViewSet(viewsets.ModelViewSet):
@@ -20,10 +21,13 @@ class DeliveryJobViewSet(viewsets.ModelViewSet):
         profile = active_staff_profile(self.request.user)
         if profile is None:
             return DeliveryJob.objects.none()
-        ids = permission_scope_division_ids(profile, "production.delivery.manage")
+        scope = permission_scope_dimensions(profile, "production.delivery.manage")
         qs = DeliveryJob.objects.select_related("division","sales_order","job_card","assigned_staff","created_by","evidence_file").prefetch_related("events__actor")
-        if ids is not None:
-            qs = qs.filter(division_id__in=ids)
+        if scope is not None:
+            qs = qs.filter(
+                Q(division_id__in=scope["division_ids"])
+                | Q(job_card__department_id__in=scope["department_ids"])
+            )
         status_filter = self.request.query_params.get("status")
         if status_filter:
             qs = qs.filter(status=status_filter)
