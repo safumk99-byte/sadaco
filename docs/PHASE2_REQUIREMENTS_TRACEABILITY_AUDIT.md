@@ -454,3 +454,12 @@ The P1 gap above is now being remediated on `phase-2/factory-finance`:
 - Verified CI: workflow #1254 (`e277018`) and workflow #1255 (`c64504b`) passed all four jobs: Django/SQLite, frontend build/browser tests, PostgreSQL and authenticated live API E2E.
 - Important validation boundary: workflow #1255 predates the XLSX purchase/stock assertions in `87ce12a`; the current branch head must receive its own exact-SHA CI run before those newest assertions are considered verified.
 - Remaining export gap: compare purchases/stock/job-costing export aggregates and row sets with their corresponding operational report totals/source ledgers, including date-filtered and empty-result cases. This section is evidence tracking, not a Phase 2 completion declaration.
+
+
+## Purchase-to-production authenticated workflow extension — 2026-12-26
+
+- Workflow #1259 (`084064b1`) passed all four jobs: Django/SQLite, React build/browser tests, PostgreSQL and authenticated live API E2E. This validates the Purchase/Stock export source-ledger reconciliation tests added in `tests_export_reconciliation.py`.
+- Commit `5610d792966b653ea51eaf41429fa17ddfacc24a` extends `frontend/e2e-live/authenticated-production-costing.spec.js` so one authenticated acceptance scenario creates a Purchase Request, submits it as Manager, approves/converts it as Founder, creates the supplier invoice and Goods Receipt Note, posts the receipt to stock, and then issues that exact received material to the job for consumption/wastage/offcut reconciliation and job-cost closure.
+- This removes the previous test gap where production costing seeded opening stock independently of the authenticated purchasing workflow. The fixture asserts the posted purchase receipt's quantity and unit-rate snapshot before the job issue is created.
+- Exact-head validation is pending in Workflow #1260 (run `51938996532`). Do not treat the new chained workflow as accepted until all four jobs, especially PostgreSQL and authenticated live API E2E, pass on this exact commit.
+- This is not yet the complete Purchasing → Inventory → Production → QC → Delivery chain in a single order scenario: QC/Delivery lifecycle is currently validated by a separate authenticated fixture. A combined cross-stage lifecycle and final PDF acceptance matrix remain open. Accrual P&L/net profit remains policy-blocked and must stay null/pending.
