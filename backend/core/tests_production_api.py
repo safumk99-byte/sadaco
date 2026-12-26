@@ -1852,6 +1852,7 @@ class PermissionScopeMatrixTests(TestCase):
             "scope-expired-user", "scope-expired-role", division=self.division_a,
         )
         assignment = StaffRole.objects.get(staff=staff, role=role)
+        assignment.valid_from = timezone.now() - timedelta(days=2)
         assignment.valid_until = timezone.now() + timedelta(days=1)
         assignment.save()
         assignment.valid_until = timezone.now() - timedelta(seconds=1)
