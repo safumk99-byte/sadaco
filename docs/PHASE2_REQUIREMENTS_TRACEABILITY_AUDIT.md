@@ -415,3 +415,17 @@ A deeper queryset review found that `permission_scope_division_ids` intentionall
 - employees assigned to a production stage: access only their assigned work where permitted.
 
 Do not close the staff permission matrix until endpoint-level read and write checks are covered for these scope variants.
+
+
+## Department-isolation remediation — 2026-12-26 (implementation in progress)
+
+The P1 gap above is now being remediated on `phase-2/factory-finance`:
+
+- Added `permission_scope_dimensions` to preserve division-wide grants separately from department grants.
+- Updated Job Card, Production Stage, Work Time, Staff Task, QC Inspection, Delivery Job and Machine Operation read scopes so department grants do not become parent-division access.
+- Added exact `department_id` checks to job-card creation, production stage assignment/progress, material management, work timers, job-linked tasks, QC inspection recording, delivery creation/transitions, machine operation recording, job-linked stock posting/reversal and offcut operations.
+- Added model validation checks for QC and Delivery using the job card's department.
+- Added authenticated API regression tests for Job Card/Stage, QC history and Delivery history isolation; added a service-level machine-operation denial test for a sibling department.
+- Workflow #1220 and #1223 failed on early versions of the new list tests because the assertions assumed paginated response objects; the API returns a plain DRF list. Pagination-safe assertions have been committed.
+
+**Validation state:** exact-head CI for the current branch head is pending. The department-isolation fix is not considered accepted until Django, PostgreSQL and authenticated live API E2E jobs pass on the same exact head. Further audit is still required for every permission-bearing endpoint and role combination.
