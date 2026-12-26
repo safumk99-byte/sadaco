@@ -25,7 +25,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   expect(ordersResponse.status()).toBe(200);
   const orderPayload = await ordersResponse.json();
   const orders = Array.isArray(orderPayload) ? orderPayload : orderPayload.results;
-  const order = orders.find((row) => row.order_number === "LIVE-E2E-DEPT-ALLOC");
+  const order = orders.find((row) => row.order_number === "LIVE-E2E-COSTING-GP");
   expect(order).toBeTruthy();
   const optionsResponse = await request.get("/api/crm-form-options/");
   expect(optionsResponse.status()).toBe(200);
