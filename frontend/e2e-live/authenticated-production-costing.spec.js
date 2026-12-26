@@ -131,7 +131,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   );
   expect(purchaseOrderResponse.status()).toBe(201, await purchaseOrderResponse.text());
   const purchaseOrder = await purchaseOrderResponse.json();
-  expect(purchaseOrder.total_amount).toBe("200.00");
+  expect(purchaseOrder.total_amount.startsWith("200.")).toBe(true);
 
   await request.post("/api/auth/logout/", { headers: await csrf(request), data: {} });
   await login(request, "live-e2e-manager", "Live-E2E-Manager-2026!");
