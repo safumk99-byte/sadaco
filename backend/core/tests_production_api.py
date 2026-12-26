@@ -172,9 +172,8 @@ class ProductionAPITests(TestCase):
 
         stages = self.client.get("/api/production-stages/")
         self.assertEqual(stages.status_code, 200, stages.data)
-        stage_job_ids = {
-            str(item["job_card"]) for item in stages.data.get("results", stages.data)
-        }
+        stage_items = stages.data.get("results", []) if isinstance(stages.data, dict) else stages.data
+        stage_job_ids = {str(item["job_card"]) for item in stage_items}
         self.assertIn(str(own_response.data["id"]), stage_job_ids)
         self.assertNotIn(str(sibling_response.data["id"]), stage_job_ids)
 
