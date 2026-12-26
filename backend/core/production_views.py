@@ -22,7 +22,7 @@ from .models import (
     AuditEvent, Division, QuotationItem, JobCard, JobCardMaterialLine, ProductionStage, ProductionUpdate,
     DesignRevision, DesignRevisionFile, StaffProfile, StaffTask, TaskUpdate, StoredFile, WorkTimeEntry, staff_has_division_access, staff_has_division_membership,
 )
-from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder
+from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder, permission_scope_dimensions
 from .site_visit_models import SiteVisit
 from .qc_models import QCInspection
 from .inventory_models import StockMovement
@@ -91,22 +91,25 @@ class JobCardViewSet(viewsets.ModelViewSet):
             return JobCard.objects.select_related(
                 "sales_order", "approved_design_revision", "division"
             ).prefetch_related("stages", "approved_design_revision__files")
-        from .permissions import permission_scope_division_ids
         manager_divisions = set()
+        manager_departments = set()
         for permission_code in (
             "production.jobcard.view", "production.qc.inspect", "production.machine.record", "production.delivery.manage",
         ):
-            scoped = permission_scope_division_ids(profile, permission_code)
-            if scoped is None:
-                manager_divisions = set(JobCard.objects.values_list("division_id", flat=True))
-                break
-            if scoped:
-                manager_divisions.update(scoped)
+            scope = permission_scope_dimensions(profile, permission_code)
+            if scope is None:
+                return JobCard.objects.select_related(
+                    "sales_order", "approved_design_revision", "division"
+                ).prefetch_related("stages", "approved_design_revision__files")
+            manager_divisions.update(scope["division_ids"])
+            manager_departments.update(scope["department_ids"])
         assigned_ids = ProductionStage.objects.filter(
             assigned_to=profile
         ).values_list("job_card_id", flat=True)
         return JobCard.objects.filter(
-            Q(division_id__in=manager_divisions) | Q(pk__in=assigned_ids)
+            Q(division_id__in=manager_divisions)
+            | Q(department_id__in=manager_departments)
+            | Q(pk__in=assigned_ids)
         ).select_related(
             "sales_order", "approved_design_revision", "division"
         ).prefetch_related("stages", "approved_design_revision__files").distinct()
@@ -527,17 +530,20 @@ class ProductionStageViewSet(viewsets.ReadOnlyModelViewSet):
         ).prefetch_related("updates", "updates__staff")
         if is_founder(profile):
             return queryset
-        from .permissions import permission_scope_division_ids
         division_ids = set()
+        department_ids = set()
         for code in (
             "production.stage.view", "production.stage.assign", "production.stage.manage"
         ):
-            scoped = permission_scope_division_ids(profile, code)
-            if scoped is None:
+            scope = permission_scope_dimensions(profile, code)
+            if scope is None:
                 return queryset
-            division_ids.update(scoped)
+            division_ids.update(scope["division_ids"])
+            department_ids.update(scope["department_ids"])
         return queryset.filter(
-            Q(job_card__division_id__in=division_ids) | Q(assigned_to=profile)
+            Q(job_card__division_id__in=division_ids)
+            | Q(job_card__department_id__in=department_ids)
+            | Q(assigned_to=profile)
         ).distinct()
 
     @action(detail=True, methods=["post"], url_path="assign")
@@ -654,15 +660,13 @@ class WorkTimeEntryViewSet(viewsets.ReadOnlyModelViewSet):
         )
         if is_founder(profile):
             return queryset
-        managed_divisions = set()
-        from .permissions import permission_scope_division_ids
-        scoped = permission_scope_division_ids(profile, "production.stage.manage")
-        if scoped is None:
+        scope = permission_scope_dimensions(profile, "production.stage.manage")
+        if scope is None:
             return queryset
-        if scoped:
-            managed_divisions.update(scoped)
         return queryset.filter(
-            Q(staff=profile) | Q(job_card__division_id__in=managed_divisions)
+            Q(staff=profile)
+            | Q(job_card__division_id__in=scope["division_ids"])
+            | Q(job_card__department_id__in=scope["department_ids"])
         ).distinct()
 
     @action(detail=False, methods=["post"], url_path="start")
