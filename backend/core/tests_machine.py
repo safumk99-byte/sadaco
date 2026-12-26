@@ -62,6 +62,9 @@ class MachineOperationTests(TestCase):
         )
         self.assertEqual(sibling_response.status_code, 201, sibling_response.data)
         sibling_job = JobCard.objects.get(pk=sibling_response.data["id"])
+        # Rate seeding is Founder-only; configure rates before reducing this actor
+        # to the department-scoped machine-recording role used by the denial assertion.
+        seed_supplied_machine_rates(division_id=self.division.pk, actor=self.manager)
         StaffRole.objects.filter(staff=self.manager, role__code="founder").delete()
         StaffRole.objects.filter(staff=self.manager, role__code="manager").delete()
         scoped_role = Role.objects.create(
@@ -73,7 +76,6 @@ class MachineOperationTests(TestCase):
             staff=self.manager, role=scoped_role,
             division=self.job.division, department=self.job.department,
         )
-        seed_supplied_machine_rates(division_id=self.division.pk, actor=self.manager)
         with self.assertRaises(ValidationError):
             record_machine_operation(
                 job_card_id=sibling_job.pk,
