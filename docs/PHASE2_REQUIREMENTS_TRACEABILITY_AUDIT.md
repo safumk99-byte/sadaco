@@ -440,3 +440,5 @@ The P1 gap above is now being remediated on `phase-2/factory-finance`:
 
 
 - Commit `77e8eb938660ec164723fc158456416e06e1c5ce` assigns the separate QC/delivery live fixture to the Creatives department. The completed-cost gross-profit E2E fixture remains in CNC, avoiding an unrelated unclosed QC job from making CNC department job-cost coverage incomplete. This is test-fixture isolation only; it does not change production permissions or business rules. Exact-head CI is pending.
+
+- Commit `1ecdd5fe894affb3ac363949d6de992d0ae56eb2` extends the same authenticated acceptance test to export the profitability dataset as CSV and compare the exported department gross-profit and job-cost cells against the exact finance-report values. This closes the identified API-report-versus-CSV value assertion for department profitability, subject to exact-head CI.
