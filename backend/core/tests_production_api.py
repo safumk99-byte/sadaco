@@ -15,7 +15,7 @@ from .models import (
     Permission, ProductionStage, ProductionUpdate, Role, RolePermission,
     SalesOrder, StaffDivision, StaffProfile, StaffRole, StaffTask, TaskUpdate, StoredFile, JobCardMaterialLine, WorkTimeEntry, JobLabourRate, JobCostAdjustment, JobCostEstimate, JobCostClosure,
 )
-from .permissions import has_permission
+from .permissions import has_permission, permission_scope_dimensions
 from .services import record_design_approval
 from .job_costing_services import calculate_job_cost
 from .machine_models import MachineRate, MachineOperation
@@ -1843,6 +1843,34 @@ class PermissionScopeMatrixTests(TestCase):
                         staff, permission_code,
                         division_id=division.pk, department_id=department.pk,
                     ))
+
+    def test_department_scope_is_not_promoted_to_division_scope(self):
+        staff, role = self._staff_with_grant(
+            "scope-dimensions-department", "scope-dimensions-dept-role",
+            division=self.division_a, department=self.department_a1,
+        )
+        code = "scope-dimensions-dept-role-inventory-stock-post"
+        scope = permission_scope_dimensions(staff, code)
+        self.assertEqual(scope["division_ids"], [])
+        self.assertEqual(scope["department_ids"], [self.department_a1.pk])
+
+    def test_division_scope_and_founder_scope_dimensions(self):
+        division_staff, _ = self._staff_with_grant(
+            "scope-dimensions-division", "scope-dimensions-div-role",
+            division=self.division_a,
+        )
+        division_scope = permission_scope_dimensions(
+            division_staff, "scope-dimensions-div-role-inventory-stock-post"
+        )
+        self.assertEqual(division_scope["division_ids"], [self.division_a.pk])
+        self.assertEqual(division_scope["department_ids"], [])
+
+        founder_staff, _ = self._staff_with_grant(
+            "scope-dimensions-global", "founder",
+        )
+        self.assertIsNone(permission_scope_dimensions(
+            founder_staff, "founder-inventory-stock-post"
+        ))
 
     def test_expired_and_inactive_staff_assignments_fail_closed(self):
         from datetime import timedelta
