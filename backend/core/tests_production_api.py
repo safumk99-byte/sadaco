@@ -221,7 +221,9 @@ class ProductionAPITests(TestCase):
             },
             format="json",
         )
-        self.assertEqual(response.status_code, 400)
+        # The manager has no grant in the target division, so authorization
+        # rejects the request before cross-division department validation.
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(
             JobCard.objects.filter(job_number="PRODUCTION-API-JOB-WRONG-DEPT").exists()
         )
