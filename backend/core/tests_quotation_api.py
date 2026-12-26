@@ -8,6 +8,7 @@ from .models import (
     AuditEvent, Customer, Division, Permission, Role, RolePermission,
     StaffDivision, StaffProfile, StaffRole, Quotation, QuotationItem,
 )
+from .site_visit_models import SiteVisit
 
 
 class QuotationAPITests(TestCase):
@@ -311,3 +312,48 @@ class QuotationAPITests(TestCase):
         )
         self.assertEqual(created_event.after_data["description"], "Revised sign board")
         self.assertEqual(created_event.after_data["quantity"], "2.000")
+
+    def _approved_site_visit(self, *, customer=None, division=None, status=SiteVisit.Status.APPROVED):
+        from django.utils import timezone
+        now = timezone.now()
+        return SiteVisit.objects.create(
+            division=division or self.division,
+            customer=customer or self.customer,
+            visit_reference=f"SVQ-{(customer or self.customer).pk}-{status}",
+            scheduled_at=now,
+            visited_at=now,
+            site_address="Customer site",
+            measurements={"wall A": {"width": "3000", "height": "2400", "unit": "mm"}},
+            visit_report="Approved site survey",
+            status=status,
+            created_by=self.manager,
+            approved_by=self.manager if status == SiteVisit.Status.APPROVED else None,
+            approved_at=now if status == SiteVisit.Status.APPROVED else None,
+            decided_by=self.manager if status in {SiteVisit.Status.APPROVED, SiteVisit.Status.REJECTED} else None,
+            decided_at=now if status in {SiteVisit.Status.APPROVED, SiteVisit.Status.REJECTED} else None,
+        )
+
+    def test_quotation_can_only_link_matching_manager_approved_site_visit(self):
+        visit = self._approved_site_visit()
+        payload = self.create_payload("QT-SITE-APPROVED")
+        payload["site_visit"] = str(visit.pk)
+        response = self.client.post("/api/quotations/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(str(response.data["site_visit"]), str(visit.pk))
+        self.assertEqual(Quotation.objects.get(pk=response.data["id"]).site_visit_id, visit.pk)
+
+    def test_quotation_rejects_unapproved_or_mismatched_site_visit(self):
+        pending = self._approved_site_visit(status=SiteVisit.Status.PENDING_APPROVAL)
+        payload = self.create_payload("QT-SITE-PENDING")
+        payload["site_visit"] = str(pending.pk)
+        response = self.client.post("/api/quotations/", payload, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+
+        other_customer = Customer.objects.create(
+            customer_code="QUOTE-C2", display_name="Different Customer"
+        )
+        mismatched = self._approved_site_visit(customer=other_customer)
+        payload = self.create_payload("QT-SITE-CUSTOMER-MISMATCH")
+        payload["site_visit"] = str(mismatched.pk)
+        response = self.client.post("/api/quotations/", payload, format="json")
+        self.assertEqual(response.status_code, 400, response.data)

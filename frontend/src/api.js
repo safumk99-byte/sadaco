@@ -31,7 +31,11 @@ export const api = {
   upload: (path, formData) => request(path, { method: "POST", body: formData }),
   patch: (path, body) => request(path, { method: "PATCH", body: JSON.stringify(body) }),
   download: async (path, filename) => {
-    const headers = new Headers({ Accept: "application/pdf" });
+    // OperationalExportView is a DRF APIView that returns a raw HttpResponse.
+    // Its renderer negotiation does not include binary export media types, so
+    // requesting the XLSX/PDF MIME type causes HTTP 406 before the view runs.
+    // Accept any representation; the response Content-Type identifies the file.
+    const headers = new Headers({ Accept: "*/*" });
     const csrf = readCookie("csrftoken");
     if (csrf) headers.set("X-CSRFToken", decodeURIComponent(csrf));
     const response = await fetch(`${API_BASE}${path}`, { headers, credentials: "include" });
@@ -42,8 +46,14 @@ export const api = {
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.href = url; link.download = filename; link.click();
-    URL.revokeObjectURL(url);
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // Let the browser begin consuming the Blob URL before revoking it.
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   },
   csrf: () => fetch(`${API_BASE}/auth/csrf/`, { credentials: "include" }),
   login: (username, password) => request("/auth/login/", { method: "POST", body: JSON.stringify({ username, password }) }),

@@ -187,6 +187,33 @@ def permission_scope_division_ids(profile, permission_code):
     return sorted(division_ids)
 
 
+def permission_scope_dimensions(profile, permission_code):
+    """Return exact division-wide and department-level grants for a permission.
+
+    None means unrestricted global scope. Department grants are deliberately
+    kept separate from division grants so they cannot expose sibling departments.
+    """
+    if profile is None or profile.employment_status != "active" or not permission_code:
+        return {"division_ids": [], "department_ids": []}
+    if is_founder(profile):
+        return None
+    now = timezone.now()
+    assignments = StaffRole.objects.filter(
+        staff=profile,
+        role__permissions__code=permission_code,
+        valid_from__lte=now,
+    ).filter(Q(valid_until__isnull=True) | Q(valid_until__gt=now))
+    if assignments.filter(division__isnull=True, department__isnull=True).exists():
+        return None
+    division_ids = sorted(set(assignments.filter(
+        division__isnull=False, department__isnull=True
+    ).values_list("division_id", flat=True)))
+    department_ids = sorted(set(assignments.filter(
+        department__isnull=False
+    ).values_list("department_id", flat=True)))
+    return {"division_ids": division_ids, "department_ids": department_ids}
+
+
 class HasConfiguredRolePermission(BasePermission):
     """Fail-closed DRF permission backed by RolePermission and StaffRole scope."""
 
