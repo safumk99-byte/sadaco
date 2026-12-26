@@ -28,6 +28,53 @@ class QCInspectionTests(TestCase):
                 "finishing","colour","electrical_led","appearance","packing"}
         }
 
+    def test_department_scoped_qc_history_hides_sibling_department_records(self):
+        from .models import Department, StaffRole
+        sibling_department = Department.objects.create(
+            division=self.job.division, name="QC Sibling Department"
+        )
+        sibling_response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "QC-SIBLING-DEPT-JOB",
+                "sales_order": str(self.job.sales_order_id),
+                "approved_design_revision": str(self.job.approved_design_revision_id),
+                "division": str(self.job.division_id),
+                "department": str(sibling_department.pk),
+                "requirements": "Sibling department QC scope fixture",
+            },
+            format="json",
+        )
+        self.assertEqual(sibling_response.status_code, 201, sibling_response.data)
+        sibling_job = JobCard.objects.get(pk=sibling_response.data["id"])
+        own_inspection = record_qc_inspection(
+            job_card_id=self.job.pk, checklist_results=self.results, defects=[],
+            actor=self.manager, evidence_file_id=self.evidence.pk,
+        )
+        sibling_inspection = record_qc_inspection(
+            job_card_id=sibling_job.pk, checklist_results=self.results, defects=[],
+            actor=self.manager, evidence_file_id=self.evidence.pk,
+        )
+
+        StaffRole.objects.filter(staff=self.manager, role__code="manager").delete()
+        scoped_role = Role.objects.create(
+            code="qc-department-manager", name="QC Department Manager"
+        )
+        permission = Permission.objects.get(code="production.qc.inspect")
+        RolePermission.objects.create(role=scoped_role, permission=permission)
+        StaffRole.objects.create(
+            staff=self.manager, role=scoped_role,
+            division=self.job.division, department=self.job.department,
+        )
+
+        response = self.client.get("/api/qc-inspections/")
+        self.assertEqual(response.status_code, 200, response.data)
+        inspection_ids = {
+            str(item["id"]) for item in response.data.get("results", response.data)
+        }
+        self.assertIn(str(own_inspection.pk), inspection_ids)
+        self.assertNotIn(str(sibling_inspection.pk), inspection_ids)
+
     def test_passed_inspection_completes_qc_stage(self):
         inspection = record_qc_inspection(
             job_card_id=self.job.pk, checklist_results=self.results, defects=[],
