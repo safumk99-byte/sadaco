@@ -224,7 +224,7 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
     @transaction.atomic
     def perform_destroy(self, instance):
         profile = active_staff_profile(self.request.user)
-        if not has_permission(profile, "inventory.material.manage", division_id=instance.division_id):
+        if not _has_division_permission(profile, "inventory.material.manage", instance.division_id):
             raise PermissionDenied("Material management permission is required for this division.")
         if not instance.is_active:
             raise ValidationError({"detail": "Material is already inactive."})
@@ -360,10 +360,16 @@ class StockMovementViewSet(viewsets.ModelViewSet):
     def reverse(self, request, pk=None):
         profile = active_staff_profile(request.user)
         movement = self.get_object()
-        if not has_permission(
-            profile, "inventory.stock.reverse", division_id=movement.division_id,
-            department_id=movement.job_card.department_id if movement.job_card_id else None,
-        ):
+        allowed = (
+            has_permission(
+                profile, "inventory.stock.reverse", division_id=movement.division_id,
+                department_id=movement.job_card.department_id,
+            )
+            if movement.job_card_id else _has_division_permission(
+                profile, "inventory.stock.reverse", movement.division_id
+            )
+        )
+        if not allowed:
             raise PermissionDenied("Stock reversal permission is required for this division.")
         reason = str(request.data.get("reason", "")).strip()
         try:
@@ -405,10 +411,17 @@ class OffcutRecordViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         material = data["material"]
-        if not has_permission(
-            profile, "inventory.offcut.manage", division_id=material.division_id,
-            department_id=data["source_job_card"].department_id if data.get("source_job_card") else None,
-        ):
+        source_job = data.get("source_job_card")
+        allowed = (
+            has_permission(
+                profile, "inventory.offcut.manage", division_id=material.division_id,
+                department_id=source_job.department_id,
+            )
+            if source_job else _has_division_permission(
+                profile, "inventory.offcut.manage", material.division_id
+            )
+        )
+        if not allowed:
             raise PermissionDenied("Offcut management permission is required for this division.")
         try:
             offcut, _movement = record_offcut_return(
@@ -433,10 +446,16 @@ class OffcutRecordViewSet(viewsets.ModelViewSet):
     def consume(self, request, pk=None):
         profile = active_staff_profile(request.user)
         offcut = self.get_object()
-        if not has_permission(
-            profile, "inventory.offcut.manage", division_id=offcut.division_id,
-            department_id=offcut.source_job_card.department_id if offcut.source_job_card_id else None,
-        ):
+        allowed = (
+            has_permission(
+                profile, "inventory.offcut.manage", division_id=offcut.division_id,
+                department_id=offcut.source_job_card.department_id,
+            )
+            if offcut.source_job_card_id else _has_division_permission(
+                profile, "inventory.offcut.manage", offcut.division_id
+            )
+        )
+        if not allowed:
             raise PermissionDenied("Offcut management permission is required for this division.")
         serializer = OffcutConsumeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
