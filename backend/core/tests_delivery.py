@@ -37,6 +37,64 @@ class DeliveryWorkflowTests(TestCase):
         packing.status = "completed"
         packing.save()
 
+    def test_department_scoped_delivery_history_hides_sibling_department_records(self):
+        from .models import Department, StaffRole
+        sibling_department = Department.objects.create(
+            division=self.job.division, name="Delivery Sibling Department"
+        )
+        sibling_response = self.client.post(
+            "/api/job-cards/",
+            {
+                "job_number": "DELIVERY-SIBLING-DEPT-JOB",
+                "sales_order": str(self.job.sales_order_id),
+                "approved_design_revision": str(self.job.approved_design_revision_id),
+                "division": str(self.job.division_id),
+                "department": str(sibling_department.pk),
+                "requirements": "Sibling department delivery scope fixture",
+            },
+            format="json",
+        )
+        self.assertEqual(sibling_response.status_code, 201, sibling_response.data)
+        sibling_job = JobCard.objects.get(pk=sibling_response.data["id"])
+
+        for job in (self.job, sibling_job):
+            record_qc_inspection(
+                job_card_id=job.pk, checklist_results=self.checklist, defects=[],
+                actor=self.manager, evidence_file_id=self.evidence.pk,
+            )
+            packing = job.stages.get(stage_code="packing-installation")
+            packing.status = "completed"
+            packing.save()
+        own_delivery = create_delivery_job(
+            job_card_id=self.job.pk, delivery_address="Own department destination",
+            contact_name="Customer", contact_phone="9000000000",
+            installation_required=False, actor=self.manager,
+        )
+        sibling_delivery = create_delivery_job(
+            job_card_id=sibling_job.pk, delivery_address="Sibling department destination",
+            contact_name="Customer", contact_phone="9000000001",
+            installation_required=False, actor=self.manager,
+        )
+
+        StaffRole.objects.filter(staff=self.manager, role__code="manager").delete()
+        scoped_role = Role.objects.create(
+            code="delivery-department-manager", name="Delivery Department Manager"
+        )
+        permission = Permission.objects.get(code="production.delivery.manage")
+        RolePermission.objects.create(role=scoped_role, permission=permission)
+        StaffRole.objects.create(
+            staff=self.manager, role=scoped_role,
+            division=self.job.division, department=self.job.department,
+        )
+
+        response = self.client.get("/api/production/deliveries/")
+        self.assertEqual(response.status_code, 200, response.data)
+        delivery_ids = {
+            str(item["id"]) for item in response.data.get("results", response.data)
+        }
+        self.assertIn(str(own_delivery.pk), delivery_ids)
+        self.assertNotIn(str(sibling_delivery.pk), delivery_ids)
+
     def test_delivery_creation_is_blocked_by_unpaid_balance_without_founder_credit(self):
         self.job.sales_order.approved_credit = False
         self.job.sales_order.save(update_fields=["approved_credit"])
