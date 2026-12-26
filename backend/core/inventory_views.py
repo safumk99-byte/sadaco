@@ -31,16 +31,26 @@ from .inventory_services import (
     stock_balance,
 )
 from .models import AuditEvent
-from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder, permission_scope_division_ids, permission_scope_dimensions
+from .permissions import IsActiveStaff, active_staff_profile, has_permission, is_founder, permission_scope_dimensions
 
 
 def _scope_queryset(queryset, profile, permission_code, field="division_id"):
-    division_ids = permission_scope_division_ids(profile, permission_code)
-    if division_ids is None:
+    # These records are division-level configuration/stocktake data. A
+    # department grant must not be promoted to visibility of the whole division.
+    scope = permission_scope_dimensions(profile, permission_code)
+    if scope is None:
         return queryset
+    division_ids = scope["division_ids"]
     if not division_ids:
         return queryset.none()
     return queryset.filter(**{f"{field}__in": division_ids})
+
+
+def _has_division_permission(profile, permission_code, division_id):
+    # A department-scoped role is not sufficient for division-wide resources
+    # unless the operation is explicitly linked to a job in that department.
+    scope = permission_scope_dimensions(profile, permission_code)
+    return scope is None or division_id in scope["division_ids"]
 
 
 def _api_validation_error(exc):
@@ -175,7 +185,7 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         profile = active_staff_profile(self.request.user)
         division = serializer.validated_data["division"]
-        if not has_permission(profile, "inventory.material.manage", division_id=division.pk):
+        if not _has_division_permission(profile, "inventory.material.manage", division.pk):
             raise PermissionDenied("Material management permission is required for this division.")
         material = serializer.save()
         AuditEvent.objects.create(
@@ -196,7 +206,7 @@ class InventoryMaterialViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         profile = active_staff_profile(self.request.user)
         instance = self.get_object()
-        if not has_permission(profile, "inventory.material.manage", division_id=instance.division_id):
+        if not _has_division_permission(profile, "inventory.material.manage", instance.division_id):
             raise PermissionDenied("Material management permission is required for this division.")
         fields = [
             "material_code", "name", "category", "brand", "thickness_specification",
@@ -255,7 +265,7 @@ class MaterialRateViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         material = serializer.validated_data["material"]
-        if not has_permission(profile, "inventory.rate.manage", division_id=material.division_id):
+        if not _has_division_permission(profile, "inventory.rate.manage", material.division_id):
             raise PermissionDenied("Material rate management permission is required for this division.")
         try:
             rate = serializer.save(created_by=profile)
@@ -315,10 +325,16 @@ class StockMovementViewSet(viewsets.ModelViewSet):
         data = serializer.validated_data
         material = data["material"]
         job_card = data.get("job_card")
-        if not has_permission(
-            profile, "inventory.stock.post", division_id=material.division_id,
-            department_id=job_card.department_id if job_card else None,
-        ):
+        allowed = (
+            has_permission(
+                profile, "inventory.stock.post", division_id=material.division_id,
+                department_id=job_card.department_id,
+            )
+            if job_card else _has_division_permission(
+                profile, "inventory.stock.post", material.division_id
+            )
+        )
+        if not allowed:
             raise PermissionDenied("Stock posting permission is required for this division.")
         try:
             movement = post_stock_movement(
@@ -473,7 +489,7 @@ class StocktakeRecordViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         material = serializer.validated_data["material"]
-        if not has_permission(profile, "inventory.stock.post", division_id=material.division_id):
+        if not _has_division_permission(profile, "inventory.stock.post", material.division_id):
             raise PermissionDenied("Stock posting permission is required to record a physical count.")
         locked_material = InventoryMaterial.objects.select_for_update().get(pk=material.pk)
         record = StocktakeRecord.objects.create(
@@ -504,7 +520,7 @@ class StocktakeRecordViewSet(viewsets.ModelViewSet):
     def approve(self, request, pk=None):
         profile = active_staff_profile(request.user)
         record = self.get_object()
-        if not has_permission(profile, "inventory.stock.post", division_id=record.division_id):
+        if not _has_division_permission(profile, "inventory.stock.post", record.division_id):
             raise PermissionDenied("Stock posting permission is required to approve a physical count.")
         record = StocktakeRecord.objects.select_for_update().select_related("material").get(pk=record.pk)
         if record.status != StocktakeRecord.Status.DRAFT:
