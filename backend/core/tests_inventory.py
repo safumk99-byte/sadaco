@@ -622,7 +622,7 @@ class InventoryFoundationTests(TestCase):
         material_rows = materials.data.get("results", []) if isinstance(materials.data, dict) else materials.data
         self.assertFalse(any(row["id"] == str(self.material.pk) for row in material_rows))
 
-        rates = self.client.get("/api/inventory/material-rates/")
+        rates = self.client.get("/api/inventory/rates/")
         self.assertEqual(rates.status_code, 200)
         rate_rows = rates.data.get("results", []) if isinstance(rates.data, dict) else rates.data
         self.assertEqual(rate_rows, [])
