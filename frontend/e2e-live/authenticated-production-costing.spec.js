@@ -536,7 +536,8 @@ test("authenticated design approval and machine costing workflow", async ({ requ
       remarks: "Integrated QC rework test.",
     },
   });
-  expect(qcFail.status()).toBe(201, await qcFail.text());
+  const qcFailBody = await qcFail.text();
+  expect(qcFail.status(), `Integrated QC inspection create returned HTTP ${qcFail.status()}: ${qcFailBody}`).toBe(201);
   const failedInspection = await qcFail.json();
   expect(failedInspection.status).toBe("rework_required");
   const blockedPacking = await request.post(`/api/production-stages/${packing.id}/progress/`, {
