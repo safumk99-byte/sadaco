@@ -510,6 +510,21 @@ test("authenticated design approval and machine costing workflow", async ({ requ
       "finishing", "colour", "electrical_led", "appearance", "packing"]
       .map((key) => [key, { result: "passed", reason: "" }])
   );
+
+  const evidenceResponse = await request.post("/api/files/upload/", {
+    headers: await csrf(request),
+    multipart: {
+      context_type: "production_stage",
+      context_id: polishing.id,
+      file: {
+        name: "integrated-qc-evidence.jpg",
+        mimeType: "image/jpeg",
+        buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      },
+    },
+  });
+  expect(evidenceResponse.status()).toBe(201, await evidenceResponse.text());
+  const evidence = await evidenceResponse.json();
   const qcFail = await request.post("/api/production/qc-inspections/", {
     headers: await csrf(request),
     data: {
@@ -517,6 +532,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
       checklist_results: { ...qcChecklist, polishing: { result: "failed", reason: "Finish defect." } },
       defects: [{ checklist_item: "polishing", defect_type: "Surface", severity: "major",
         description: "Finish rework required.", rework_stage: polishing.id, assigned_to: founder.id }],
+      evidence_file: evidence.id,
       remarks: "Integrated QC rework test.",
     },
   });
@@ -534,7 +550,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const qcPass = await request.post("/api/production/qc-inspections/", {
     headers: await csrf(request),
     data: { job_card: job.id, checklist_results: qcChecklist, defects: [],
-      reinspection_of: failedInspection.id, remarks: "Reinspection passed." },
+      evidence_file: evidence.id, reinspection_of: failedInspection.id, remarks: "Reinspection passed." },
   });
   expect(qcPass.status()).toBe(201, await qcPass.text());
   expect((await qcPass.json()).status).toBe("passed");
