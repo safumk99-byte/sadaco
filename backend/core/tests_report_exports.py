@@ -307,3 +307,36 @@ class OperationalExportTests(TestCase):
                 )
                 self.assertEqual(response.status_code, 403, response.content[:1000])
 
+
+
+
+class JobCostingExportDateAlignmentTests(TestCase):
+    def setUp(self):
+        from .tests_production_api import ProductionAPITests
+        ProductionAPITests.setUp(self)
+        self.production_test_case = ProductionAPITests
+        self.order.order_date = "2026-01-10"
+        self.order.save(update_fields=["order_date"])
+
+    def test_job_costing_export_uses_sales_order_period_like_finance_report(self):
+        created = self.production_test_case.create_job_card(self, "EXPORT-PERIOD-JOB")
+        self.assertEqual(created.status_code, 201, created.data)
+
+        finance_url = reverse("finance-reports")
+        finance_response = self.client.get(
+            finance_url, {"date_from": "2026-01-01", "date_to": "2026-01-31"}
+        )
+        self.assertEqual(finance_response.status_code, 200, finance_response.data)
+        self.assertEqual(finance_response.data["job_cost_coverage"]["orders"], 1)
+        self.assertEqual(finance_response.data["job_cost_coverage"]["orders_with_job_cards"], 1)
+
+        export_url = reverse("operational-report-export", kwargs={"dataset": "job-costing"})
+        export_response = self.client.get(
+            export_url,
+            {"export_format": "csv", "date_from": "2026-01-01", "date_to": "2026-01-31"},
+        )
+        self.assertEqual(export_response.status_code, 200, export_response.content[:1000])
+        rows = list(csv.DictReader(StringIO(export_response.content.decode("utf-8"))))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["job_number"], "EXPORT-PERIOD-JOB")
+        self.assertEqual(rows[0]["order_number"], self.order.order_number)
