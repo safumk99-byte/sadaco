@@ -479,3 +479,18 @@ The live job's seed failure on the preceding head was a missing assignment of th
 This closes the fixture/CI validation gap for the chained purchasing-to-production test. It does **not** close the complete single-order Purchasing → Inventory → Production → QC → Delivery acceptance chain: QC/Delivery still runs as a separate authenticated fixture. Export aggregate/report-total reconciliation, the full endpoint-level staff permission matrix, and final PDF-wide acceptance remain open. Accrual net profit remains deliberately null/pending until all accounting recognition/configuration rules are implemented and tested.
 
 PR #2 remains Draft/Open/Unmerged. Workflow #1263 is evidence for this exact commit only; any subsequent code change requires a new exact-head CI run before its acceptance can be considered verified.
+
+
+## Exact-head integrated business workflow — 2026-12-29 (Workflow #1269)
+
+**Verified PR #2 head:** `36cc0de3fd711c56c911e23d7f042ca499f53493`  
+**GitHub Actions run:** [#1269 / 52489451650](https://github.com/safumk99-byte/sadaco/actions/runs/52489451650) — all four required jobs completed successfully.
+
+- Django system checks, migration consistency, SQLite migrations and tests — PASS.
+- PostgreSQL checks, migrations and full test suite — PASS.
+- React production build and frontend Playwright browser tests — PASS.
+- Non-mocked authenticated PostgreSQL live API Playwright suite — PASS.
+- The integrated authenticated production-costing scenario now chains approved design, purchasing request/approval/PO/invoice/GRN, stock receipt and job issue, consumption/wastage/offcut reconciliation, costing and closure, QC fail/rework/reinspection, packing, delivery and installation completion in one business workflow.
+- The integrated delivery transitions submit the uploaded evidence file for both Delivered and Installation Completed. The Founder fixture is assigned to the costing division so the QC rework assignee passes the job-card division guard.
+
+This closes the previously separate-fixture gap for the combined Purchasing → Inventory → Production/Job Costing → QC → Delivery lifecycle on this exact head. It does not close the separate authorization-matrix, export aggregate/report reconciliation, final PDF-wide acceptance, or accounting configuration gaps. Net Profit remains null/Pending by design. PR #2 remains Draft/Open/Unmerged; this CI result is not a merge or Phase 2 sign-off.
