@@ -507,3 +507,13 @@ This closes the previously separate-fixture gap for the combined Purchasing → 
 - Non-mocked authenticated PostgreSQL live API Playwright suite — PASS.
 
 This run validates the traceability-documentation-only commit and retains the exact-head CI evidence for the combined authenticated Purchasing → Inventory → Production/Job Costing → QC → Delivery workflow from #1269. It does not itself add new business logic or close the remaining authorization matrix, export aggregate/report reconciliation, final PDF-wide acceptance, or accounting configuration gaps. PR #2 remains Draft/Open/Unmerged.
+
+
+## Job-costing export period alignment — 2026-12-29 (Workflow #1273)
+
+- Corrected the job-costing export date filter to use the related Sales Order `order_date`, matching the period basis used by `FinanceReportsView`. The prior export filtered by JobCard `created_at`, which could omit a job created outside the selected period even when its Sales Order belonged inside the Finance report period.
+- Added a regression test that creates a job card for an order dated inside the selected period and verifies that both the Finance report coverage and job-costing CSV export include it.
+- Workflow #1272 validated the date-filter code commit `c8918cac8452189231475c6f63cb1cb21b762ccd`; all four jobs passed.
+- Workflow #1273 validated the regression-test commit `063b75c3b80f08f7a12fd8fcc90947ab8fc8d6af`; Django/SQLite, PostgreSQL, React build/browser tests and authenticated live API E2E all passed.
+
+This fixes period-selection consistency, but it does **not** establish full numeric reconciliation between job-costing export totals and Finance report aggregates. That remains open, including incomplete-cost and multiple-job-per-order semantics. The endpoint/action × role × division × department permission matrix and final PDF-wide acceptance matrix also remain open. PR #2 remains Draft/Open/Unmerged.
