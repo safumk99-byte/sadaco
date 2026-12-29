@@ -1,4 +1,5 @@
 from datetime import datetime
+from unittest.mock import patch
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -18,7 +19,8 @@ from .purchasing_services import (
     create_purchase_request, submit_purchase_request, decide_purchase_request,
     convert_purchase_request_to_order, create_supplier_invoice, record_supplier_payment,
 )
-from .models import AuditEvent, Customer, Department, DepartmentRevenueAllocation, Division, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
+from .models import AuditEvent, Customer, Department, DepartmentRevenueAllocation, DesignRecord, DesignRevision, Division, JobCard, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
+from .services import record_design_approval
 
 
 class FinanceCashbookTests(TestCase):
@@ -687,6 +689,51 @@ class FinanceCashbookTests(TestCase):
         denied = self.client.get(f"/api/finance/account-statement-options/?division={self.other_division.pk}")
         self.assertEqual(denied.status_code, 403)
 
+
+
+    def test_department_profitability_requires_job_card_for_every_allocated_order(self):
+        department = Department.objects.create(division=self.division, name="Finance Complete Coverage")
+        customer = Customer.objects.create(customer_code="FIN-COVER-CUST", display_name="Coverage Customer")
+        first_order = SalesOrder.objects.create(
+            order_number="FIN-COVER-SO-001", customer=customer, division=self.division,
+            order_date="2026-12-18", grand_total=Decimal("1000.00"),
+            balance_due=Decimal("1000.00"), created_by=self.staff,
+        )
+        second_order = SalesOrder.objects.create(
+            order_number="FIN-COVER-SO-002", customer=customer, division=self.division,
+            order_date="2026-12-18", grand_total=Decimal("500.00"),
+            balance_due=Decimal("500.00"), created_by=self.staff,
+        )
+        for order, amount in ((first_order, "1000.00"), (second_order, "500.00")):
+            DepartmentRevenueAllocation.objects.create(
+                sales_order=order, department=department, revision=1,
+                amount=Decimal(amount), allocated_by=self.staff,
+            )
+        design = DesignRecord.objects.create(sales_order=first_order, title="Coverage test design")
+        revision = DesignRevision.objects.create(
+            design_record=design, revision_number=1, status="submitted", created_by=self.staff,
+        )
+        record_design_approval(
+            revision_id=revision.pk, reviewer_type="customer", decision="approved", actor=self.staff,
+        )
+        record_design_approval(
+            revision_id=revision.pk, reviewer_type="manager", decision="approved", actor=self.staff,
+        )
+        JobCard.objects.create(
+            job_number="FIN-COVER-JOB-001", sales_order=first_order,
+            approved_design_revision=revision, division=self.division,
+            department=department, requirements="Coverage regression test",
+        )
+        with patch("core.finance_report_views.calculate_job_cost") as calculate:
+            calculate.return_value = {"complete": True, "actual_cost": Decimal("400.00")}
+            response = self.client.get("/api/finance/reports/")
+        self.assertEqual(response.status_code, 200, response.data)
+        row = next(item for item in response.data["department_profitability"] if item["department_id"] == str(department.pk))
+        self.assertEqual(row["allocated_revenue"], "1500.00")
+        self.assertEqual(row["job_cards"], 1)
+        self.assertEqual(row["job_cost_status"], "pending_job_costing")
+        self.assertIsNone(row["job_cost_total"])
+        self.assertIsNone(row["gross_profit"])
 
     def test_department_profitability_uses_latest_allocation_and_marks_unallocated_orders_pending(self):
         creatives = Department.objects.create(division=self.division, name="Finance Creatives")
