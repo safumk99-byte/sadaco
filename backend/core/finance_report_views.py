@@ -148,6 +148,7 @@ class FinanceReportsView(APIView):
         # allocation revision for each order. Missing allocations remain explicit.
         allocated_revenue = {}
         allocated_order_ids = set()
+        allocated_order_ids_by_department = {}
         allocation_revisions = {}
         for order in orders.select_related("division"):
             latest = DepartmentRevenueAllocation.objects.filter(
@@ -162,6 +163,7 @@ class FinanceReportsView(APIView):
             ).select_related("department"):
                 key = line.department_id
                 allocated_revenue[key] = allocated_revenue.get(key, Decimal("0.00")) + line.amount
+                allocated_order_ids_by_department.setdefault(key, set()).add(order.pk)
         unallocated_order_count = len(order_ids - allocated_order_ids)
         relevant_divisions = Division.objects.filter(pk__in=ids) if ids is not None else Division.objects.all()
         if division:
@@ -178,7 +180,14 @@ class FinanceReportsView(APIView):
             division__in=relevant_divisions, is_active=True
         ).filter(pk__in=department_ids).select_related("division").order_by("division__name", "name"):
             dept_jobs = [(job, result) for job, result in job_cost_rows if job.department_id == department.pk]
-            dept_cost_complete = bool(dept_jobs) and all(result["complete"] for _, result in dept_jobs)
+            allocated_dept_order_ids = allocated_order_ids_by_department.get(department.pk, set())
+            dept_job_order_ids = {job.sales_order_id for job, _ in dept_jobs}
+            dept_cost_complete = (
+                bool(allocated_dept_order_ids)
+                and allocated_dept_order_ids == dept_job_order_ids
+                and bool(dept_jobs)
+                and all(result["complete"] for _, result in dept_jobs)
+            )
             dept_cost_total = sum((result["actual_cost"] for _, result in dept_jobs), Decimal("0.00")) if dept_cost_complete else None
             dept_revenue = allocated_revenue.get(department.pk, Decimal("0.00"))
             division_unallocated_orders = orders.filter(division=department.division).exclude(pk__in=allocated_order_ids).count()
