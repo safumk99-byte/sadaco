@@ -88,6 +88,8 @@ class Command(BaseCommand):
         founder_user.save()
         founder, _ = StaffProfile.objects.get_or_create(user=founder_user, defaults={"display_name": "Live E2E Founder"})
         StaffDivision.objects.get_or_create(staff=founder, division=division_a)
+        # Founder must be an eligible production assignee in the costing division too.
+        StaffDivision.objects.get_or_create(staff=founder, division=division_costing)
         StaffRole.objects.get_or_create(staff=founder, role=founder_role, division=None, department=None)
 
         denied_user, _ = User.objects.get_or_create(username="live-e2e-no-permission")
