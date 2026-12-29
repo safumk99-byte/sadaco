@@ -584,10 +584,10 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   await transition("scheduled", { scheduled_at: new Date(Date.now() + 86400000).toISOString(),
     assigned_staff: founder.id });
   await transition("out_for_delivery");
-  await transition("delivered", { customer_confirmation: "Received." });
+  await transition("delivered", { customer_confirmation: "Received.", evidence_file: evidence.id });
   await transition("installation_pending");
   const installed = await transition("installation_completed", {
-    customer_confirmation: "Installation completed.",
+    customer_confirmation: "Installation completed.", evidence_file: evidence.id,
   });
   expect(installed.status).toBe("installation_completed");
 
