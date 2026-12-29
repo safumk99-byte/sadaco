@@ -226,9 +226,9 @@ class OperationalExportView(APIView):
             if division:
                 qs = qs.filter(division_id=division)
             if date_from:
-                qs = qs.filter(created_at__date__gte=date_from)
+                qs = qs.filter(sales_order__order_date__gte=date_from)
             if date_to:
-                qs = qs.filter(created_at__date__lte=date_to)
+                qs = qs.filter(sales_order__order_date__lte=date_to)
             output = []
             for job in qs.order_by("-created_at")[:10001]:
                 cost = calculate_job_cost(job)
