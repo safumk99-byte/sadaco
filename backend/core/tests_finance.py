@@ -20,6 +20,7 @@ from .purchasing_services import (
     convert_purchase_request_to_order, create_supplier_invoice, record_supplier_payment,
 )
 from .models import AuditEvent, Customer, Department, DepartmentRevenueAllocation, DesignRecord, DesignRevision, Division, JobCard, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
+from .services import record_design_approval
 
 
 class FinanceCashbookTests(TestCase):
@@ -712,9 +713,12 @@ class FinanceCashbookTests(TestCase):
         revision = DesignRevision.objects.create(
             design_record=design, revision_number=1, status="submitted", created_by=self.staff,
         )
-        revision.status = "approved"
-        revision.locked_at = timezone.now()
-        revision.save(update_fields=["status", "locked_at", "updated_at"])
+        record_design_approval(
+            revision_id=revision.pk, reviewer_type="customer", decision="approved", actor=self.staff,
+        )
+        record_design_approval(
+            revision_id=revision.pk, reviewer_type="manager", decision="approved", actor=self.staff,
+        )
         JobCard.objects.create(
             job_number="FIN-COVER-JOB-001", sales_order=first_order,
             approved_design_revision=revision, division=self.division,
