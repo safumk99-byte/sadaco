@@ -20,7 +20,6 @@ from .purchasing_services import (
     convert_purchase_request_to_order, create_supplier_invoice, record_supplier_payment,
 )
 from .models import AuditEvent, Customer, Department, DepartmentRevenueAllocation, DesignRecord, DesignRevision, Division, JobCard, Permission, Role, RolePermission, SalesOrder, StaffDivision, StaffProfile, StaffRole
-from .services import record_design_approval
 
 
 class FinanceCashbookTests(TestCase):
@@ -35,7 +34,7 @@ class FinanceCashbookTests(TestCase):
         for code in ("finance.expense.record","finance.cashbook.view", "purchasing.request.create",
             "purchasing.request.submit", "purchasing.request.approve", "purchasing.order.create",
             "purchasing.invoice.create", "purchasing.payment.record",
-            "purchasing.receipt.create", "purchasing.receipt.post", "inventory.stock.post"):
+            "purchasing.receipt.create", "purchasing.receipt.post", "inventory.stock.post", "design.manage"):
             permission,_=Permission.objects.get_or_create(code=code,defaults={"description":code})
             RolePermission.objects.get_or_create(role=role,permission=permission)
         self.client=APIClient()
@@ -713,12 +712,9 @@ class FinanceCashbookTests(TestCase):
         revision = DesignRevision.objects.create(
             design_record=design, revision_number=1, status="submitted", created_by=self.staff,
         )
-        record_design_approval(
-            revision_id=revision.pk, reviewer_type="customer", decision="approved", actor=self.staff,
-        )
-        record_design_approval(
-            revision_id=revision.pk, reviewer_type="manager", decision="approved", actor=self.staff,
-        )
+        revision.status = "approved"
+        revision.locked_at = timezone.now()
+        revision.save(update_fields=["status", "locked_at", "updated_at"])
         JobCard.objects.create(
             job_number="FIN-COVER-JOB-001", sales_order=first_order,
             approved_design_revision=revision, division=self.division,
