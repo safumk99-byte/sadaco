@@ -16,7 +16,7 @@ from .finance_services import record_expense, decide_expense
 from .finance_serializers import ExpenseCreateSerializer, ExpenseReadSerializer, PaymentReadSerializer
 from .models import AuditEvent, PaymentRecord
 from .purchasing_models import SupplierPayment
-from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids
 
 
 class ExpenseRecordViewSet(viewsets.ModelViewSet):
