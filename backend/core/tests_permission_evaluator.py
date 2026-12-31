@@ -162,8 +162,9 @@ class ScopedRolePermissionTests(TestCase):
         )
 
     def test_division_finance_grant_keeps_division_wide_scope(self):
-        finance_permission = Permission.objects.create(
-            code="finance.cashbook.view", description="View finance cashbook"
+        finance_permission, _ = Permission.objects.get_or_create(
+            code="finance.cashbook.view",
+            defaults={"description": "View finance cashbook"},
         )
         finance_role = Role.objects.create(code="finance-division-reader", name="Finance Division Reader")
         RolePermission.objects.create(role=finance_role, permission=finance_permission)
