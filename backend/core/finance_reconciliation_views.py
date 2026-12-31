@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 from .finance_models import FinanceAccount, FinanceStatementLine, FinanceStatementReconciliation, ExpenseRecord
 from .models import AuditEvent, PaymentRecord
 from .purchasing_models import SupplierPayment
-from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_wide_ids
 
 
 def _book_source(source_type, source_id):
