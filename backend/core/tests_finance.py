@@ -30,7 +30,7 @@ class FinanceCashbookTests(TestCase):
         user=get_user_model().objects.create_user(username="finance-user",password="test-password-123")
         self.staff=StaffProfile.objects.create(user=user,display_name="Finance User")
         StaffDivision.objects.create(staff=self.staff,division=self.division)
-        role=Role.objects.create(code="finance-role",name="Finance User")
+        role=Role.objects.create(code="manager",name="Finance User")
         StaffRole.objects.create(staff=self.staff,role=role,division=self.division)
         for code in ("finance.expense.record","finance.cashbook.view", "purchasing.request.create",
             "purchasing.request.submit", "purchasing.request.approve", "purchasing.order.create",
