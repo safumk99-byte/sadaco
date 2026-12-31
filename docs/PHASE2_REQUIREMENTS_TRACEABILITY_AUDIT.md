@@ -517,3 +517,18 @@ This run validates the traceability-documentation-only commit and retains the ex
 - Workflow #1273 validated the regression-test commit `063b75c3b80f08f7a12fd8fcc90947ab8fc8d6af`; Django/SQLite, PostgreSQL, React build/browser tests and authenticated live API E2E all passed.
 
 This fixes period-selection consistency, but it does **not** establish full numeric reconciliation between job-costing export totals and Finance report aggregates. That remains open, including incomplete-cost and multiple-job-per-order semantics. The endpoint/action × role × division × department permission matrix and final PDF-wide acceptance matrix also remain open. PR #2 remains Draft/Open/Unmerged.
+
+
+## Finance division-scope regression and exact-head CI — 2026-12-31
+
+**Verified PR #2 head:** `4459c5d87c35321749546a47e151b5000410caea`  
+**GitHub Actions run:** [#1292 / 52966562960](https://github.com/safumk99-byte/sadaco/actions/runs/52966562960) — all four required jobs completed successfully.
+
+- Django system checks, migration consistency, SQLite migrations and full SQLite tests — PASS.
+- React production build and frontend Playwright browser tests — PASS.
+- PostgreSQL checks, migrations and full PostgreSQL tests — PASS.
+- Non-mocked authenticated PostgreSQL live API Playwright suite — PASS.
+- The finance scope audit introduced `permission_scope_division_wide_ids` so department-scoped finance grants cannot be promoted to division-wide cashbook, expense, statement, report, reconciliation or job-labour-rate visibility. Regression tests cover department-only denial and division-wide grant retention.
+- A follow-up live E2E failure exposed two remaining calls to the removed broad-scope helper in `JobLabourRateView`; both were corrected to use the division-wide helper before this exact-head run.
+
+This closes the specific finance department-to-division scope escalation regression on this exact head. It does **not** close the full endpoint/action × role × division × department permission matrix. Remaining Phase 2 acceptance work includes endpoint-level denial/no-mutation tests across operational modules, export-to-source/report aggregate reconciliation, saved costing-template application into job estimates, Appendix formula mapping/edge cases, and final PDF-wide acceptance. Net profit remains pending until accounting classification, overhead allocation and tax/revenue basis are confirmed. PR #2 remains Draft/Open/Unmerged; this CI result is not a Phase 2 sign-off.
