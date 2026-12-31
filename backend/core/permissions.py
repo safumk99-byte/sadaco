@@ -268,6 +268,8 @@ def permission_scope_division_wide_ids(profile, permission_codes):
         return []
     if is_founder(profile):
         return None
+    if isinstance(permission_codes, str):
+        permission_codes = (permission_codes,)
     codes = tuple(code for code in permission_codes if code)
     if not codes:
         return []
