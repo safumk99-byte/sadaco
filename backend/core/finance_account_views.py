@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from .finance_models import FinanceAccount
 from .models import AuditEvent, Division
-from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids
 
 
 class FinanceAccountView(APIView):
