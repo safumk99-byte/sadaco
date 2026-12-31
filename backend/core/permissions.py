@@ -255,3 +255,30 @@ class HasConfiguredRolePermission(BasePermission):
         return bool(division_id and has_permission(
             profile, code, division_id=division_id
         ))
+
+
+def permission_scope_division_wide_ids(profile, permission_codes):
+    """Return only explicitly division-wide grants for finance-wide resources.
+
+    Department-scoped assignments must never be promoted to division-wide
+    financial visibility. None denotes an active global Founder/Super Admin
+    or explicit global permission assignment; [] means no division-wide grant.
+    """
+    if profile is None or profile.employment_status != "active":
+        return []
+    if is_founder(profile):
+        return None
+    codes = tuple(code for code in permission_codes if code)
+    if not codes:
+        return []
+    now = timezone.now()
+    assignments = StaffRole.objects.filter(
+        staff=profile,
+        role__permissions__code__in=codes,
+        valid_from__lte=now,
+    ).filter(Q(valid_until__isnull=True) | Q(valid_until__gt=now))
+    if assignments.filter(division__isnull=True, department__isnull=True).exists():
+        return None
+    return sorted(set(assignments.filter(
+        division__isnull=False, department__isnull=True
+    ).values_list("division_id", flat=True)))
