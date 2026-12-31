@@ -719,6 +719,9 @@ class FinanceCashbookTests(TestCase):
         record_design_approval(
             revision_id=revision.pk, reviewer_type="manager", decision="approved", actor=self.staff,
         )
+        revision.refresh_from_db()
+        self.assertEqual(revision.status, "approved")
+        self.assertIsNotNone(revision.locked_at)
         JobCard.objects.create(
             job_number="FIN-COVER-JOB-001", sales_order=first_order,
             approved_design_revision=revision, division=self.division,
