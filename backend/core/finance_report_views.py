@@ -17,9 +17,9 @@ class FinanceReportsView(APIView):
 
     def get(self,request):
         profile=active_staff_profile(request.user)
-        ids=permission_scope_division_ids(profile,"finance.cashbook.view")
+        ids=permission_scope_division_wide_ids(profile,("finance.cashbook.view","finance.expense.record"))
         if ids == []:
-            ids=permission_scope_division_ids(profile,"finance.expense.record")
+            ids=permission_scope_division_wide_ids(profile,("finance.expense.record",))
         if ids == []:
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Finance reporting access is not configured for your role.")
