@@ -11,9 +11,9 @@ from .purchasing_models import Supplier, SupplierInvoice, SupplierPayment
 
 
 def _finance_division_scope(profile):
-    ids = permission_scope_division_ids(profile, "finance.cashbook.view")
+    ids = permission_scope_division_wide_ids(profile, ("finance.cashbook.view", "finance.expense.record"))
     if ids == []:
-        ids = permission_scope_division_ids(profile, "finance.expense.record")
+        ids = permission_scope_division_wide_ids(profile, ("finance.expense.record",))
     if ids == []:
         raise PermissionDenied("Finance account statement access is not configured for your role.")
     return ids
