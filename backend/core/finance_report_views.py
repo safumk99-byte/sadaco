@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 from .finance_models import ExpenseRecord
 from .models import Department, DepartmentRevenueAllocation, Division, JobCard, PaymentRecord, SalesOrder
 from .job_costing_services import calculate_job_cost
-from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_wide_ids
 from .purchasing_models import SupplierInvoice, SupplierPayment
 
 
