@@ -21,11 +21,11 @@ class JobLabourRateView(APIView):
         profile = active_staff_profile(request.user)
         if profile is None:
             raise PermissionDenied("An active staff profile is required.")
-        if not is_founder(profile) and permission_scope_division_ids(profile, "finance.cashbook.view") == []:
+        if not is_founder(profile) and permission_scope_division_wide_ids(profile, "finance.cashbook.view") == []:
             raise PermissionDenied("Finance rate access is not configured for your role.")
         rows = JobLabourRate.objects.select_related("division", "staff", "created_by")
         if not is_founder(profile):
-            ids = permission_scope_division_ids(profile, "finance.cashbook.view")
+            ids = permission_scope_division_wide_ids(profile, "finance.cashbook.view")
             if ids is not None:
                 rows = rows.filter(division_id__in=ids)
         return Response([{
