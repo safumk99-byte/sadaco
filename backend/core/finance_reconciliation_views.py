@@ -42,7 +42,7 @@ class FinanceReconciliationView(APIView):
     permission_classes = [IsActiveStaff]
 
     def _scope(self, profile):
-        ids = permission_scope_division_ids(profile, "finance.cashbook.view")
+        ids = permission_scope_division_wide_ids(profile, ("finance.cashbook.view",))
         if ids == []:
             raise PermissionDenied("Cashbook permission is required for reconciliation.")
         return ids
@@ -109,7 +109,7 @@ class FinanceReconciliationLinesView(APIView):
 
     def _get(self, request, reconciliation_id):
         profile = active_staff_profile(request.user)
-        ids = permission_scope_division_ids(profile, "finance.cashbook.view")
+        ids = permission_scope_division_wide_ids(profile, "finance.cashbook.view")
         if ids == []:
             raise PermissionDenied("Cashbook permission is required for reconciliation.")
         try:
@@ -162,7 +162,7 @@ class FinanceReconciliationMatchView(APIView):
     @transaction.atomic
     def post(self, request, reconciliation_id, line_id):
         profile = active_staff_profile(request.user)
-        ids = permission_scope_division_ids(profile, "finance.cashbook.view")
+        ids = permission_scope_division_wide_ids(profile, "finance.cashbook.view")
         if ids == []:
             raise PermissionDenied("Cashbook permission is required for reconciliation.")
         try:
@@ -203,7 +203,7 @@ class FinanceReconciliationCompleteView(APIView):
     @transaction.atomic
     def post(self, request, reconciliation_id):
         profile = active_staff_profile(request.user)
-        ids = permission_scope_division_ids(profile, "finance.cashbook.view")
+        ids = permission_scope_division_wide_ids(profile, "finance.cashbook.view")
         if ids == []:
             raise PermissionDenied("Cashbook permission is required for reconciliation.")
         try:
