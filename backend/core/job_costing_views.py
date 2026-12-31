@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .job_costing_models import JobLabourRate
-from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids
 from .models import AuditEvent, Division, StaffProfile, staff_has_division_access
 
 
@@ -153,10 +153,10 @@ class JobPricingCalculatorView(APIView):
     permission_classes = [IsActiveStaff]
 
     def post(self, request):
-        from .permissions import has_permission
         profile = active_staff_profile(request.user)
         division_id = request.data.get("division")
-        if not (is_founder(profile) or has_permission(profile, "finance.cashbook.view", division_id=division_id)):
+        scope = permission_scope_division_wide_ids(profile, ("finance.cashbook.view",))
+        if not (is_founder(profile) or (scope is not None and division_id and str(division_id) in {str(value) for value in scope})):
             raise PermissionDenied("Pricing calculations are restricted to authorized finance users.")
 
         def number(field, *, required=True, default=None):
