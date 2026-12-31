@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Customer, PaymentRecord, SalesOrder
-from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_wide_ids
 from .purchasing_models import Supplier, SupplierInvoice, SupplierPayment
 
 
