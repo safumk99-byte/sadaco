@@ -640,3 +640,43 @@ This matrix consolidates the current implementation state. It is deliberately no
 2. Add missing endpoint/action authorization or business-rule implementation only where a concrete source gap is confirmed.
 3. Keep accounting policy-dependent Net Profit functionality blocked and visible; do not fabricate policy or rates.
 4. Once implementation-only actions are exhausted, run one consolidated exact-head verification batch and close findings from that batch. No intermediate CI/test runs are part of this plan.
+## Final PDF cross-check — Phase 2 scope and Part B constraints (2027-01-01)
+
+Source checked: `SADACO_ERP_Final_Requirements_v2.pdf`, version 1.0, final source-of-truth; Part A §§10–14, 21–24 and Part B §§27–42, Appendices A–D.
+
+### Part A — Phase 2 acceptance mapping
+
+| PDF requirement | Implementation evidence area | Current classification | Outstanding acceptance / boundary |
+|---|---|---|---|
+| §10 Inventory master, opening/purchase/issue/return/offcut/waste/closing, low stock, valuation and physical verification | Inventory material/rate APIs, StockMovement, offcut and stocktake workflows | Implemented in code; acceptance open | Confirm all movement types, valuation source and physical count adjustment against source ledger; supplier/reorder values remain user-configured. |
+| §11 Supplier → request → approval → PO → invoice → GRN → stock → payment | Purchasing request/order/invoice/GRN/payment services and stock provenance | Implemented in code; acceptance open | Reconcile PO line, invoice, accepted GRN quantity, stock receipt and payment balances across multi-line/partial receipts and concurrent payments. |
+| §13 QC checklist and evidence; failed inspection returns to production; delivery blocked until pass | QC inspection/checklist/evidence/rework/reinspection and delivery gate | Implemented in code; acceptance open | Demonstrate every checklist item and evidence path, failed/rework/reinspection, latest-pass gate, and division/department denial. |
+| §14 Delivery statuses, address/contact/staff/schedule/photos/customer confirmation; installation | Delivery job lifecycle, assignment and evidence APIs | Implemented in code; acceptance open | Confirm each listed status, customer confirmation and evidence lifecycle in authenticated UI/API acceptance. |
+| §12 Accounts: income/expenses, customer/supplier accounts, cash/bank/UPI, reports and job cost comparison | Finance records, cashbook, statements, gross profitability and job costing | Partially implemented | Cash movement and gross profitability exist. Full accrual P&L depends on controlled expense classification and inventory/purchase recognition; Net Profit stays pending. |
+| §§21–22 security, audit, final payment/approved credit, reversals | Permission evaluator, endpoint scope fixes, audit ledgers, delivery payment/credit gate | Implemented with acceptance gaps | Final endpoint/action × role × division × department matrix, reversal integrity and delivery denial cases. |
+| §23 daily/weekly/monthly/annual reports and stock valuation | Finance, inventory and operational reports/exports | Partially implemented | Map each required report metric and period to source records; do not equate cashbook movement with profit. |
+| §24 Phase 2 scope | Inventory, purchasing, CNC, QC, accounts, delivery/installation | Scope implemented; phase sign-off pending | Requires final exact-head tests and Founder review; Phase 3 items are not counted as Phase 2 deliverables. |
+
+### Part B — supplied values and formula constraints
+
+| PDF sections | Required rule | Implementation constraint / acceptance |
+|---|---|---|
+| §§28–32, Appendix B | Supplied material purchase rates and sheet areas; missing retail rates blank; purchase and retail separate | Never replace missing retail or purchase rates with zero/default; verify effective-dated rate snapshots and sq-ft conversions. |
+| §§33–34, Appendix B | Laser cutting ₹20/min, engraving ₹25/min; CNC Multy Wood 5/6 mm ₹50/sq ft and 8 mm ₹60/sq ft | Verify multiple operations and exact supplied rate; other CNC materials/thicknesses stay configurable. |
+| §§35–36, Appendix B | Monthly salaries ₹25,000/₹15,000/₹11,000/₹10,000; 214.5 productive hours/month; Shibili/Sakeer work rates not supplied | Seed only supplied salaries/rates; no Shibili/Sakeer work-based rate; job labour attribution must not post salary twice. |
+| §37 | Actual nesting, reusable offcuts and unusable wastage; no fixed universal wastage percentage | Reconcile issue = consumed + reusable offcut + unusable waste using source quantities and preserve cost provenance. |
+| §§38–40, Appendix A | Full job cost, estimate vs actual, profit, margin, markup, multiple pricing modes and templates | Confirm all categories, formula denominator, incomplete cost behavior, historical rates, and saved-template application; no inferred rates. |
+| §41 | Purchase, stock, rate history and PDF/Excel exports | Reconcile row sets and amounts to source ledgers for filtered and empty datasets, including multi-line/partial receipt cases. |
+| §42, Appendix C/D | Screens, role permissions and open configuration | Founder-only configuration and all role/department boundaries require endpoint-level acceptance; unsupplied items remain configurable, not fabricated. |
+
+### Source-PDF decisions preserved
+
+- Document control explicitly prohibits inventing unspecified rates, taxes, thresholds and overhead allocation.
+- The source specifies overhead allocation as Founder-configurable but does not supply a percentage or allocation driver. No automatic overhead amount may be inferred.
+- The source supplies salary-based labour allocation and explicitly prohibits double-counting salary in P&L.
+- The source requires retail rates for Indian/Mirror and several acrylic variants to remain blank until supplied; work-based rates for Shibili and Sakeer are not supplied.
+- This cross-check does not certify all listed UI workflows or acceptance tests. It narrows final work to evidence-backed gaps; Phase 2 is not signed off by this document update.
+
+### Next implementation boundary
+
+Do not add an automatic P&L/overhead calculation or fabricate a missing rate. The next code changes must be driven by a concrete missing endpoint/UI/business rule discovered in the remaining source review. The final consolidated test batch remains deferred as requested.
