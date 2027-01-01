@@ -76,6 +76,13 @@ class MachineOperationTests(TestCase):
             staff=self.manager, role=scoped_role,
             division=self.job.division, department=self.job.department,
         )
+        # Machine rates are division-level configuration; a department-only
+        # grant must not expose the division-wide rate catalogue.
+        rates_response = self.client.get("/api/production/machine-rates/")
+        self.assertEqual(rates_response.status_code, 200, rates_response.data)
+        rate_items = rates_response.data.get("results", []) if isinstance(rates_response.data, dict) else rates_response.data
+        self.assertEqual(rate_items, [])
+
         with self.assertRaises(ValidationError):
             record_machine_operation(
                 job_card_id=sibling_job.pk,
