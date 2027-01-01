@@ -596,3 +596,10 @@ This map records the implemented calculation path in `backend/core/job_costing_s
 - Machine schedules remain job-linked operational records. Their read queryset now includes records from explicitly granted divisions or records whose JobCard belongs to an explicitly granted department, rather than promoting a department grant to all schedules in its division.
 - Schedule creation and transitions continue to enforce machine/job division match, approved locked design revision, cutting file membership, active operator, schedule overlap, machine availability and downtime/waste completion rules.
 - No test or CI was run in this implementation-only batch. Department-vs-sibling schedule read isolation remains part of final consolidated verification.
+
+## Additional endpoint permission audit — 2027-01-01
+
+- Machine maintenance list/create/transition and machine KPI endpoints now use division-wide scope for division-owned machine assets. A department-only machine grant no longer exposes maintenance history or KPI aggregates for sibling departments through the parent division.
+- Supplier Invoice and Supplier Payment read querysets now use the explicit division-wide `purchasing.finance.view` scope. Department-only finance grants cannot expose all invoices/payments in the parent division.
+- Supplier Payment queryset previously referenced `permission_scope_division_ids` without importing it, which could raise a runtime NameError on the list endpoint. The endpoint now uses the imported division-wide helper consistently with Supplier Invoice.
+- These are targeted queryset authorization/runtime fixes; the complete endpoint/action × role × division × department matrix remains open for final consolidated acceptance. No tests or CI were run in this implementation-only batch.
