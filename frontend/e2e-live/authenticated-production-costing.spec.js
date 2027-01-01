@@ -96,7 +96,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
     ] },
   });
   expect(initialAppliedTemplate.status()).toBe(201, await initialAppliedTemplate.text());
-  const initialApplied = await appliedTemplate.json();
+  const initialApplied = await initialAppliedTemplate.json();
   expect(initialApplied.template_id).toBe(initialTemplate.id);
   expect(initialApplied.job_card_id).toBe(job.id);
   expect(initialApplied.created_count).toBe(2);
