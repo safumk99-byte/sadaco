@@ -16,7 +16,7 @@ from .permissions import IsActiveStaff, active_staff_profile, permission_scope_d
 
 
 def _scope(qs, profile):
-    ids = permission_scope_division_ids(profile, "production.machine.record")
+    ids = permission_scope_division_wide_ids(profile, "production.machine.record")
     return qs if ids is None else qs.filter(machine__division_id__in=ids) if ids else qs.none()
 
 
@@ -80,7 +80,7 @@ class MachineMaintenanceView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         machine = MachineAsset.objects.filter(pk=data["machine"], is_active=True).first()
-        allowed_divisions = permission_scope_division_ids(profile, "production.machine.record")
+        allowed_divisions = permission_scope_division_wide_ids(profile, "production.machine.record")
         if machine is None or (allowed_divisions is not None and machine.division_id not in allowed_divisions):
             raise NotFound("Machine not found.")
         if machine.status == MachineAsset.Status.OUT_OF_SERVICE:
@@ -104,7 +104,7 @@ class MachineMaintenanceTransitionView(APIView):
         record = MachineMaintenanceRecord.objects.select_for_update().select_related("machine").filter(pk=record_id).first()
         if record is None:
             raise NotFound("Maintenance record not found.")
-        scoped = permission_scope_division_ids(profile, "production.machine.record")
+        scoped = permission_scope_division_wide_ids(profile, "production.machine.record")
         if scoped is not None and record.machine.division_id not in scoped:
             raise NotFound("Maintenance record not found.")
         serializer = MaintenanceTransitionSerializer(data=request.data)
@@ -161,7 +161,7 @@ class MachineKPIView(APIView):
     def get(self, request):
         profile = active_staff_profile(request.user)
         machines = MachineAsset.objects.all()
-        ids = permission_scope_division_ids(profile, "production.machine.record")
+        ids = permission_scope_division_wide_ids(profile, "production.machine.record")
         if ids is not None:
             machines = machines.filter(division_id__in=ids) if ids else machines.none()
         start_raw, end_raw = request.query_params.get("from"), request.query_params.get("to")
