@@ -1,12 +1,13 @@
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .delivery_models import DeliveryJob
 from .delivery_services import create_delivery_job, transition_delivery
-from .models import JobCard, Permission, Role, RolePermission, StoredFile
+from .models import JobCard, Permission, Role, RolePermission, StoredFile, StaffProfile, StaffDivision
 from .qc_services import record_qc_inspection
 from .tests_production_api import ProductionAPITests
 
@@ -93,6 +94,26 @@ class DeliveryWorkflowTests(TestCase):
         delivery_ids = {str(item["id"]) for item in delivery_items}
         self.assertIn(str(own_delivery.pk), delivery_ids)
         self.assertNotIn(str(sibling_delivery.pk), delivery_ids)
+
+
+    def test_same_division_staff_without_delivery_permission_cannot_create_delivery(self):
+        user = get_user_model().objects.create_user(
+            username="delivery-same-division-denied", password="test-password-123"
+        )
+        staff = StaffProfile.objects.create(user=user, display_name="Delivery No Permission")
+        StaffDivision.objects.create(staff=staff, division=self.job.division)
+        client = APIClient()
+        client.force_authenticate(user)
+        before = DeliveryJob.objects.filter(job_card=self.job).count()
+        response = client.post("/api/production/deliveries/", {
+            "job_card": str(self.job.pk),
+            "delivery_address": "Permission test address",
+            "contact_name": "Customer",
+            "contact_phone": "9000000000",
+            "installation_required": False,
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(DeliveryJob.objects.filter(job_card=self.job).count(), before)
 
     def test_delivery_creation_is_blocked_by_unpaid_balance_without_founder_credit(self):
         self.job.sales_order.approved_credit = False
