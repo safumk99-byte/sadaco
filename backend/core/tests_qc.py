@@ -1,9 +1,10 @@
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
+from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 
-from .models import JobCard, ProductionStage, Permission, Role, RolePermission, StoredFile
+from .models import JobCard, ProductionStage, Permission, Role, RolePermission, StoredFile, StaffProfile, StaffDivision
 from .qc_models import QCInspection
 from .qc_services import record_qc_inspection
 from .tests_production_api import ProductionAPITests
@@ -295,6 +296,26 @@ class QCInspectionTests(TestCase):
         }, format="json")
         self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), 0)
+
+
+    def test_same_division_staff_without_qc_permission_cannot_create_inspection(self):
+        user = get_user_model().objects.create_user(
+            username="qc-same-division-denied", password="test-password-123"
+        )
+        staff = StaffProfile.objects.create(user=user, display_name="QC No Permission")
+        StaffDivision.objects.create(staff=staff, division=self.job.division)
+        client = APIClient()
+        client.force_authenticate(user)
+        before = QCInspection.objects.filter(job_card=self.job).count()
+        response = client.post("/api/production/qc-inspections/", {
+            "job_card": str(self.job.pk),
+            "checklist_results": self.results,
+            "defects": [],
+            "evidence_file": str(self.evidence.pk),
+            "remarks": "Same-division user without QC permission must be denied.",
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(QCInspection.objects.filter(job_card=self.job).count(), before)
 
     def test_qc_api_rejects_evidence_from_another_division(self):
         from .models import Division, StaffProfile, StaffDivision
