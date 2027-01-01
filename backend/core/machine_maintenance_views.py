@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from .machine_schedule_models import MachineAsset, MachineSchedule, MachineMaintenanceRecord
 from .models import AuditEvent, StaffProfile, StoredFile, staff_has_division_access
-from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_wide_ids
 
 
 def _scope(qs, profile):
