@@ -567,3 +567,11 @@ This map records the implemented calculation path in `backend/core/job_costing_s
 - No unsupported material, machine, labour, retail, tax or overhead rate is introduced by this mapping.
 
 **Acceptance still required:** verify each row against the source PDF's exact Appendix A/C formula wording, UI display and authenticated exact-head tests in the final consolidated test batch. This mapping alone is not Phase 2 sign-off.
+
+## Finance report / export period contract — 2027-01-01
+
+- FinanceReportsView now validates `date_from` and `date_to` as strict ISO `YYYY-MM-DD` values and rejects reversed ranges with field-level API validation errors.
+- OperationalExportView already applies the same date contract before dataset extraction. Profitability export delegates to FinanceReportsView with the same request query parameters, so report and export share the same period validation and report aggregates.
+- Job-costing export filters by SalesOrder `order_date`, matching the Finance report's in-period order set. Job-cost rows remain one row per JobCard; Finance report job-cost total is the sum of all complete JobCards for every in-period order, and remains unavailable if any in-period order has no JobCard or any related job cost is incomplete.
+- Purchase export is line-level (one row per PurchaseOrderLine); stock export is movement-ledger-level (one row per StockMovement). Their totals must be reconciled at their source-ledger grain, not compared directly to order-level report totals without grouping.
+- No test or CI was run for this implementation-only batch. Numeric source-ledger reconciliation and edge-case acceptance remain in the final consolidated verification batch.
