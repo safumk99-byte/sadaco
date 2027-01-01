@@ -589,3 +589,10 @@ This map records the implemented calculation path in `backend/core/job_costing_s
 - Stock ledger balances remain derived from immutable StockMovement rows; stock corrections continue to use compensating reversals and approved stocktake adjustments. Offcut issue/return retains source issue and unit-rate snapshot provenance.
 - No stock valuation method, reorder threshold, wastage percentage or missing rate was inferred or introduced. These remain governed by configured source values.
 - No tests or CI were run during this implementation-only batch; consolidated final verification remains pending.
+
+## Machine schedule department visibility boundary — 2027-01-01
+
+- Machine asset registry is division-level configuration; list visibility now requires an explicit division-wide `production.machine.record` grant (or Founder/global access). Department-only grants no longer expose all registered machines in their parent division.
+- Machine schedules remain job-linked operational records. Their read queryset now includes records from explicitly granted divisions or records whose JobCard belongs to an explicitly granted department, rather than promoting a department grant to all schedules in its division.
+- Schedule creation and transitions continue to enforce machine/job division match, approved locked design revision, cutting file membership, active operator, schedule overlap, machine availability and downtime/waste completion rules.
+- No test or CI was run in this implementation-only batch. Department-vs-sibling schedule read isolation remains part of final consolidated verification.
