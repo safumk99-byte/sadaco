@@ -1,13 +1,15 @@
+from decimal import Decimal, InvalidOperation
+
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.shortcuts import get_object_or_404
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .job_costing_models import JobCostingTemplate
-from .models import AuditEvent, Division
+from .job_costing_models import JobCostEstimate, JobCostingTemplate
+from .models import AuditEvent, Division, JobCard
 from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids
 
 
@@ -27,10 +29,10 @@ class JobCostingTemplateView(APIView):
 
     def get(self, request):
         profile = active_staff_profile(request.user)
-        if not (is_founder(profile) or permission_scope_division_wide_ids(profile, "finance.cashbook.view") != []):
+        ids = permission_scope_division_wide_ids(profile, "finance.cashbook.view")
+        if not is_founder(profile) and ids == []:
             raise PermissionDenied("Job costing template access is restricted to authorized finance users.")
         rows = JobCostingTemplate.objects.select_related("division", "created_by")
-        ids = permission_scope_division_wide_ids(profile, "finance.cashbook.view")
         if not is_founder(profile) and ids is not None:
             rows = rows.filter(division_id__in=ids)
         division = request.query_params.get("division")
@@ -44,53 +46,7 @@ class JobCostingTemplateView(APIView):
     def post(self, request):
         profile = active_staff_profile(request.user)
         if not is_founder(profile):
-                raise PermissionDenied("Only Founder may apply reusable costing templates.")
-            if job.division_id != template.division_id:
-                raise ValidationError({"job_card": "The job card and costing template must belong to the same division."})
-            supplied = request.data.get("line_amounts")
-            if not isinstance(supplied, list) or len(supplied) != len(template.template_lines):
-                raise ValidationError({"line_amounts": "Provide one verified positive amount for every template line."})
-            amounts = []
-            for index, raw in enumerate(supplied):
-                try:
-                    amount = Decimal(str(raw))
-                except Exception:
-                    raise ValidationError({"line_amounts": f"Line {index + 1} requires a valid verified amount."})
-                if not amount.is_finite() or amount <= 0:
-                    raise ValidationError({"line_amounts": f"Line {index + 1} amount must be finite and greater than zero."})
-                amounts.append(amount)
-            latest_revision = job.cost_estimates.order_by("-revision").values_list("revision", flat=True).first() or 0
-            revision = latest_revision + 1
-            created = []
-            for line, amount in zip(template.template_lines, amounts):
-                estimate = JobCostEstimate(
-                    job_card=job, cost_type=line["cost_type"],
-                    description=str(line["description"]).strip(), amount=amount,
-                    planned_quantity=line.get("planned_quantity") or None,
-                    planned_unit=str(line.get("planned_unit", "")),
-                    planned_minutes=line.get("planned_minutes") or None,
-                    planned_area_sq_ft=line.get("planned_area_sq_ft") or None,
-                    planned_hours=line.get("planned_hours") or None,
-                    planned_rate=line.get("planned_rate") or None,
-                    planned_layout_notes=str(line.get("planned_layout_notes", "")),
-                    revision=revision, source_reference=f"costing-template:{template.pk}",
-                    created_by=profile,
-                )
-                estimate.save()
-                created.append({
-                    "id": str(estimate.pk), "cost_type": estimate.cost_type,
-                    "description": estimate.description, "amount": str(estimate.amount),
-                    "revision": estimate.revision,
-                })
-            AuditEvent.objects.create(
-                actor=profile, entity_type="JobCostingTemplate", entity_id=template.pk,
-                action="template_applied_to_job",
-                after_data={"job_card_id": str(job.pk), "revision": revision, "estimate_ids": [row["id"] for row in created]},
-            )
-            return Response({"template_id": str(template.pk), "job_card": str(job.pk), "revision": revision, "estimates": created}, status=status.HTTP_201_CREATED)
-
-        if not is_founder(profile):
-            raise PermissionDenied("Only Founder may create or change reusable costing templates.")
+            raise PermissionDenied("Only Founder may create reusable costing templates.")
         try:
             division = Division.objects.get(pk=request.data.get("division"), is_active=True)
         except (Division.DoesNotExist, ValueError, TypeError):
@@ -136,3 +92,67 @@ class JobCostingTemplateView(APIView):
 
     def delete(self, request):
         raise ValidationError({"detail": "Costing templates are retained for audit; deactivate them instead."})
+
+
+class ApplyJobCostingTemplateView(APIView):
+    permission_classes = [IsActiveStaff]
+
+    @transaction.atomic
+    def post(self, request, job_card_id):
+        profile = active_staff_profile(request.user)
+        if not is_founder(profile):
+            raise PermissionDenied("Only Founder may apply reusable costing templates.")
+        job = get_object_or_404(JobCard.objects.select_for_update().select_related("division"), pk=job_card_id)
+        template = get_object_or_404(
+            JobCostingTemplate.objects.select_for_update(),
+            pk=request.data.get("template_id"), is_active=True,
+        )
+        if job.division_id != template.division_id:
+            raise ValidationError({"template_id": "The job card and template must belong to the same division."})
+        lines = template.template_lines
+        supplied = request.data.get("line_amounts")
+        if not isinstance(supplied, list) or len(supplied) != len(lines):
+            raise ValidationError({"line_amounts": "Provide one verified positive amount for every template line."})
+        amounts = []
+        for index, raw in enumerate(supplied):
+            value = raw.get("amount") if isinstance(raw, dict) else raw
+            try:
+                amount = Decimal(str(value))
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValidationError({"line_amounts": f"Line {index + 1} requires a valid verified amount."})
+            if not amount.is_finite() or amount <= 0:
+                raise ValidationError({"line_amounts": f"Line {index + 1} amount must be finite and greater than zero."})
+            amounts.append(amount)
+        latest = job.cost_estimates.order_by("-revision").values_list("revision", flat=True).first() or 0
+        revision = latest + 1
+        created = []
+        for line, amount in zip(lines, amounts):
+            estimate = JobCostEstimate(
+                job_card=job, cost_type=line["cost_type"],
+                description=str(line["description"]).strip(), amount=amount,
+                planned_quantity=line.get("planned_quantity") or None,
+                planned_unit=str(line.get("planned_unit", "")),
+                planned_minutes=line.get("planned_minutes") or None,
+                planned_area_sq_ft=line.get("planned_area_sq_ft") or None,
+                planned_hours=line.get("planned_hours") or None,
+                planned_rate=line.get("planned_rate") or None,
+                planned_layout_notes=str(line.get("planned_layout_notes", "")),
+                revision=revision, source_reference=f"costing-template:{template.pk}",
+                created_by=profile,
+            )
+            estimate.full_clean()
+            estimate.save()
+            created.append({
+                "id": str(estimate.pk), "cost_type": estimate.cost_type,
+                "description": estimate.description, "amount": str(estimate.amount),
+                "revision": estimate.revision,
+            })
+        AuditEvent.objects.create(
+            actor=profile, entity_type="JobCostingTemplate", entity_id=template.pk,
+            action="template_applied_to_job",
+            after_data={"job_card_id": str(job.pk), "revision": revision, "estimate_ids": [row["id"] for row in created]},
+        )
+        return Response({
+            "template_id": str(template.pk), "job_card_id": str(job.pk),
+            "estimate_revision": revision, "created_count": len(created), "estimates": created,
+        }, status=status.HTTP_201_CREATED)
