@@ -22,7 +22,7 @@ from .finance_report_views import FinanceReportsView
 from .finance_statement_views import FinanceStatementOptionsView, CustomerAccountStatementView, SupplierAccountStatementView
 from .finance_account_views import FinanceAccountView
 from .job_costing_views import JobLabourRateView, JobPricingCalculatorView
-from .job_costing_template_views import JobCostingTemplateView
+from .job_costing_template_views import ApplyJobCostingTemplateView, JobCostingTemplateView
 from .finance_reconciliation_views import FinanceReconciliationView, FinanceReconciliationLinesView, FinanceReconciliationMatchView, FinanceReconciliationCompleteView
 from .report_export_views import OperationalExportView
 
@@ -85,6 +85,7 @@ urlpatterns = [
     path("finance/job-labour-rates/", JobLabourRateView.as_view(), name="finance-job-labour-rates"),
     path("finance/pricing-calculator/", JobPricingCalculatorView.as_view(), name="finance-pricing-calculator"),
     path("finance/job-costing-templates/", JobCostingTemplateView.as_view(), name="finance-job-costing-templates"),
+    path("job-cards/<uuid:job_card_id>/costing/apply-template/", ApplyJobCostingTemplateView.as_view(), name="job-card-costing-apply-template"),
     path("founder-configuration/", FounderConfigurationView.as_view(), name="founder-configuration"),
     path("health/", health, name="api-health"),
     path("files/upload/", PrivateFileUploadView.as_view(), name="private-file-upload"),
