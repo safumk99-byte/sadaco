@@ -11,7 +11,7 @@ from .machine_serializers import (
 )
 from .machine_services import record_machine_operation, seed_supplied_machine_rates
 from .models import AuditEvent
-from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids, permission_scope_dimensions
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids, permission_scope_dimensions
 
 
 def _machine_scope(queryset, profile, *, job_linked=False):
@@ -25,9 +25,9 @@ def _machine_scope(queryset, profile, *, job_linked=False):
             | Q(job_card__department_id__in=scope["department_ids"])
         )
     # Machine rates are division-level configuration, not department-owned.
-    division_ids = set(scope["division_ids"]) | set(
-        permission_scope_division_ids(profile, "production.machine.record") or []
-    )
+    division_ids = permission_scope_division_wide_ids(profile, "production.machine.record")
+    if division_ids is None:
+        return queryset
     return queryset.filter(division_id__in=division_ids)
 
 
