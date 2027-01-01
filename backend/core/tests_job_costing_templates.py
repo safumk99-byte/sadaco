@@ -84,8 +84,8 @@ class JobCostingTemplateAPITests(TestCase):
             "/api/finance/job-costing-templates/",
             {"division": str(self.division.pk)},
         )
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data, [])
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertIn("restricted", str(response.data).lower())
 
     def test_non_founder_cannot_create_costing_templates(self):
         user = get_user_model().objects.create_user(username="template-manager", password="test-password-123")
