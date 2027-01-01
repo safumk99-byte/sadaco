@@ -74,7 +74,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const job = await jobResponse.json();
   expect(job.stages).toHaveLength(8);
 
-  const templateResponse = await request.post("/api/finance/job-costing-templates/", {
+  const initialTemplateResponse = await request.post("/api/finance/job-costing-templates/", {
     headers: await csrf(request),
     data: {
       division: order.division,
@@ -86,21 +86,21 @@ test("authenticated design approval and machine costing workflow", async ({ requ
       ],
     },
   });
-  expect(templateResponse.status()).toBe(201, await templateResponse.text());
-  const template = await templateResponse.json();
-  const appliedTemplate = await request.post("/api/job-cards/" + job.id + "/costing/apply-template/", {
+  expect(initialTemplateResponse.status()).toBe(201, await initialTemplateResponse.text());
+  const initialTemplate = await initialTemplateResponse.json();
+  const initialAppliedTemplate = await request.post("/api/job-cards/" + job.id + "/costing/apply-template/", {
     headers: await csrf(request),
-    data: { template_id: template.id, line_amounts: [
+    data: { template_id: initialTemplate.id, line_amounts: [
       { line_index: 0, amount: "200" },
       { line_index: 1, amount: "75" },
     ] },
   });
-  expect(appliedTemplate.status()).toBe(201, await appliedTemplate.text());
-  const applied = await appliedTemplate.json();
-  expect(applied.template_id).toBe(template.id);
-  expect(applied.job_card_id).toBe(job.id);
-  expect(applied.created_count).toBe(2);
-  expect(applied.estimates.map((row) => Number(row.amount))).toEqual([200, 75]);
+  expect(initialAppliedTemplate.status()).toBe(201, await initialAppliedTemplate.text());
+  const initialApplied = await appliedTemplate.json();
+  expect(initialApplied.template_id).toBe(initialTemplate.id);
+  expect(initialApplied.job_card_id).toBe(job.id);
+  expect(initialApplied.created_count).toBe(2);
+  expect(initialApplied.estimates.map((row) => Number(row.amount))).toEqual([200, 75]);
 
   // Exercise the live stock-to-job-cost chain, including physical reconciliation.
   const materialsResponse = await request.get("/api/inventory/materials/");
