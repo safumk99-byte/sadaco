@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -13,11 +14,13 @@ from .machine_schedule_serializers import (
 from .machine_schedule_services import (
     create_machine_asset, create_machine_schedule, transition_machine_schedule,
 )
-from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids, permission_scope_dimensions
 
 
 def _scope(queryset, profile):
-    division_ids = permission_scope_division_ids(profile, "production.machine.record")
+    # Registered machines are division-level assets; department-only grants
+    # must not expose the division's full machine inventory.
+    division_ids = permission_scope_division_wide_ids(profile, "production.machine.record")
     if division_ids is None:
         return queryset
     if not division_ids:
@@ -102,9 +105,14 @@ class MachineScheduleViewSet(viewsets.ModelViewSet):
             "machine", "job_card", "production_stage", "approved_design_revision",
             "cutting_file", "assigned_to", "completion_evidence",
         )
-        division_ids = permission_scope_division_ids(profile, "production.machine.record")
-        if division_ids is not None:
-            qs = qs.filter(machine__division_id__in=division_ids) if division_ids else qs.none()
+        scope = permission_scope_dimensions(profile, "production.machine.record")
+        if scope is not None:
+            division_ids = scope["division_ids"]
+            department_ids = scope["department_ids"]
+            qs = qs.filter(
+                Q(machine__division_id__in=division_ids)
+                | Q(job_card__department_id__in=department_ids)
+            ) if division_ids or department_ids else qs.none()
         machine_id = self.request.query_params.get("machine")
         job_id = self.request.query_params.get("job_card")
         schedule_status = self.request.query_params.get("status")
