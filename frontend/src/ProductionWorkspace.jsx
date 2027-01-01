@@ -23,6 +23,7 @@ export default function ProductionWorkspace({user,options,onError}) {
  const [costingTemplates,setCostingTemplates]=useState([]);
  const [templateForm,setTemplateForm]=useState({division:"",name:"",product_type:"",description:"",template_lines:'[{"cost_type":"material","description":"Material usage","planned_unit":"sq_ft"},{"cost_type":"laser_cutting","description":"Laser cutting time","planned_unit":"minute"},{"cost_type":"labour","description":"Production labour","planned_unit":"hour"}]'});
  const [selectedTemplate,setSelectedTemplate]=useState("");
+ const [templateAmounts,setTemplateAmounts]=useState([]);
  const [pricingForm,setPricingForm]=useState({division:"",total_cost:"",quantity:"1",pricing_mode:"percentage_markup",fixed_profit_per_unit:"",markup_percentage:"",target_margin_percentage:"",entered_unit_price:"",discount_percentage:"0"});
  const [pricingResult,setPricingResult]=useState(null);
  const [labourRateForm,setLabourRateForm]=useState({division:"",staff:"",hourly_rate:"",effective_from:new Date().toISOString().slice(0,10),productive_hours_month:"214.5",notes:""});
@@ -60,6 +61,16 @@ export default function ProductionWorkspace({user,options,onError}) {
    planned_minutes:line.planned_minutes??"",planned_area_sq_ft:line.planned_area_sq_ft??"",
    planned_hours:line.planned_hours??"",planned_rate:line.planned_rate??"",
    planned_layout_notes:line.planned_layout_notes??""}));
+ }
+ async function applyCostingTemplate() {
+  if(!selected||!selectedTemplate){onError("Select a job card and an active costing template.");return;}
+  const template=costingTemplates.find(row=>row.id===selectedTemplate);
+  if(!template)return;
+  const line_amounts=template.template_lines.map((line,index)=>({amount:templateAmounts[index]||""}));
+  if(line_amounts.some(row=>!row.amount||!Number.isFinite(Number(row.amount))||Number(row.amount)<=0)){onError("Enter a verified positive amount for every template line.");return;}
+  setSaving(true);
+  try{await api.post(`/job-cards/${selected.id}/costing/apply-template/`,{template_id:template.id,line_amounts});setSelectedTemplate("");setTemplateAmounts([]);await loadCosting();}
+  catch(error){onError(error.message);}finally{setSaving(false);}
  }
  async function deactivateTemplate(template) {
   try {
@@ -303,8 +314,10 @@ export default function ProductionWorkspace({user,options,onError}) {
     <button className="primary" disabled={saving}>{saving?"Saving…":"Save costing template"}</button>
    </form>
    <div className="table-scroll"><table><thead><tr><th>Division</th><th>Template</th><th>Product type</th><th>Lines</th><th>Status</th><th>Action</th></tr></thead><tbody>{costingTemplates.map(t=><tr key={t.id}><td>{t.division_name}</td><td>{t.name}</td><td>{t.product_type||"—"}</td><td>{t.template_lines.length}</td><td>{t.is_active?"Active":"Inactive"}</td><td>{t.is_active&&<button className="secondary" onClick={()=>deactivateTemplate(t)}>Deactivate</button>}</td></tr>)}</tbody></table></div>
-   <label>Load template lines into the current job estimate<select value={selectedTemplate} onChange={e=>setSelectedTemplate(e.target.value)}><option value="">Select template</option>{costingTemplates.filter(t=>t.is_active&&(!selected?.division||String(t.division)===String(selected.division))).map(t=><option key={t.id} value={t.id}>{t.division_name} — {t.name}</option>)}</select></label>
-   {costingTemplates.find(t=>t.id===selectedTemplate&&(!selected?.division||String(t.division)===String(selected.division)))?.template_lines.map((line,index)=><div className="toolbar" key={index}><span>{line.description} · {line.cost_type.replaceAll("_"," ")}</span><button type="button" className="secondary" onClick={()=>loadTemplateLine(line)}>Use this estimate line</button></div>)}
+   <label>Apply template to selected job card<select value={selectedTemplate} disabled={!selected} onChange={e=>{const id=e.target.value;setSelectedTemplate(id);const template=costingTemplates.find(row=>row.id===id);setTemplateAmounts(template?template.template_lines.map(()=> ""):[]);}}><option value="">Select template</option>{costingTemplates.filter(t=>t.is_active&&selected&&String(t.division)===String(selected.division)).map(t=><option key={t.id} value={t.id}>{t.division_name} — {t.name}</option>)}</select></label>
+   {!selected&&<p className="muted">Open a job card first to apply a costing template.</p>}
+   {costingTemplates.find(t=>t.id===selectedTemplate)?.template_lines.map((line,index)=><div className="form-grid" key={index}><label>{line.description} · {line.cost_type.replaceAll("_"," ")} — verified amount (INR)<input type="number" min="0.0001" step="0.0001" required value={templateAmounts[index]||""} onChange={e=>setTemplateAmounts(values=>values.map((value,i)=>i===index?e.target.value:value))}/></label></div>)}
+   {selectedTemplate&&<button type="button" className="primary" disabled={saving||!selected} onClick={applyCostingTemplate}>{saving?"Applying…":"Apply template to job estimate"}</button>}
   </div>}
   {canConfigureLabour&&<div className="panel create-form">
    <div className="panel-head"><div><h3>Labour rate configuration</h3><p className="muted">Founder-managed effective-dated hourly cost rates. Employee-specific rates override the division default.</p></div><button type="button" className="secondary" disabled={!labourRateForm.division} onClick={seedSuppliedLabourRates}>Load supplied salary rates</button></div>
