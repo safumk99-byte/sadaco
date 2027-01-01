@@ -575,3 +575,10 @@ This map records the implemented calculation path in `backend/core/job_costing_s
 - Job-costing export filters by SalesOrder `order_date`, matching the Finance report's in-period order set. Job-cost rows remain one row per JobCard; Finance report job-cost total is the sum of all complete JobCards for every in-period order, and remains unavailable if any in-period order has no JobCard or any related job cost is incomplete.
 - Purchase export is line-level (one row per PurchaseOrderLine); stock export is movement-ledger-level (one row per StockMovement). Their totals must be reconciled at their source-ledger grain, not compared directly to order-level report totals without grouping.
 - No test or CI was run for this implementation-only batch. Numeric source-ledger reconciliation and edge-case acceptance remain in the final consolidated verification batch.
+
+## Delivery staff eligibility enforcement — 2027-01-01
+
+- Delivery scheduling now accepts only an active StaffProfile whose linked user account is active and who has division access to the delivery job.
+- The same active-staff and division-membership invariant is enforced by DeliveryJob model validation, protecting service/API writes and model-level validation paths.
+- This prevents inactive or disabled staff from being newly assigned to scheduled delivery work. Existing historical assignment records are not rewritten.
+- No test or CI was run in this implementation-only batch; inactive-staff and cross-division assignment regressions are reserved for the consolidated final verification.
