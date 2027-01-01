@@ -539,3 +539,31 @@ This closes the specific finance department-to-division scope escalation regress
 - Department-only finance grants are no longer promoted to division-wide export scope. Other operational exports retain their module-specific division scope.
 - This is an implementation change only; no test or CI run has been started per the current implementation-first work plan. Exact-head permission regression and export source reconciliation remain part of the single final verification batch.
 - PR #2 remains Draft/Open/Unmerged.
+
+## Appendix A/C job-cost formula and provenance map — 2027-01-01
+
+This map records the implemented calculation path in `backend/core/job_costing_services.py` and the source records used. It is an implementation trace, not a claim that every configuration/rate is populated.
+
+| Cost / comparison category | Calculation and source provenance | Snapshot / completeness behavior |
+|---|---|---|
+| Material issue / return | Each active job-linked stock movement contributes `quantity × unit_rate`; OUT movements add and IN movements subtract. Source: immutable `StockMovement` records (JOB_ISSUE, RETURN, OFFCUT_RETURN, OFFCUT_ISSUE and compensating REVERSAL), excluding reversals of WASTAGE rows. | Missing movement rate blocks complete actual cost. Reversals remain compensating ledger entries; no source row is overwritten. |
+| Wastage | Active WASTAGE movement contributes `quantity × unit_rate`. Wastage is separated from the net material subtotal by subtracting wastage from the material subtotal, then added once as its own category in the known total. | Wastage requires a rate and source issue. Reversed wastage rows are excluded. Wastage quantity is separately visible in physical reconciliation. |
+| Reusable offcut | OFFCUT_RETURN is an inward stock movement and reduces net material consumption; OFFCUT_ISSUE is an outward movement and adds material consumption. Reusable offcut quantity is reported separately from unusable wastage. | Linked issue quantity must reconcile to actual quantity + wastage + reusable offcut; otherwise closure/current actual remains incomplete. |
+| Machine / CNC / laser | Sum of immutable `MachineOperation.total_cost`; category mapping uses operation type (laser_cutting, laser_engraving, cnc, fallback machine). Physical dimensions use recorded duration_minutes and CNC area_sq_ft. | Machine rate and cost are snapshotted on operation records; missing/invalid rate handling is enforced when operations are recorded. |
+| Labour | Sum of completed `WorkTimeEntry.labour_cost_snapshot`; hours are duration_seconds ÷ 3600. | Missing snapshot blocks complete actual cost. Open timers block closure. Salary-derived job labour is attribution and must not be posted again as a salary expense. |
+| Consumables, finishing, packing, delivery, installation, overhead, other | Sum of immutable `JobCostAdjustment.amount` grouped by cost_type. | Requires an explicit recorded amount; no rate or allocation percentage is inferred. Manual overhead adjustment is not an automatic overhead allocation policy. |
+| Estimate | Sum of `JobCostEstimate.amount` for the latest revision only; category totals use the same active revision. | Template application creates a new revision from supplied verified per-line amounts; older revisions remain historical. |
+| Actual total | `net material + wastage + machine + labour + additional adjustments`. Since wastage is subtracted from net material then added as its own category, issued-material cost is not double-counted. | Returned as an accepted actual only when closure is current, all material rates and labour snapshots exist, no timer is open, and every material issue is physically reconciled. |
+| Variance | `actual total − latest estimate total`; positive means over estimate. Category variance is actual category less estimate category. | Available only when actual cost is complete and an estimate revision exists. |
+| Profit / margin / markup | Pricing calculator uses selling price and the configured job cost to calculate profit, margin (profit ÷ selling price) and markup (profit ÷ total cost). | No missing rate or unconfigured cost may be silently treated as zero. |
+
+### Explicit limits retained
+
+- The code has no evidence of an approved automatic overhead pool or allocation basis. Manual job-level overhead entries remain supported; automatic overhead allocation remains unconfigured.
+- Free-text operating expense categories do not provide controlled P&L classification.
+- Supplier invoice / GRN / inventory recognition is not yet a complete accrual accounting policy.
+- Tax-inclusive versus tax-exclusive revenue basis is not defined in the source requirements.
+- Therefore Finance Reports must continue to return `net_profit: null` / pending. Do not label gross profit or cashbook balance as net profit.
+- No unsupported material, machine, labour, retail, tax or overhead rate is introduced by this mapping.
+
+**Acceptance still required:** verify each row against the source PDF's exact Appendix A/C formula wording, UI display and authenticated exact-head tests in the final consolidated test batch. This mapping alone is not Phase 2 sign-off.
