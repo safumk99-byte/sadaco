@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from .models import AuditEvent
-from .permissions import IsActiveStaff, active_staff_profile, has_permission, permission_scope_dimensions
+from .permissions import IsActiveStaff, active_staff_profile, has_permission, permission_scope_dimensions, permission_scope_division_wide_ids
 from .purchasing_models import (
     GoodsReceiptNote, PurchaseOrder, PurchaseRequest, Supplier, SupplierInvoice, SupplierPayment,
 )
@@ -205,7 +205,7 @@ class SupplierInvoiceViewSet(viewsets.ModelViewSet):
         if profile is None:
             return SupplierInvoice.objects.none()
         qs = SupplierInvoice.objects.select_related("supplier", "purchase_order", "created_by").prefetch_related("payments")
-        ids = permission_scope_dimensions(profile, "purchasing.finance.view")["division_ids"] if permission_scope_dimensions(profile, "purchasing.finance.view") is not None else None
+        ids = permission_scope_division_wide_ids(profile, "purchasing.finance.view")
         if ids is not None:
             qs = qs.filter(purchase_order__division_id__in=ids)
         return qs
@@ -293,7 +293,7 @@ class SupplierPaymentViewSet(viewsets.ModelViewSet):
         if profile is None:
             return SupplierPayment.objects.none()
         qs = SupplierPayment.objects.select_related("supplier_invoice", "recorded_by")
-        ids = permission_scope_division_ids(profile, "purchasing.finance.view")
+        ids = permission_scope_division_wide_ids(profile, "purchasing.finance.view")
         if ids is not None:
             qs = qs.filter(supplier_invoice__purchase_order__division_id__in=ids)
         return qs
