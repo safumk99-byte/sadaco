@@ -603,3 +603,12 @@ This map records the implemented calculation path in `backend/core/job_costing_s
 - Supplier Invoice and Supplier Payment read querysets now use the explicit division-wide `purchasing.finance.view` scope. Department-only finance grants cannot expose all invoices/payments in the parent division.
 - Supplier Payment queryset previously referenced `permission_scope_division_ids` without importing it, which could raise a runtime NameError on the list endpoint. The endpoint now uses the imported division-wide helper consistently with Supplier Invoice.
 - These are targeted queryset authorization/runtime fixes; the complete endpoint/action × role × division × department matrix remains open for final consolidated acceptance. No tests or CI were run in this implementation-only batch.
+
+## Final permission-surface source audit — 2027-01-01
+
+- Re-audited endpoint/action surfaces for Purchasing, Inventory, QC, Delivery, Finance and Machine Maintenance.
+- Purchasing service actions (request create/submit/approve/reject/convert, invoice create, GRN create/post, supplier payment) independently enforce their action-specific permission codes at service layer. Read querysets for supplier invoices and supplier payments are restricted to division-wide purchasing finance grants.
+- Inventory stock posting/reversal and offcut create/consume paths validate both division and linked job department where applicable; physical stocktake create/approval uses division-level stock-post permission because the stocktake record is division/material owned.
+- QC inspection and Delivery create/transition service paths validate the linked JobCard department as well as division. Their list querysets include explicit division grants and linked department grants.
+- Machine maintenance and KPI endpoints consistently use `permission_scope_division_wide_ids`; stale helper references were removed and the latest file read-back confirms no `permission_scope_division_ids` reference remains.
+- This source audit does not yet constitute the complete endpoint/action × role × division × department acceptance matrix. Tests and CI remain intentionally deferred to the final consolidated verification batch.
