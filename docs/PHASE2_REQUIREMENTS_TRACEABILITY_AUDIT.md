@@ -532,3 +532,10 @@ This fixes period-selection consistency, but it does **not** establish full nume
 - A follow-up live E2E failure exposed two remaining calls to the removed broad-scope helper in `JobLabourRateView`; both were corrected to use the division-wide helper before this exact-head run.
 
 This closes the specific finance department-to-division scope escalation regression on this exact head. It does **not** close the full endpoint/action × role × division × department permission matrix. Remaining Phase 2 acceptance work includes endpoint-level denial/no-mutation tests across operational modules, export-to-source/report aggregate reconciliation, saved costing-template application into job estimates, Appendix formula mapping/edge cases, and final PDF-wide acceptance. Net profit remains pending until accounting classification, overhead allocation and tax/revenue basis are confirmed. PR #2 remains Draft/Open/Unmerged; this CI result is not a Phase 2 sign-off.
+
+## Finance export authorization boundary — 2027-01-01
+
+- Updated OperationalExportView so the job-costing and profitability datasets use permission_scope_division_wide_ids, matching the finance report, statement, reconciliation and job-labour-rate boundary.
+- Department-only finance grants are no longer promoted to division-wide export scope. Other operational exports retain their module-specific division scope.
+- This is an implementation change only; no test or CI run has been started per the current implementation-first work plan. Exact-head permission regression and export source reconciliation remain part of the single final verification batch.
+- PR #2 remains Draft/Open/Unmerged.
