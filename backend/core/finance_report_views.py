@@ -210,6 +210,16 @@ class FinanceReportsView(APIView):
             "accounting_basis":"accrual",
             "report_type":"management_profitability",
             "profit_recognition_status":"partially_configured",
+            "net_profit_status":"blocked_by_unconfigured_accounting_policies",
+            "net_profit_blockers":[
+                {"code":"expense_classification","status":"unconfigured","detail":"Expense categories are free text and have no approved operating/direct/overhead classification."},
+                {"code":"overhead_allocation","status":"unconfigured","detail":"No approved overhead pool, allocation driver or effective-dated rate is configured."},
+                {"code":"salary_non_duplication","status":"policy_required","detail":"Salary expense must be recognized once; job labour snapshots are cost attribution only."},
+                {"code":"inventory_accrual_recognition","status":"policy_required","detail":"GRN, supplier invoice, stock issue and payment recognition need an approved accrual policy to avoid duplicate cost recognition."},
+                {"code":"tax_revenue_basis","status":"unconfigured","detail":"Tax-inclusive versus tax-exclusive revenue recognition basis is not configured."}
+            ],
+            "overhead_allocation_status":"unconfigured",
+            "expense_classification_status":"unconfigured",
             "sales_total":str(sales_total),
             "customer_receivables":str(receivables),
             "supplier_payables":str(supplier_payables),
