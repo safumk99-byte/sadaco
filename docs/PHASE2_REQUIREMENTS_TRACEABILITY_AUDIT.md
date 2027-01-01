@@ -582,3 +582,10 @@ This map records the implemented calculation path in `backend/core/job_costing_s
 - The same active-staff and division-membership invariant is enforced by DeliveryJob model validation, protecting service/API writes and model-level validation paths.
 - This prevents inactive or disabled staff from being newly assigned to scheduled delivery work. Existing historical assignment records are not rewritten.
 - No test or CI was run in this implementation-only batch; inactive-staff and cross-division assignment regressions are reserved for the consolidated final verification.
+
+## Inventory ledger audit payload cleanup — 2027-01-01
+
+- Removed duplicate `purchase_order_line_id`, `supplier_invoice_id` and `goods_receipt_note_id` keys from the StockMovement audit snapshot builder. Each purchase provenance reference is now emitted exactly once in the JSON payload.
+- Stock ledger balances remain derived from immutable StockMovement rows; stock corrections continue to use compensating reversals and approved stocktake adjustments. Offcut issue/return retains source issue and unit-rate snapshot provenance.
+- No stock valuation method, reorder threshold, wastage percentage or missing rate was inferred or introduced. These remain governed by configured source values.
+- No tests or CI were run during this implementation-only batch; consolidated final verification remains pending.
