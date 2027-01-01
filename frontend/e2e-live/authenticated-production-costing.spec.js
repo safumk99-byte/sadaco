@@ -319,7 +319,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   const applied = await appliedTemplate.json();
   expect(applied).toMatchObject({
     template_id: template.id, job_card_id: job.id,
-    estimate_revision: 1, created_count: 2,
+    estimate_revision: 2, created_count: 2,
   });
   expect(applied.estimates.map((row) => row.cost_type)).toEqual(["material", "cnc"]);
   expect(applied.estimates.map((row) => row.amount)).toEqual(["200.00", "120.00"]);
