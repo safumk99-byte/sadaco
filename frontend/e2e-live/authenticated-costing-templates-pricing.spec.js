@@ -61,6 +61,31 @@ test("Founder manages audited division costing templates and authorized users ca
   });
   expect(invalidTemplate.status()).toBe(400);
 
+  const jobsResponse = await request.get("/api/job-cards/");
+  expect(jobsResponse.status()).toBe(200, await jobsResponse.text());
+  const jobsPayload = await jobsResponse.json();
+  const jobs = Array.isArray(jobsPayload) ? jobsPayload : jobsPayload.results;
+  const job = jobs.find((row) => row.division === division);
+  expect(job, "A live job card in the template division is required for template-application acceptance").toBeTruthy();
+
+  const missingAmounts = await request.post("/api/finance/job-costing-templates/", {
+    headers: await csrf(request),
+    data: { action: "apply_to_job", template_id: created.id, job_card: job.id },
+  });
+  expect(missingAmounts.status()).toBe(400);
+
+  const appliedResponse = await request.post("/api/finance/job-costing-templates/", {
+    headers: await csrf(request),
+    data: { action: "apply_to_job", template_id: created.id, job_card: job.id, line_amounts: ["1200", "350", "450", "200"] },
+  });
+  expect(appliedResponse.status()).toBe(201, await appliedResponse.text());
+  const applied = await appliedResponse.json();
+  expect(applied.template_id).toBe(created.id);
+  expect(applied.job_card).toBe(job.id);
+  expect(applied.estimates).toHaveLength(4);
+  expect(applied.estimates.every((line) => line.revision === applied.revision)).toBe(true);
+  expect(applied.estimates.map((line) => Number(line.amount))).toEqual([1200, 350, 450, 200]);
+
   const updateResponse = await request.patch("/api/finance/job-costing-templates/", {
     headers: await csrf(request),
     data: { id: created.id, description: "Updated and audited template.", is_active: false },
