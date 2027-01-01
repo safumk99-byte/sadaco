@@ -12,7 +12,7 @@ from .models import JobCard
 from .purchasing_models import PurchaseOrder
 from .job_costing_services import calculate_job_cost
 from .finance_report_views import FinanceReportsView
-from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, permission_scope_division_ids, permission_scope_division_wide_ids
 
 
 EXPORTS = {
@@ -41,9 +41,12 @@ class OperationalExportView(APIView):
             raise ValidationError({"dataset": "Unsupported export dataset."})
         profile = active_staff_profile(request.user)
         permission_code, title = EXPORTS[dataset]
-        allowed_ids = permission_scope_division_ids(profile, permission_code)
-        if dataset == "profitability" and allowed_ids == []:
-            allowed_ids = permission_scope_division_ids(profile, "finance.expense.record")
+        if dataset in {"job-costing", "profitability"}:
+            allowed_ids = permission_scope_division_wide_ids(profile, permission_code)
+            if dataset == "profitability" and allowed_ids == []:
+                allowed_ids = permission_scope_division_wide_ids(profile, "finance.expense.record")
+        else:
+            allowed_ids = permission_scope_division_ids(profile, permission_code)
         if allowed_ids == []:
             raise PermissionDenied("Your role has no permission to export this dataset.")
 
