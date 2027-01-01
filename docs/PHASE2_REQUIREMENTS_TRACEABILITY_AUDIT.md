@@ -612,3 +612,31 @@ This map records the implemented calculation path in `backend/core/job_costing_s
 - QC inspection and Delivery create/transition service paths validate the linked JobCard department as well as division. Their list querysets include explicit division grants and linked department grants.
 - Machine maintenance and KPI endpoints consistently use `permission_scope_division_wide_ids`; stale helper references were removed and the latest file read-back confirms no `permission_scope_division_ids` reference remains.
 - This source audit does not yet constitute the complete endpoint/action × role × division × department acceptance matrix. Tests and CI remain intentionally deferred to the final consolidated verification batch.
+## Phase 2 implementation closure matrix — working baseline (2027-01-01)
+
+This matrix consolidates the current implementation state. It is deliberately not a test-pass or Founder sign-off declaration.
+
+| Requirements area | Current implementation surface | Implementation state | Remaining work / constraint |
+|---|---|---|---|
+| Inventory material master and rates | Inventory material/rate APIs, effective-dated rate snapshots | Implemented | Verify configured rates and historical snapshots in final acceptance; do not invent missing rates. |
+| Stock ledger, job issue/return, reversal | Immutable StockMovement ledger and compensating reversals | Implemented | Final source-ledger reconciliation and concurrent posting acceptance. |
+| Offcuts and wastage | Offcut create/consume, source issue and rate provenance, physical reconciliation | Implemented | Final lifecycle and quantity reconciliation acceptance. |
+| Stocktake / physical verification | Stocktake record and approval, adjustment movements | Implemented | Final role denial and before/after ledger reconciliation. |
+| Purchasing request / approval / PO | Request, submit, approve/reject, convert-to-order service actions | Implemented | Final role/limit and negative-path acceptance. |
+| Supplier invoice / GRN / stock receipt / payment | Invoice, GRN draft/post, stock provenance, payment balance locking | Implemented | Final cross-ledger totals and concurrency acceptance. |
+| CNC / Laser operations and rate snapshots | Machine registry, effective-dated rates, operation snapshots | Implemented | Final acceptance for duration/area, invalid rate, operator and design-file constraints. |
+| Machine scheduling / maintenance | Schedule lifecycle, approved design/cutting-file linkage, downtime, waste, maintenance | Implemented | Final department isolation and maintenance transition acceptance. |
+| QC checklist / evidence / rework | Immutable inspections, checklist result, evidence, defect/rework, reinspection | Implemented | Final checklist-category UI/API and evidence authorization matrix. |
+| Delivery / installation | QC and packing gate, payment/credit gate, status transitions, staff assignment | Implemented | Final inactive-assignee, payment denial, evidence and division/department matrix. |
+| Job costing / estimate / actual | Estimate revisions, template application, source ledger aggregation, rate snapshots | Implemented | Final Appendix A/C formula and export-to-source numeric reconciliation. |
+| Finance reports / gross profitability | Revenue allocations, complete job-cost coverage, gross profit | Implemented with coverage gates | Net Profit remains unavailable pending approved accounting policy. |
+| Net Profit / accrual P&L | Explicit blocker reporting in API and Finance UI | Not configured — intentionally blocked | Requires Founder-approved expense taxonomy, accrual recognition, overhead pool/driver, salary non-duplication and tax basis. No safe implementation can infer these policy decisions. |
+| Export CSV/XLSX | Purchase, stock, job costing, profitability export and permission/date scoping | Implemented | Final source row/totals reconciliation, filtered/empty dataset acceptance. |
+| Role and department isolation | Permission evaluator, exact department scopes, finance-wide helper, endpoint queryset fixes | Implemented with acceptance gaps | Final endpoint/action × role × division × department matrix; code review alone is not acceptance. |
+
+### Remaining implementation actions before consolidated testing
+
+1. Review the final PDF against each row above and correct any false Implemented classification where a required UI/API workflow is absent.
+2. Add missing endpoint/action authorization or business-rule implementation only where a concrete source gap is confirmed.
+3. Keep accounting policy-dependent Net Profit functionality blocked and visible; do not fabricate policy or rates.
+4. Once implementation-only actions are exhausted, run one consolidated exact-head verification batch and close findings from that batch. No intermediate CI/test runs are part of this plan.
