@@ -5,7 +5,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from .job_costing_models import JobLabourRate
-from .models import AuditEvent, Division, Role, StaffDivision, StaffProfile, StaffRole
+from .models import AuditEvent, Department, Division, Permission, Role, RolePermission, StaffDivision, StaffProfile, StaffRole
 
 
 class JobCostingTemplateAPITests(TestCase):
@@ -49,6 +49,43 @@ class JobCostingTemplateAPITests(TestCase):
         }, format="json")
         self.assertEqual(deactivated.status_code, 200)
         self.assertFalse(deactivated.data["is_active"])
+
+
+    def test_department_finance_grant_cannot_read_division_costing_templates(self):
+        template = self.client.post("/api/finance/job-costing-templates/", {
+            "division": str(self.division.pk),
+            "name": "Division-wide template",
+            "template_lines": [{"cost_type": "material", "description": "Acrylic"}],
+        }, format="json")
+        self.assertEqual(template.status_code, 201, template.data)
+
+        department = Department.objects.create(
+            division=self.division, name="Template Department Scope"
+        )
+        user = get_user_model().objects.create_user(
+            username="template-department-viewer", password="test-password-123"
+        )
+        staff = StaffProfile.objects.create(user=user, display_name="Department Finance Viewer")
+        StaffDivision.objects.create(staff=staff, division=self.division)
+        role = Role.objects.create(
+            code="template-department-finance", name="Template Department Finance"
+        )
+        permission, _ = Permission.objects.get_or_create(
+            code="finance.cashbook.view",
+            defaults={"description": "View finance cashbook"},
+        )
+        RolePermission.objects.get_or_create(role=role, permission=permission)
+        StaffRole.objects.create(
+            staff=staff, role=role, division=self.division, department=department,
+        )
+        client = APIClient()
+        client.force_authenticate(user)
+        response = client.get(
+            "/api/finance/job-costing-templates/",
+            {"division": str(self.division.pk)},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data, [])
 
     def test_non_founder_cannot_create_costing_templates(self):
         user = get_user_model().objects.create_user(username="template-manager", password="test-password-123")
