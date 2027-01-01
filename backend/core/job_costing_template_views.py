@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from .job_costing_models import JobCostingTemplate
 from .models import AuditEvent, Division
-from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids
 
 
 def _template_data(row):
@@ -27,7 +27,7 @@ class JobCostingTemplateView(APIView):
 
     def get(self, request):
         profile = active_staff_profile(request.user)
-        if not (is_founder(profile) or permission_scope_division_ids(profile, "finance.cashbook.view") != []):
+        if not (is_founder(profile) or permission_scope_division_wide_ids(profile, "finance.cashbook.view") != []):
             raise PermissionDenied("Job costing template access is restricted to authorized finance users.")
         rows = JobCostingTemplate.objects.select_related("division", "created_by")
         ids = permission_scope_division_ids(profile, "finance.cashbook.view")
