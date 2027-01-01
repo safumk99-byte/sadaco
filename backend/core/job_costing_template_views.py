@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
 from django.db import transaction
@@ -8,8 +6,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .job_costing_models import JobCostEstimate, JobCostingTemplate
-from .models import AuditEvent, Division, JobCard
+from .job_costing_models import JobCostingTemplate
+from .models import AuditEvent, Division
 from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids
 
 
@@ -45,16 +43,7 @@ class JobCostingTemplateView(APIView):
     @transaction.atomic
     def post(self, request):
         profile = active_staff_profile(request.user)
-        if request.data.get("action") == "apply_to_job":
-            template = get_object_or_404(
-                JobCostingTemplate.objects.select_for_update(),
-                pk=request.data.get("template_id"), is_active=True,
-            )
-            job = get_object_or_404(
-                JobCard.objects.select_for_update().select_related("division"),
-                pk=request.data.get("job_card"),
-            )
-            if not is_founder(profile):
+        if not is_founder(profile):
                 raise PermissionDenied("Only Founder may apply reusable costing templates.")
             if job.division_id != template.division_id:
                 raise ValidationError({"job_card": "The job card and costing template must belong to the same division."})
