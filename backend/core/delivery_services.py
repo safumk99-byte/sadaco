@@ -76,9 +76,9 @@ def transition_delivery(*, delivery_id, new_status, actor, notes="",
         if not assigned_staff_id:
             raise ValidationError({"assigned_staff": "Assign a delivery staff member."})
     if assigned_staff_id:
-        assigned = StaffProfile.objects.filter(pk=assigned_staff_id).first()
+        assigned = StaffProfile.objects.filter(pk=assigned_staff_id, employment_status="active", user__is_active=True).first()
         if assigned is None or not staff_has_division_access(assigned.pk, delivery.division_id):
-            raise ValidationError({"assigned_staff": "Delivery staff must belong to the delivery division."})
+            raise ValidationError({"assigned_staff": "Select an active staff member who belongs to the delivery division."})
         delivery.assigned_staff = assigned
     if new_status == DeliveryJob.Status.OUT_FOR_DELIVERY and (delivery.scheduled_at is None or delivery.assigned_staff_id is None):
         raise ValidationError({"status": "Schedule and assign delivery staff before dispatch."})
