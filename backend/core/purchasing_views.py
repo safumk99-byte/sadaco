@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
 from .models import AuditEvent
-from .permissions import IsActiveStaff, active_staff_profile, has_permission, permission_scope_division_ids
+from .permissions import IsActiveStaff, active_staff_profile, has_permission, permission_scope_dimensions
 from .purchasing_models import (
     GoodsReceiptNote, PurchaseOrder, PurchaseRequest, Supplier, SupplierInvoice, SupplierPayment,
 )
@@ -33,12 +33,15 @@ def _raise_validation(exc):
 
 
 def _scope(queryset, profile, code, field="division_id"):
-    ids = permission_scope_division_ids(profile, code)
-    if ids is None:
+    scope = permission_scope_dimensions(profile, code)
+    if scope is None:
         return queryset
-    if not ids:
+    # Purchasing masters and documents are division-owned; a department-only
+    # grant must not expand into visibility of the entire division.
+    division_ids = scope["division_ids"]
+    if not division_ids:
         return queryset.none()
-    return queryset.filter(**{f"{field}__in": ids})
+    return queryset.filter(**{f"{field}__in": division_ids})
 
 
 def _require(profile, code, division_id):
@@ -202,7 +205,7 @@ class SupplierInvoiceViewSet(viewsets.ModelViewSet):
         if profile is None:
             return SupplierInvoice.objects.none()
         qs = SupplierInvoice.objects.select_related("supplier", "purchase_order", "created_by").prefetch_related("payments")
-        ids = permission_scope_division_ids(profile, "purchasing.finance.view")
+        ids = permission_scope_dimensions(profile, "purchasing.finance.view")["division_ids"] if permission_scope_dimensions(profile, "purchasing.finance.view") is not None else None
         if ids is not None:
             qs = qs.filter(purchase_order__division_id__in=ids)
         return qs
