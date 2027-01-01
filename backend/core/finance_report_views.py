@@ -1,8 +1,10 @@
+from datetime import date
 from decimal import Decimal
 
 from django.db.models import F, Q, Sum
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError
 from rest_framework.views import APIView
 
 from .finance_models import ExpenseRecord
@@ -44,6 +46,20 @@ class FinanceReportsView(APIView):
             supplier_payments=supplier_payments.filter(supplier_invoice__purchase_order__division_id=division)
         date_from=request.query_params.get("date_from")
         date_to=request.query_params.get("date_to")
+        def parse_report_date(name, value):
+            if not value:
+                return None
+            try:
+                parsed = date.fromisoformat(value)
+            except (TypeError, ValueError):
+                raise ValidationError({name: "Use a valid date in YYYY-MM-DD format."})
+            if parsed.isoformat() != value:
+                raise ValidationError({name: "Use a valid date in YYYY-MM-DD format."})
+            return parsed
+        parsed_from = parse_report_date("date_from", date_from)
+        parsed_to = parse_report_date("date_to", date_to)
+        if parsed_from and parsed_to and parsed_from > parsed_to:
+            raise ValidationError({"date_to": "Must be on or after date_from."})
         if date_from:
             orders=orders.filter(order_date__gte=date_from)
             receipts=receipts.filter(recorded_at__date__gte=date_from)
