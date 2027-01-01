@@ -30,7 +30,7 @@ class JobCostingTemplateView(APIView):
         if not (is_founder(profile) or permission_scope_division_wide_ids(profile, "finance.cashbook.view") != []):
             raise PermissionDenied("Job costing template access is restricted to authorized finance users.")
         rows = JobCostingTemplate.objects.select_related("division", "created_by")
-        ids = permission_scope_division_ids(profile, "finance.cashbook.view")
+        ids = permission_scope_division_wide_ids(profile, "finance.cashbook.view")
         if not is_founder(profile) and ids is not None:
             rows = rows.filter(division_id__in=ids)
         division = request.query_params.get("division")
