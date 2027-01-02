@@ -700,7 +700,14 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="submit")
     @transaction.atomic
     def submit(self, request, pk=None):
-        revision = self.get_object()
+        # Serialize submission with file uploads and approval decisions. The
+        # upload and approval workflows lock this same revision row.
+        revision = get_object_or_404(
+            DesignRevision.objects.select_for_update().select_related(
+                "design_record", "design_record__sales_order"
+            ),
+            pk=self.kwargs.get(self.lookup_url_kwarg or self.lookup_field),
+        )
         profile = active_staff_profile(request.user)
         record = revision.design_record
         if record.assigned_to_id != profile.pk and not (
