@@ -395,7 +395,7 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   for (const [cost_type, amount] of estimates) {
     const response = await request.post(costingUrl, {
       headers: await csrf(request),
-      data: { record_type: "estimate", cost_type, description: `Estimate ${cost_type}`, amount, revision: 1 },
+      data: { record_type: "estimate", cost_type, description: `Estimate ${cost_type}`, amount, revision: 2 },
     });
     expect(response.status()).toBe(200, await response.text());
   }
