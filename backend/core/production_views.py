@@ -957,8 +957,11 @@ class PrivateFileUploadView(APIView):
             ):
                 raise PermissionDenied("Only the assigned employee or an authorized production manager may upload stage evidence.")
         elif context_type == "design_revision":
+            # Approval locks this same revision row. Taking the row lock
+            # here serializes attachment creation against approval so a file
+            # cannot slip in after the revision has been approved.
             design_revision = get_object_or_404(
-                DesignRevision.objects.select_related("design_record__sales_order"),
+                DesignRevision.objects.select_for_update().select_related("design_record__sales_order"),
                 pk=context_id,
             )
             division_id = design_revision.design_record.sales_order.division_id
