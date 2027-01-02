@@ -190,7 +190,15 @@ def calculate_job_cost(job):
         sum((row.actual_quantity for row in material_lines), Decimal("0"))
         if all_material_quantities_recorded else None
     )
-    planned_material_quantity = sum((row.planned_quantity for row in material_lines), Decimal("0")) if material_lines else None
+    # Section 40 planned dimensions may be entered directly on job material
+    # lines or supplied through a reusable costing template (JobCostEstimate).
+    # Prefer explicit estimate dimensions when present; otherwise retain the
+    # material-line planning values. Never add both representations together.
+    estimated_material_quantity = estimate_sum("material", "planned_quantity")
+    planned_material_quantity = (
+        estimated_material_quantity if estimated_material_quantity is not None
+        else sum((row.planned_quantity for row in material_lines), Decimal("0")) if material_lines else None
+    )
     all_material_areas_recorded = bool(material_lines) and all(
         row.actual_area_sq_ft is not None for row in material_lines
     )
@@ -198,8 +206,18 @@ def calculate_job_cost(job):
         sum((row.actual_area_sq_ft for row in material_lines), Decimal("0"))
         if all_material_areas_recorded else None
     )
+    estimated_material_area = estimate_sum("material", "planned_area_sq_ft")
     planned_material_area_values = [row.estimated_area_sq_ft for row in material_lines if row.estimated_area_sq_ft is not None]
-    planned_material_area = sum(planned_material_area_values, Decimal("0")) if planned_material_area_values else None
+    planned_material_area = (
+        estimated_material_area if estimated_material_area is not None
+        else sum(planned_material_area_values, Decimal("0")) if planned_material_area_values else None
+    )
+    planned_material_units = [row.planned_unit for row in active_estimates
+                              if row.cost_type == "material" and row.planned_quantity is not None and row.planned_unit]
+    planned_material_unit = (
+        planned_material_units[0] if planned_material_units
+        else next((row.unit for row in material_lines if row.unit), "")
+    )
     linked_material_rates = [
         (row.actual_quantity, row.source_issue.unit_rate)
         for row in material_lines
@@ -226,7 +244,7 @@ def calculate_job_cost(job):
     dimension_comparison = {
         "material": {
             "planned_quantity": planned_material_quantity,
-            "planned_unit": next((row.unit for row in material_lines if row.unit), ""),
+            "planned_unit": planned_material_unit,
             "actual_quantity": actual_material_quantity if material_lines else None,
             "planned_area_sq_ft": planned_material_area,
             "actual_area_sq_ft": actual_material_area if material_lines else None,
