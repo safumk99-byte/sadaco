@@ -105,6 +105,8 @@ class JobCostAdjustment(UUIDModel):
     def clean(self):
         if not self._state.adding:
             raise ValidationError("Job cost entries are immutable; create a correcting entry.")
+        if self.job_card_id and JobCostClosure.objects.filter(job_card_id=self.job_card_id).exists():
+            raise ValidationError("Closed job costing is immutable; new actual costs cannot be recorded.")
         if self.job_card_id and self.created_by_id and not staff_has_division_access(self.created_by_id, self.job_card.division_id):
             from .permissions import is_founder
             if not is_founder(self.created_by):
@@ -185,6 +187,8 @@ class JobCostEstimate(UUIDModel):
     def clean(self):
         if not self._state.adding:
             raise ValidationError("Job cost estimates are immutable; create a revised estimate.")
+        if self.job_card_id and JobCostClosure.objects.filter(job_card_id=self.job_card_id).exists():
+            raise ValidationError("Closed job costing is immutable; new estimates cannot be recorded.")
         if self.job_card_id and self.created_by_id and not staff_has_division_access(self.created_by_id, self.job_card.division_id):
             from .permissions import is_founder
             if not is_founder(self.created_by):
