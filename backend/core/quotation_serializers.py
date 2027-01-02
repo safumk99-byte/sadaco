@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from .models import Quotation, QuotationItem, StoredFile
 from .permissions import active_staff_profile, is_founder
+from .site_visit_models import SiteVisit
 
 CENT = Decimal("0.01")
 
@@ -102,11 +103,12 @@ class QuotationSerializer(serializers.ModelSerializer):
     subtotal = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     tax_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     total_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    site_visit = serializers.PrimaryKeyRelatedField(queryset=SiteVisit.objects.all(), required=False, allow_null=True)
 
     class Meta:
         model = Quotation
         fields = [
-            "id", "quotation_number", "customer", "enquiry", "division", "status",
+            "id", "quotation_number", "customer", "enquiry", "site_visit", "division", "status",
             "issue_date", "valid_until", "subtotal", "discount_amount", "tax_rate",
             "tax_amount", "total_amount", "currency", "terms", "notes",
             "prepared_by", "approved_by", "approved_at", "items", "requires_special_discount_approval", "created_at", "updated_at",
@@ -132,6 +134,16 @@ class QuotationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"enquiry": "Enquiry must belong to the quotation division."})
         if enquiry and customer and enquiry.customer_id != customer.pk:
             raise serializers.ValidationError({"customer": "Customer must match the selected enquiry."})
+        site_visit = attrs.get("site_visit", getattr(self.instance, "site_visit", None) if self.instance else None)
+        if site_visit is not None:
+            if site_visit.status != "approved":
+                raise serializers.ValidationError({"site_visit": "Only Manager-approved site visits can be quoted."})
+            if division and site_visit.division_id != division.pk:
+                raise serializers.ValidationError({"site_visit": "Site visit must belong to the quotation division."})
+            if customer and site_visit.customer_id != customer.pk:
+                raise serializers.ValidationError({"site_visit": "Site visit customer must match the quotation customer."})
+        if self.instance and self.instance.site_visit_id and "site_visit" in attrs and attrs["site_visit"].pk != self.instance.site_visit_id:
+            raise serializers.ValidationError({"site_visit": "The site visit linked to a quotation cannot be replaced."})
         if not is_founder(profile) and division and not profile.divisions.filter(pk=division.pk).exists():
             raise serializers.ValidationError({"division": "You are not assigned to this division."})
         items_data = attrs.get("items")

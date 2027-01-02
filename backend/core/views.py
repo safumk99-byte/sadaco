@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
@@ -42,7 +43,9 @@ def crm_form_options(request):
         "crm.enquiry.create", "crm.communication.create", "quotation.manage",
         "sales_order.manage", "design.manage", "task.manage",
         "production.jobcard.create", "production.stage.assign",
-        "production.stage.manage",
+        "production.stage.manage", "inventory.material.view",
+        "inventory.material.manage", "inventory.stock.view", "inventory.stock.post",
+        "inventory.rate.view", "inventory.rate.manage", "inventory.offcut.manage",
     )
     active_divisions = list(Division.objects.filter(is_active=True).order_by("name"))
     divisions = [
@@ -101,6 +104,7 @@ def crm_form_options(request):
             "id": str(item.pk),
             "label": f"{item.enquiry_number} — {item.customer.display_name}",
             "division_id": str(item.division_id),
+            "customer_id": str(item.customer_id),
         }
         for item in enquiries.order_by("-enquiry_date", "-created_at")[:500]
         if has_permission(profile, "crm.followup.create", division_id=item.division_id)
@@ -697,7 +701,14 @@ class DesignRevisionViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="submit")
     @transaction.atomic
     def submit(self, request, pk=None):
-        revision = self.get_object()
+        # Serialize submission with file uploads and approval decisions. The
+        # upload and approval workflows lock this same revision row.
+        revision = get_object_or_404(
+            DesignRevision.objects.select_for_update().select_related(
+                "design_record", "design_record__sales_order"
+            ),
+            pk=self.kwargs.get(self.lookup_url_kwarg or self.lookup_field),
+        )
         profile = active_staff_profile(request.user)
         record = revision.design_record
         if record.assigned_to_id != profile.pk and not (

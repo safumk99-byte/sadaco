@@ -187,6 +187,33 @@ def permission_scope_division_ids(profile, permission_code):
     return sorted(division_ids)
 
 
+def permission_scope_dimensions(profile, permission_code):
+    """Return exact division-wide and department-level grants for a permission.
+
+    None means unrestricted global scope. Department grants are deliberately
+    kept separate from division grants so they cannot expose sibling departments.
+    """
+    if profile is None or profile.employment_status != "active" or not permission_code:
+        return {"division_ids": [], "department_ids": []}
+    if is_founder(profile):
+        return None
+    now = timezone.now()
+    assignments = StaffRole.objects.filter(
+        staff=profile,
+        role__permissions__code=permission_code,
+        valid_from__lte=now,
+    ).filter(Q(valid_until__isnull=True) | Q(valid_until__gt=now))
+    if assignments.filter(division__isnull=True, department__isnull=True).exists():
+        return None
+    division_ids = sorted(set(assignments.filter(
+        division__isnull=False, department__isnull=True
+    ).values_list("division_id", flat=True)))
+    department_ids = sorted(set(assignments.filter(
+        department__isnull=False
+    ).values_list("department_id", flat=True)))
+    return {"division_ids": division_ids, "department_ids": department_ids}
+
+
 class HasConfiguredRolePermission(BasePermission):
     """Fail-closed DRF permission backed by RolePermission and StaffRole scope."""
 
@@ -228,3 +255,32 @@ class HasConfiguredRolePermission(BasePermission):
         return bool(division_id and has_permission(
             profile, code, division_id=division_id
         ))
+
+
+def permission_scope_division_wide_ids(profile, permission_codes):
+    """Return only explicitly division-wide grants for finance-wide resources.
+
+    Department-scoped assignments must never be promoted to division-wide
+    financial visibility. None denotes an active global Founder/Super Admin
+    or explicit global permission assignment; [] means no division-wide grant.
+    """
+    if profile is None or profile.employment_status != "active":
+        return []
+    if is_founder(profile):
+        return None
+    if isinstance(permission_codes, str):
+        permission_codes = (permission_codes,)
+    codes = tuple(code for code in permission_codes if code)
+    if not codes:
+        return []
+    now = timezone.now()
+    assignments = StaffRole.objects.filter(
+        staff=profile,
+        role__permissions__code__in=codes,
+        valid_from__lte=now,
+    ).filter(Q(valid_until__isnull=True) | Q(valid_until__gt=now))
+    if assignments.filter(division__isnull=True, department__isnull=True).exists():
+        return None
+    return sorted(set(assignments.filter(
+        division__isnull=False, department__isnull=True
+    ).values_list("division_id", flat=True)))

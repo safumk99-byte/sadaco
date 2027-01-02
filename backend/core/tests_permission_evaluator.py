@@ -6,7 +6,7 @@ from .models import (
     Department, Division, Permission, Role, RolePermission,
     StaffProfile, StaffRole,
 )
-from .permissions import has_permission
+from .permissions import has_permission, permission_scope_division_wide_ids
 
 
 class ScopedRolePermissionTests(TestCase):
@@ -141,4 +141,40 @@ class ScopedRolePermissionTests(TestCase):
                 self.staff, "any.unconfigured.permission",
                 division_id=self.other_division.pk,
             )
+        )
+
+    def test_department_finance_grant_is_not_promoted_to_division_wide_scope(self):
+        finance_permission, _ = Permission.objects.get_or_create(
+            code="finance.cashbook.view",
+            defaults={"description": "View finance cashbook"},
+        )
+        finance_role = Role.objects.create(code="finance-dept-reader", name="Finance Department Reader")
+        RolePermission.objects.create(role=finance_role, permission=finance_permission)
+        StaffRole.objects.create(
+            staff=self.staff, role=finance_role, department=self.department
+        )
+
+        self.assertEqual(
+            permission_scope_division_wide_ids(
+                self.staff, ("finance.cashbook.view", "finance.expense.record")
+            ),
+            [],
+        )
+
+    def test_division_finance_grant_keeps_division_wide_scope(self):
+        finance_permission, _ = Permission.objects.get_or_create(
+            code="finance.cashbook.view",
+            defaults={"description": "View finance cashbook"},
+        )
+        finance_role = Role.objects.create(code="finance-division-reader", name="Finance Division Reader")
+        RolePermission.objects.create(role=finance_role, permission=finance_permission)
+        StaffRole.objects.create(
+            staff=self.staff, role=finance_role, division=self.division
+        )
+
+        self.assertEqual(
+            permission_scope_division_wide_ids(
+                self.staff, ("finance.cashbook.view", "finance.expense.record")
+            ),
+            [self.division.pk],
         )
