@@ -145,6 +145,13 @@ class ApplyJobCostingTemplateView(APIView):
             created.append({
                 "id": str(estimate.pk), "cost_type": estimate.cost_type,
                 "description": estimate.description, "amount": str(estimate.amount),
+                "planned_quantity": str(estimate.planned_quantity) if estimate.planned_quantity is not None else None,
+                "planned_unit": estimate.planned_unit,
+                "planned_minutes": str(estimate.planned_minutes) if estimate.planned_minutes is not None else None,
+                "planned_area_sq_ft": str(estimate.planned_area_sq_ft) if estimate.planned_area_sq_ft is not None else None,
+                "planned_hours": str(estimate.planned_hours) if estimate.planned_hours is not None else None,
+                "planned_rate": str(estimate.planned_rate) if estimate.planned_rate is not None else None,
+                "planned_layout_notes": estimate.planned_layout_notes,
                 "revision": estimate.revision,
             })
         AuditEvent.objects.create(
