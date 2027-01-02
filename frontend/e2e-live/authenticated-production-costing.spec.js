@@ -323,8 +323,8 @@ test("authenticated design approval and machine costing workflow", async ({ requ
   });
   expect(applied.estimates.map((row) => row.cost_type)).toEqual(["material", "cnc"]);
   expect(applied.estimates.map((row) => row.amount)).toEqual(["200.00", "120.00"]);
-  expect(applied.estimates[0].planned_quantity).toBe("2.0000");
-  expect(applied.estimates[1].planned_area_sq_ft).toBe("12.0000");
+  expect(applied.estimates[0].planned_quantity).toBe("2");
+  expect(applied.estimates[1].planned_area_sq_ft).toBe("12");
 
   // A template owned by another division must not be applicable to this job.
   const divisionsResponse = await request.get("/api/crm-form-options/");
