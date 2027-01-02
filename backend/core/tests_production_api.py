@@ -1249,6 +1249,24 @@ class ProductionDataModelTests(TestCase):
             entity_type="JobCostEstimate", action="estimate_recorded",
         ).exists())
 
+    def test_section_40_material_dimensions_are_read_from_costing_template_estimates(self):
+        JobCostEstimate.objects.create(
+            job_card=self.job_card, cost_type="material",
+            description="Template planned acrylic", amount=Decimal("640.0000"),
+            planned_quantity=Decimal("2.0000"), planned_unit="sheet",
+            planned_area_sq_ft=Decimal("16.0000"),
+            planned_rate=Decimal("320.0000"), created_by=self.manager,
+        )
+        response = self.client.get(f"/api/job-cards/{self.job_card.pk}/costing/")
+        self.assertEqual(response.status_code, 200, response.data)
+        material = response.data["dimension_comparison"]["material"]
+        self.assertEqual(Decimal(material["planned_quantity"]), Decimal("2.0000"))
+        self.assertEqual(material["planned_unit"], "sheet")
+        self.assertEqual(Decimal(material["planned_area_sq_ft"]), Decimal("16.0000"))
+        self.assertEqual(Decimal(material["planned_rate"]), Decimal("320.0000"))
+        self.assertIsNone(material["actual_quantity"])
+        self.assertIsNone(material["actual_area_sq_ft"])
+
     def test_section_40_dimension_comparison_reports_material_and_labour_plan_vs_actual(self):
         from datetime import timedelta
 
