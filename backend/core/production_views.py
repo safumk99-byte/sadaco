@@ -256,11 +256,13 @@ class JobCardViewSet(viewsets.ModelViewSet):
             if not (is_founder(profile) or has_permission(profile, "finance.expense.record", division_id=job.division_id)):
                 raise PermissionDenied("You do not have permission to record job cost entries.")
             record_type = str(request.data.get("record_type", "actual")).strip()
+            # Lock the job row for every costing write, not only closure. This
+            # serializes estimate/actual writes against a concurrent close.
+            job = JobCard.objects.select_for_update().get(pk=job.pk)
+            if JobCostClosure.objects.filter(job_card=job).exists():
+                raise APIValidationError({"detail": "Job costing has already been closed; closure records are immutable."})
             if record_type == "close":
-                # Serialize concurrent close attempts and keep one immutable closure per job.
-                job = JobCard.objects.select_for_update().get(pk=job.pk)
-                if JobCostClosure.objects.filter(job_card=job).exists():
-                    raise APIValidationError({"detail": "Job costing has already been closed; closure records are immutable."})
+                # The job row lock guarantees one closure and blocks concurrent costing writes.
                 notes = str(request.data.get("notes", "")).strip()
                 current_cost = calculate_job_cost(job)
                 closure_blockers = {}
