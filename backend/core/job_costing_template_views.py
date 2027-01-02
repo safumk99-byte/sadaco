@@ -8,7 +8,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .job_costing_models import JobCostEstimate, JobCostingTemplate
+from .job_costing_models import JobCostClosure, JobCostEstimate, JobCostingTemplate
 from .models import AuditEvent, Division, JobCard
 from .permissions import IsActiveStaff, active_staff_profile, is_founder, permission_scope_division_wide_ids
 
@@ -103,6 +103,11 @@ class ApplyJobCostingTemplateView(APIView):
         if not is_founder(profile):
             raise PermissionDenied("Only Founder may apply reusable costing templates.")
         job = get_object_or_404(JobCard.objects.select_for_update().select_related("division"), pk=job_card_id)
+        # A closed job's costing snapshot is final. Reject template application
+        # before template lookup so inactive/foreign templates cannot mask the
+        # closed-job invariant with a misleading 404.
+        if JobCostClosure.objects.filter(job_card=job).exists():
+            raise ValidationError({"detail": "Closed job costing cannot be changed by applying a template."})
         # Scope the lookup to the job's division so foreign-division template
         # identifiers are indistinguishable from missing templates (404).
         template = get_object_or_404(
