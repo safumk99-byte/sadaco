@@ -82,6 +82,8 @@ class MachineAssetViewSet(viewsets.ModelViewSet):
             status__in=[MachineSchedule.Status.SCHEDULED, MachineSchedule.Status.IN_PROGRESS, MachineSchedule.Status.ON_HOLD]
         ).exists():
             raise ValidationError({"status": "Machine has active schedules; resolve them before changing availability."})
+        if asset.maintenance_records.filter(status="in_progress").exists():
+            raise ValidationError({"status": "Machine has maintenance in progress; complete or resolve maintenance before changing availability."})
         before = asset.status
         asset.status = new_status
         asset.save()
