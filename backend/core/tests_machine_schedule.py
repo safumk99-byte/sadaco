@@ -309,6 +309,36 @@ class MachineScheduleWorkflowTests(TestCase):
         self.assertEqual(overlapping.status_code, 400, overlapping.data)
         self.assertEqual(MachineSchedule.objects.filter(machine=self.machine).count(), 1)
 
+    def test_machine_status_cannot_be_changed_while_maintenance_is_in_progress(self):
+        from .machine_schedule_models import MachineMaintenanceRecord
+        from .machine_maintenance_views import MachineMaintenanceTransitionView
+        from rest_framework.test import APIRequestFactory, force_authenticate
+
+        record = MachineMaintenanceRecord.objects.create(
+            machine=self.machine,
+            maintenance_type=MachineMaintenanceRecord.MaintenanceType.CORRECTIVE,
+            description="Status lock regression",
+            scheduled_at=timezone.now(),
+            created_by=self.manager,
+        )
+        factory = APIRequestFactory()
+        start = factory.post(
+            f"/api/production/machine-maintenance/{record.pk}/transition/",
+            {"action": "start"}, format="json",
+        )
+        force_authenticate(start, user=self.manager.user)
+        started = MachineMaintenanceTransitionView.as_view()(start, record_id=record.pk)
+        self.assertEqual(started.status_code, 200, getattr(started, "data", None))
+
+        for requested_status in (MachineAsset.Status.ACTIVE, MachineAsset.Status.OUT_OF_SERVICE):
+            response = self.client.post(
+                f"/api/production/machines/{self.machine.pk}/set-status/",
+                {"status": requested_status}, format="json",
+            )
+            self.assertEqual(response.status_code, 400, response.data)
+            self.machine.refresh_from_db()
+            self.assertEqual(self.machine.status, MachineAsset.Status.MAINTENANCE)
+
     def test_machine_schedule_api_rejects_machine_in_maintenance(self):
         maintenance = self.client.post(
             f"/api/production/machines/{self.machine.pk}/set-status/",
