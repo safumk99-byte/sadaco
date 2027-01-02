@@ -554,6 +554,28 @@ class ProductionAPITests(TestCase):
         self.assertIn("already been closed", str(response.data["detail"]))
         self.assertEqual(JobCostClosure.objects.filter(job_card=job).count(), 1)
 
+    def test_closed_job_costing_rejects_new_actual_and_estimate_entries(self):
+        created = self.create_job_card("PRODUCTION-COST-CLOSED-WRITE-001")
+        self.assertEqual(created.status_code, 201, created.data)
+        job = JobCard.objects.get(pk=created.data["id"])
+        JobCostClosure.objects.create(
+            job_card=job, closed_by=self.manager, notes="Closed before write attempts"
+        )
+
+        for payload in (
+            {"record_type": "actual", "cost_type": "packing", "description": "Late packing cost", "amount": "125.00"},
+            {"record_type": "estimate", "cost_type": "material", "description": "Late material estimate", "amount": "150.00"},
+        ):
+            response = self.client.post(
+                f"/api/job-cards/{job.pk}/costing/", payload, format="json"
+            )
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertIn("already been closed", str(response.data["detail"]))
+
+        self.assertFalse(JobCostAdjustment.objects.filter(job_card=job).exists())
+        self.assertFalse(JobCostEstimate.objects.filter(job_card=job).exists())
+        self.assertEqual(JobCostClosure.objects.filter(job_card=job).count(), 1)
+
     def test_job_costing_close_rejects_missing_material_rate(self):
         created = self.create_job_card("COST-MISSING-MAT-RATE-01")
         self.assertEqual(created.status_code, 201, created.data)
