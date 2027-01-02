@@ -103,12 +103,13 @@ class ApplyJobCostingTemplateView(APIView):
         if not is_founder(profile):
             raise PermissionDenied("Only Founder may apply reusable costing templates.")
         job = get_object_or_404(JobCard.objects.select_for_update().select_related("division"), pk=job_card_id)
+        # Scope the lookup to the job's division so foreign-division template
+        # identifiers are indistinguishable from missing templates (404).
         template = get_object_or_404(
             JobCostingTemplate.objects.select_for_update(),
             pk=request.data.get("template_id"), is_active=True,
+            division_id=job.division_id,
         )
-        if job.division_id != template.division_id:
-            raise ValidationError({"template_id": "The job card and template must belong to the same division."})
         lines = template.template_lines
         supplied = request.data.get("line_amounts")
         if not isinstance(supplied, list) or len(supplied) != len(lines):
